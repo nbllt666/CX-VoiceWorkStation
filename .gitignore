@@ -1,0 +1,49 @@
+# CX-VoiceWorkStation
+# 说明：frontend/dist（入仓构建产物）、vendor/ 离线物料、data/、contracts/ 不属于本清单忽略范围。
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.venv/
+venv/
+.venv-*/
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+
+# ---------- Node / 前端 ----------
+node_modules/
+coverage/
+.nyc_output/
+*.tsbuildinfo
+playwright-report/
+test-results/
+blob-report/
+
+# ---------- 本地配置与密钥（不入库） ----------
+/config.json
+.env
+.env.local
+.env.*.local
+
+# ---------- 运行时与临时产物 ----------
+.screenshots/
+logs/
+*.pid
+npm-debug.log*
+vendor/npm-cache/_logs/
+vendor/python-3.13/
+tools/ffmpeg-tmp/
+
+# ---------- 操作系统 / 编辑器 ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+*.swp

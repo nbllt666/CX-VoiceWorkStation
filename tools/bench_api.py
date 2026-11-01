@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import math
 import sys
@@ -25,12 +26,12 @@ from datetime import datetime
 from pathlib import Path
 from statistics import mean
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-import httpx  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from workstation.config import get_settings  # noqa: E402
@@ -207,34 +208,46 @@ def bench_sse(runs: int = 10) -> dict[str, Any]:
     reader_error: list[str] = []
 
     def reader(base_url: str, stop: threading.Event) -> None:
+        parsed = urlparse(base_url)
+        connection = http.client.HTTPConnection(
+            parsed.hostname or "127.0.0.1", parsed.port or 80, timeout=10.0
+        )
         try:
-            with httpx.Client(timeout=httpx.Timeout(5.0, read=10.0)) as http:
-                with http.stream("GET", f"{base_url}/api/events") as response:
-                    event_id: Optional[int] = None
-                    for line in response.iter_lines():
-                        now = time.perf_counter()
-                        if line == "":
-                            if event_id is not None:
-                                received[event_id] = now
-                            event_id = None
-                            continue
-                        if line.startswith(":"):
-                            ready_at.setdefault("connected", now)
-                            continue
-                        if line.startswith("event:"):
-                            event_name = line.split(":", 1)[1].strip()
-                            if event_name == "heartbeat":
-                                heartbeat_at.setdefault("first", now)
-                                if stop.is_set():
-                                    break
-                        elif line.startswith("id:"):
-                            try:
-                                event_id = int(line.split(":", 1)[1].strip())
-                            except ValueError:
-                                event_id = None
-            return
+            # 用 http.client 直连回环端口：绕过 HTTP_PROXY，也避免 httpx 客户端
+            # 在 Windows 上初始化 TLS 证书上下文耗时数秒（会误判为流式不可用）。
+            connection.request("GET", "/api/events", headers={"Accept": "text/event-stream"})
+            response = connection.getresponse()
+            ready_at.setdefault("status", time.perf_counter())
+            event_id: Optional[int] = None
+            while True:
+                raw = response.readline()
+                if not raw:
+                    break
+                now = time.perf_counter()
+                line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                if line == "":
+                    if event_id is not None:
+                        received[event_id] = now
+                    event_id = None
+                    continue
+                if line.startswith(":"):
+                    ready_at.setdefault("connected", now)
+                    continue
+                if line.startswith("event:"):
+                    event_name = line.split(":", 1)[1].strip()
+                    if event_name == "heartbeat":
+                        heartbeat_at.setdefault("first", now)
+                        if stop.is_set():
+                            break
+                elif line.startswith("id:"):
+                    try:
+                        event_id = int(line.split(":", 1)[1].strip())
+                    except ValueError:
+                        event_id = None
         except Exception as exc:  # noqa: BLE001 - 记录后 SKIP
             reader_error.append(f"{type(exc).__name__}: {exc}")
+        finally:
+            connection.close()
 
     try:
         base_url = server.start()
@@ -248,8 +261,11 @@ def bench_sse(runs: int = 10) -> dict[str, Any]:
     subscribers_at_publish: list[int] = []
     try:
         thread.start()
-        time.sleep(0.6)  # 等待订阅建立（首个块 `: connected` 到达）
         bus = get_event_bus()
+        # 等待 SSE 订阅真正建立（订阅者 > 0）再发布，避免早发事件被流起始 id 跳过
+        deadline = time.monotonic() + 5.0
+        while bus.subscriber_count == 0 and time.monotonic() < deadline:
+            time.sleep(0.02)
         subscribers_at_publish.append(bus.subscriber_count)
         for index in range(runs):
             started = time.perf_counter()

@@ -124,6 +124,18 @@ export function CommandPalette({
     document.getElementById(`command-item-${item.id}`)?.scrollIntoView?.({ block: 'nearest' })
   }, [activeIndex, filtered, open])
 
+  useEffect(() => {
+    if (!open) return
+    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onWindowKeyDown)
+    return () => window.removeEventListener('keydown', onWindowKeyDown)
+  }, [open, onClose])
+
   if (!open) return null
 
   const runCommand = (command: CommandItem | undefined) => {

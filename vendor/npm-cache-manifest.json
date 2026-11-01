@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-01T11:33:06+08:00",
+  "generated_at": "2026-11-01T13:32:29+08:00",
   "cache_dir": "vendor/npm-cache",
   "populate_command": "npm --prefix frontend ci --cache vendor/npm-cache --prefer-offline",
   "offline_install_command": "npm --prefix frontend ci --offline --cache vendor/npm-cache",
@@ -8,12 +8,12 @@
   "node_version": "v24.14.1",
   "package_lock": {
     "path": "frontend/package-lock.json",
-    "sha256": "3ee02ba6eccc7403a9247a2ffc514d81cce76a06ba16f12c6962925cd8a5a012",
+    "sha256": "5efff92b35315b0b5330926da4551fe9269a9d52ca8993ddbc157dd394b9c82b",
     "lockfile_version": 3
   },
-  "cache_file_count": 872,
-  "cache_total_bytes": 103524437,
-  "tarball_count": 381,
+  "cache_file_count": 878,
+  "cache_total_bytes": 104478764,
+  "tarball_count": 382,
   "tarballs": [
     "https://registry.npmjs.org/@adobe/css-tools/-/css-tools-4.5.0.tgz",
     "https://registry.npmjs.org/@alloc/quick-lru/-/quick-lru-5.3.0.tgz",
@@ -103,6 +103,7 @@
     "https://registry.npmjs.org/@typescript-eslint/typescript-estree/-/typescript-estree-8.72.1.tgz",
     "https://registry.npmjs.org/@typescript-eslint/utils/-/utils-8.72.1.tgz",
     "https://registry.npmjs.org/@typescript-eslint/visitor-keys/-/visitor-keys-8.72.1.tgz",
+    "https://registry.npmjs.org/@vexflow-fonts/bravura/-/bravura-1.0.2.tgz",
     "https://registry.npmjs.org/@vitejs/plugin-react/-/plugin-react-4.7.0.tgz",
     "https://registry.npmjs.org/@vitest/expect/-/expect-3.2.7.tgz",
     "https://registry.npmjs.org/@vitest/mocker/-/mocker-3.2.7.tgz",

@@ -50,9 +50,20 @@ if errorlevel 1 (
 )
 echo [信息] Python 版本校验通过（3.13 系列）
 
-REM ---------- 2. 创建 .venv ----------
+REM ---------- 2. 优先使用 vendor 运行时（依赖已预装） ----------
+set "PYRUN="
+if exist "%ROOT%vendor\python-3.13\python.exe" (
+    "%ROOT%vendor\python-3.13\python.exe" -c "import fastapi, uvicorn, music21, librosa, soundfile" > nul 2>&1
+    if not errorlevel 1 (
+        set "PYRUN=%ROOT%vendor\python-3.13\python.exe"
+        echo [信息] vendor 运行时依赖已预装，跳过 venv 与 pip 安装
+        goto :install_frontend
+    )
+)
+
 if exist "%ROOT%.venv\Scripts\python.exe" (
     echo [信息] .venv 已存在，跳过创建
+    set "PYRUN=%ROOT%.venv\Scripts\python.exe"
     goto :install_python
 )
 
@@ -62,17 +73,20 @@ if errorlevel 1 (
     echo [错误] 创建 .venv 失败（嵌入式发行版可能不含 venv 模块，请改用完整安装器）。
     goto :fail
 )
+set "PYRUN=%ROOT%.venv\Scripts\python.exe"
 
 :install_python
 REM ---------- 3. 离线安装 Python 依赖 ----------
 echo [信息] 离线安装 Python 依赖（--no-index --find-links vendor\wheelhouse）...
-"%ROOT%.venv\Scripts\python.exe" -m pip install --no-index --find-links "%ROOT%vendor\wheelhouse" -r "%ROOT%requirements.txt" --disable-pip-version-check
+"%PYRUN%" -m pip install --no-index --find-links "%ROOT%vendor\wheelhouse" -r "%ROOT%requirements.txt" --disable-pip-version-check
 if errorlevel 1 (
     echo [错误] Python 依赖离线安装失败：wheelhouse 可能缺少 cp313-win_amd64 wheel。
     echo [提示] 联网环境可执行：pip download -r requirements.txt -d vendor\wheelhouse --only-binary=:all:
     goto :fail
 )
 echo [信息] Python 依赖安装完成
+
+:install_frontend
 
 REM ---------- 4. 离线安装前端依赖 ----------
 echo [信息] 检查 npm ...
@@ -94,7 +108,7 @@ echo [信息] 前端依赖安装完成
 :verify
 echo.
 echo [信息] 运行离线校验 tools\verify_offline.py ...
-"%ROOT%.venv\Scripts\python.exe" "%ROOT%tools\verify_offline.py"
+"%PYRUN%" "%ROOT%tools\verify_offline.py"
 if errorlevel 1 (
     echo [错误] 离线校验未通过（见上方 FAIL 项）。
     goto :fail

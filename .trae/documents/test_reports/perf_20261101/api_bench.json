@@ -1,7 +1,7 @@
 {
   "task": "T14 性能预算与优化证据",
   "requirement": "R22",
-  "generated_at": "2026-11-01T12:13:50+08:00",
+  "generated_at": "2026-11-01T12:19:01+08:00",
   "runtime": {
     "python": "3.13.9",
     "command_client": "fastapi.testclient.TestClient（进程内 ASGI，无网络）",
@@ -12,45 +12,47 @@
     "sse_end_to_end_ms": 100.0
   },
   "commands": {
-    "draft_id": "ba156b957e724bc0b27945ef5b2d67eb",
+    "draft_id": "1bb158f39d2e4085969ae2eef9043ddf",
     "final_melody_notes": 204,
     "add_note": {
       "samples": 200,
-      "p50_ms": 18.619,
-      "p95_ms": 28.497,
-      "p99_ms": 31.063,
-      "max_ms": 34.301,
-      "mean_ms": 19.136,
+      "p50_ms": 18.427,
+      "p95_ms": 32.742,
+      "p99_ms": 37.044,
+      "max_ms": 41.632,
+      "mean_ms": 19.735,
       "budget_ms": 150.0,
       "pass": true
     },
     "validate_draft": {
       "samples": 200,
-      "p50_ms": 18.362,
-      "p95_ms": 25.942,
-      "p99_ms": 29.7,
-      "max_ms": 70.853,
-      "mean_ms": 19.809,
+      "p50_ms": 17.531,
+      "p95_ms": 20.836,
+      "p99_ms": 28.595,
+      "max_ms": 70.5,
+      "mean_ms": 18.196,
       "budget_ms": 150.0,
       "pass": true
     }
   },
   "sse": {
-    "status": "SKIP",
-    "reason": "未收到实时事件",
-    "diagnostics": {
-      "received": 0,
-      "sent": 10,
-      "subscribers_at_publish": [
-        0,
-        0
-      ],
-      "connected_observed": false,
-      "heartbeat_observed": false,
-      "reader_error": []
-    }
+    "status": "PASS",
+    "delay": {
+      "samples": 10,
+      "p50_ms": 0.629,
+      "p95_ms": 0.738,
+      "p99_ms": 0.738,
+      "max_ms": 0.738,
+      "mean_ms": 0.646,
+      "budget_ms": 100.0,
+      "pass": true
+    },
+    "heartbeat_interval_seconds": 0.5,
+    "heartbeat_observed": true,
+    "heartbeat_delay_ms": 982.5,
+    "note": "延迟口径 = 进程内总线 publish 时刻 → 流式客户端收到该事件 id 的时刻（含 uvicorn 传输）"
   },
   "all_budgeted_pass": true,
-  "check_count": 2,
-  "elapsed_seconds": 35.531
+  "check_count": 3,
+  "elapsed_seconds": 28.764
 }

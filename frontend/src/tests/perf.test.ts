@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import type { Score } from '@/api/types'
 import { buildScoreRows, melodyStarts, scoreTotalBeats } from '@/features/compose/music/scoreLayout'
 import { buildAddMelodyNoteCommands, buildMelodyDragCommand } from '@/features/compose/music/commands'
@@ -21,8 +21,8 @@ const SCORE_2000_16 = score200016 as unknown as Score
 const LAYOUT_BUDGET_500_8_MS = 50
 const LAYOUT_BUDGET_2000_16_MS = 150
 
-// vitest cwd = frontend/；证据目录固定在仓库 .trae/documents/test_reports/
-const PROJECT_ROOT = resolve(process.cwd(), '..')
+// vitest cwd = frontend/（也兼容从仓库根直接调用 vitest）；证据目录固定到仓库 .trae/documents/test_reports/
+const PROJECT_ROOT = basename(process.cwd()) === 'frontend' ? resolve(process.cwd(), '..') : process.cwd()
 const REPORT_DIR_NAME = `perf_${formatDate(new Date())}`
 
 interface Measurement {

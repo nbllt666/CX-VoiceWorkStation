@@ -89,3 +89,18 @@ binding_rules:
 - **`models_dir` 指向 ModelStation 只读**：`SoVitSSVCConfig` 已移除 `output_dir`/`training_data_dir`，新增 `models_dir`（默认解析至 `CXO-ModelStation/data/models/sovits_svc`，仅列表+推理输入，禁止写入）与 `infer_output_dir`（默认本服务 `data/svc-results/`）。
 - **`sovits_svc_infer.py` 双副本声明**：本服务（翻唱）与 ModelStation（试听）各持一份独立副本，自此独立演化、互不同步、不设同步义务（spec 冻结条款，GN-004 不将两侧差异视为漂移）。
 - 消费方影响：训练类调用方必须改连 `http://127.0.0.1:8300`（端点路径与原 8200 同形）。
+
+## 六、变更注记（2026-11-01，spec `port-vws-with-daw-frontend-and-mcp`）
+
+> 本节为独立迁移后的当前边界；与上文冲突处，以本节为准。
+
+- **项目根**：`c:\CX-VoiceWorkStation`；契约唯一真相源：`contracts/`（既有 6 文件冻结，新增 `voicews_protocols.pyi` 1.0.0、`audio-project.schema.json` 1.0.0、`workstation-config.schema.json` 1.0.0）。既有契约不得修改，变更走 s0601；新增文件经人类授权。
+- **目录豁免**：沿用 `workstation/`、`tests/`、`data/`、`engines/`、`tools/`、`contracts/` 物理布局，不新建 rules-2 的 `modules/模块N_*` 与 `public/`；原因：源 spec `redesign-composition-staff-editor` 冻结布局，迁移保持兼容。
+- **契约解析**：唯一入口 `workstation/contracts.py`；禁止各模块自行推导外部仓根或相对 `..` 拼接。
+- **配置**：`config.default.json`（默认值，含外部资源路径）+ `config.json`（可选用户覆盖）+ 环境变量三层合并；`config.py` 不含外部仓路径字面量。外部资源（ModelStation/DiffSinger）只读，缺失可读降级。
+- **协议**：CXFC `/tools` `/skills` `/call` 由 `workstation/protocols/tool_registry.py` 驱动，`tool_scope` 只影响发现面，`/call` 始终全量 18 工具；MCP 提供 stdio（`workstation.mcp.stdio_server`，SDK 主/手写兜底，桥接 `/call`）与 Streamable HTTP `/mcp`。
+- **前端**：全新自研 `frontend/`（React18+Vite+VexFlow+Tone+WaveSurfer+dockview），生产由 FastAPI 托管 `/ui`；不复制 APP-Frontend，不引入 Electron。
+- **运行**：单 worker `--workers 1`；重任务走 `workstation/jobs` 有界队列 + ProcessPool；草稿启动水合与 TTL 清扫。
+- **测试/闸门**：后端 pytest；前端 tsc/vitest/Playwright/axe；离线 `tools/verify_offline.py`；前端变更走 s0402 三重闸门。
+- **安全**：不做鉴权/账号；默认绑定 127.0.0.1；README 已标注不可暴露到不可信网络。
+- **文档锚点**：README（用户向）、本 AGENTS.md（代理向）、`.trae/documents/` 变更记录、`.trae/specs/port-vws-with-daw-frontend-and-mcp/` 三件套。

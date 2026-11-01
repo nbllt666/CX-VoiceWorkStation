@@ -559,6 +559,32 @@ class TestDraftsApi:
         assert body["snapshot"]["melody"] == [{"pitch": "D4", "beats": 1.0, "lyric": "你"}]
 
     @pytest.mark.asyncio
+    async def test_execute_version_conflict_409(self, music_client):
+        """X-Draft-Version 与当前 version 不一致 → 409 DRAFT_VERSION_CONFLICT"""
+        client, _ = music_client
+        draft_id = (await client.post("/api/music/drafts", json={})).json()["draft_id"]
+        resp = await client.post(
+            f"/api/music/drafts/{draft_id}/commands",
+            json={
+                "command": "add_note",
+                "args": {
+                    "draft_id": draft_id,
+                    "track": "melody",
+                    "pitch": "D4",
+                    "beats": 1.0,
+                    "lyric": "你",
+                },
+            },
+            headers={"X-Draft-Version": "999"},
+        )
+        assert resp.status_code == 409
+        body = resp.json()
+        assert body["success"] is False
+        assert body["error"]["code"] == "DRAFT_VERSION_CONFLICT"
+        assert body["version"] == 0
+        assert "snapshot" in body
+
+    @pytest.mark.asyncio
     async def test_execute_unknown_command_400(self, music_client):
         """POST /drafts/{id}/commands 未知命令 → 400 + COMMAND_UNKNOWN"""
         client, _ = music_client

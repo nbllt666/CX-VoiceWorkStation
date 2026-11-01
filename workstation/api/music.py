@@ -35,7 +35,7 @@ import shutil
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -348,15 +348,43 @@ async def delete_draft_endpoint(draft_id: str):
 
 
 @router.post("/drafts/{draft_id}/commands")
-async def execute_command_endpoint(draft_id: str, request: CommandRequest):
+async def execute_command_endpoint(
+    draft_id: str,
+    request: CommandRequest,
+    x_draft_version: Optional[int] = Header(default=None, alias="X-Draft-Version"),
+):
     """
     执行命令（命令执行器唯一入口，与 CXFC music_edit_score 共用）。
 
     - 路径 draft_id 为寻址真源；args 原样传入 execute_command
     - args 缺 draft_id（或其它必需字段）→ schema 校验失败 → 400（COMMAND_ARGS_INVALID）
     - 未知命令 → 400（COMMAND_UNKNOWN）；草稿不存在 → 404（DRAFT_NOT_FOUND）
+    - 可选 X-Draft-Version：与当前 version 不一致 → 409（DRAFT_VERSION_CONFLICT），
+      响应附当前 version 与 snapshot，供前端重载；不传则保持旧语义
     - 响应：CommandResult（success=true → 200；success=false → 映射状态码）
     """
+    if x_draft_version is not None:
+        current = draft_registry.get_draft(draft_id)
+        if isinstance(current, dict) and current.get("success"):
+            current_version = current.get("version")
+            if current_version is not None and int(current_version) != int(x_draft_version):
+                return JSONResponse(
+                    status_code=409,
+                    content={
+                        "success": False,
+                        "error": {
+                            "code": "DRAFT_VERSION_CONFLICT",
+                            "message": (
+                                f"草稿已被其他窗口修改（当前 version={current_version}，"
+                                f"请求 version={x_draft_version}）"
+                            ),
+                            "details": {"current_version": current_version},
+                        },
+                        "draft_id": draft_id,
+                        "version": current_version,
+                        "snapshot": current.get("snapshot"),
+                    },
+                )
     result = draft_registry.execute_command(draft_id, request.command, request.args)
     if not result.get("success"):
         return _draft_failure_response(result)

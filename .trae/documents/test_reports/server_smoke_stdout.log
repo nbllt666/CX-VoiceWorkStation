@@ -1,0 +1,4 @@
+INFO:     127.0.0.1:61565 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61566 - "GET /ui/ HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61567 - "GET /tools HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61568 - "POST /mcp HTTP/1.1" 200 OK

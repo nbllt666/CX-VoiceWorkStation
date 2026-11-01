@@ -11,6 +11,8 @@ python-multipart>=0.0.9
 referencing>=0.30
 soundfile>=0.12
 uvicorn>=0.30
+# MCP 官方 SDK（stdio/HTTP 主路径；缺失时自动降级手写 JSON-RPC）
+mcp>=1.0
 
 # 测试
 pytest>=8.0

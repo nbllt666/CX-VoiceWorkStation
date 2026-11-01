@@ -1,17 +1,17 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-01T11:33:07+08:00",
-  "generated_at_utc": "2026-11-01T03:33:07+00:00",
+  "generated_at": "2026-11-01T13:32:30+08:00",
+  "generated_at_utc": "2026-11-01T05:32:30+00:00",
   "timezone": "+0800",
   "frontend_version": "0.1.0",
   "git": {
-    "commit": null,
-    "commit_short": null,
+    "commit": "239d8ac2e1377acc6fa094b2b526b21386982340",
+    "commit_short": "239d8ac2e137",
     "branch": "main",
-    "commit_time": null,
+    "commit_time": "2026-11-01T12:15:32+08:00",
     "dirty": true,
-    "dirty_entries": 21,
-    "note": "仓库尚无提交（git rev-parse HEAD 失败），commit 记为 null"
+    "dirty_entries": 176,
+    "note": null
   },
   "toolchain": {
     "node": "v24.14.1",
@@ -21,19 +21,20 @@
     "python": "3.13.9"
   },
   "inputs": {
-    "package_lock_sha256": "3ee02ba6eccc7403a9247a2ffc514d81cce76a06ba16f12c6962925cd8a5a012",
-    "requirements_sha256": "738bd683d6c1df67a764bf9365b1822771cda8d2d24924f82e945b30e3f5019d"
+    "package_lock_sha256": "5efff92b35315b0b5330926da4551fe9269a9d52ca8993ddbc157dd394b9c82b",
+    "requirements_sha256": "5ded5a5122f07b5dea94e64a491b04d193af1ddd2e0f2a2c25dbb8065b0eec07"
   },
   "dist_dir": "frontend/dist",
-  "dist_file_count": 5,
-  "dist_total_bytes": 2210253,
-  "dist_fingerprint": "cbb0fb5d6f06a3f79b61c78976bc793b30ea0bc073a59dfce22b3364c6664388",
+  "dist_file_count": 6,
+  "dist_total_bytes": 2501392,
+  "dist_fingerprint": "70d2667f0c6ad7f51948d618021f77f8d86a6e803555962094f2e5cc6ed7d879",
   "dist_files": {
     "assets/index-1NUlcaP9.js": "fcd5b7578ed818caf6c7d12517d51e178feab22f3ac09e78470dc29551e19dd5",
     "assets/index-C9BhirSg.css": "f43d7b4a54dd1072512e8ebaa2f197c70f8b79d3611fee91039367433a4b843b",
-    "assets/index-W8wdZ6zk.js": "77777b5e923f498ca98cd5ef7dd1d63aef3efdddfd16375cea25bae62272a14e",
+    "assets/index-CAajtlZ-.js": "ddaa983ac078ceddacd2363fdad09bf9d55bb23c3ba1b812f428f0bc165a9066",
     "assets/wavesurfer.esm-CS2jZJ7E.js": "e78b03265f9a46b07088214b7307a5f03063f592c8d7b37976676557b9868c4e",
-    "index.html": "f86038071d8b671fb0a4595ad9bd8de84d3e9e2028c94cd8cffb815f0add6881"
+    "fonts/vexflow/bravura/bravura.woff2": "5c25278c208ca455dc7c3c0c95d833e134aca6d740a023767af50d0dfa06ef82",
+    "index.html": "08014fbc1c38353d5883795123755f0d02b80a91dd9eab30b36e6d9912e05b7c"
   },
   "build_command": "npm --prefix frontend run build（vite build，base=/ui/）",
   "reproducible": {

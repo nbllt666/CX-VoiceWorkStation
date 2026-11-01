@@ -25,6 +25,6 @@ test('T8/T9 页面在 Mock 模式可进入并完成关键只读/交互动作', a
   // 设置：运行信息（host/port、单 worker）
   await page.getByRole('tab', { name: '设置' }).click()
   await expect(page.getByRole('heading', { level: 1, name: '设置' })).toBeVisible()
-  await expect(page.getByText('127.0.0.1')).toBeVisible()
-  await expect(page.getByText('单 worker')).toBeVisible()
+  await expect(page.getByText('127.0.0.1', { exact: true })).toBeVisible()
+  await expect(page.getByText('单 worker', { exact: true })).toBeVisible()
 })

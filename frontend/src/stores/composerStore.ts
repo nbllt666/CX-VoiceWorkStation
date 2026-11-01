@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { CommandResult, Score } from '@/api/types'
+import { broadcastUi, onUiBroadcast } from '@/lib/broadcast'
 
 export interface Selection {
   trackId: string
@@ -66,12 +67,25 @@ export const useComposerStore = create<ComposerState>((set) => ({
 
   setScore: (score) => set({ score, updatedAt: new Date().toISOString() }),
 
-  selectTrack: (trackId) =>
-    set({ selection: { trackId, noteIndex: null, chordIndex: null } }),
+  selectTrack: (trackId) => {
+    const selection = { trackId, noteIndex: null, chordIndex: null }
+    set({ selection })
+    broadcastUi({ type: 'selection', value: selection })
+  },
 
-  selectNote: (trackId, noteIndex) => set({ selection: { trackId, noteIndex, chordIndex: null } }),
+  selectNote: (trackId, noteIndex) => {
+    const selection = { trackId, noteIndex, chordIndex: null }
+    set({ selection })
+    broadcastUi({ type: 'selection', value: selection })
+  },
 
-  selectChord: (chordIndex) => set((state) => ({ selection: { ...state.selection, chordIndex } })),
+  selectChord: (chordIndex) => {
+    set((state) => {
+      const selection = { ...state.selection, chordIndex }
+      broadcastUi({ type: 'selection', value: selection })
+      return { selection }
+    })
+  },
 
   setLoading: (loading) => set({ loading }),
 
@@ -79,3 +93,10 @@ export const useComposerStore = create<ComposerState>((set) => ({
 
   clear: () => set({ draftId: null, score: null, version: 0, updatedAt: null, selection: EMPTY_SELECTION, error: null }),
 }))
+
+// 接收其他标签的选中状态（仅 UI 同步，不广播回去）
+onUiBroadcast((message) => {
+  if (message.type === 'selection' && message.value && typeof message.value === 'object') {
+    useComposerStore.setState({ selection: message.value as Selection })
+  }
+})

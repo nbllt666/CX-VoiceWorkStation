@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import type { StateStorage } from 'zustand/middleware'
+import { broadcastUi, onUiBroadcast } from '@/lib/broadcast'
 
 export type ThemeMode = 'dark' | 'light'
 export type Language = 'zh-CN' | 'en-US'
@@ -52,13 +53,29 @@ export const useUiStore = create<UiState>()(
       language: 'zh-CN',
       shortcuts: {},
       layoutResetToken: 0,
-      setTheme: (theme) => set({ theme }),
-      toggleTheme: () => set((state) => ({ theme: state.theme === 'dark' ? 'light' : 'dark' })),
-      setLanguage: (language) => set({ language }),
+      setTheme: (theme) => {
+        set({ theme })
+        broadcastUi({ type: 'theme', value: theme })
+      },
+      toggleTheme: () =>
+        set((state) => {
+          const theme = state.theme === 'dark' ? 'light' : 'dark'
+          broadcastUi({ type: 'theme', value: theme })
+          return { theme }
+        }),
+      setLanguage: (language) => {
+        set({ language })
+        broadcastUi({ type: 'language', value: language })
+      },
       setShortcut: (actionId, combo) =>
         set((state) => ({ shortcuts: { ...state.shortcuts, [actionId]: combo } })),
       resetShortcuts: () => set({ shortcuts: {} }),
-      resetLayout: () => set((state) => ({ layoutResetToken: state.layoutResetToken + 1 })),
+      resetLayout: () =>
+        set((state) => {
+          const token = state.layoutResetToken + 1
+          broadcastUi({ type: 'layout', value: token })
+          return { layoutResetToken: token }
+        }),
     }),
     {
       name: 'vws.ui.v1',
@@ -72,3 +89,14 @@ export const useUiStore = create<UiState>()(
     },
   ),
 )
+
+// 接收其他标签的主题/语言/布局重置（不反向广播，避免环）
+onUiBroadcast((message) => {
+  if (message.type === 'theme') {
+    useUiStore.setState({ theme: message.value })
+  } else if (message.type === 'language') {
+    useUiStore.setState({ language: message.value })
+  } else if (message.type === 'layout') {
+    useUiStore.setState((state) => ({ layoutResetToken: state.layoutResetToken + 1 }))
+  }
+})

@@ -19,7 +19,15 @@ SOURCE_CONTRACTS = Path(r"C:\CX-O\.trae\specs\redesign-composition-staff-editor\
 EXCLUDE_DIR_NAMES = {".mypy_cache", ".pytest_cache", "__pycache__", ".git"}
 
 # 断链扫描允许命中的白名单（相对项目根）
-SCAN_WHITELIST = {"config.default.json", "config.json", "start.bat", "tools/verify_migration.py"}
+SCAN_WHITELIST = {
+    "config.default.json",
+    "config.json",
+    "start.bat",
+    "start-dev.bat",
+    "start-mcp.bat",
+    "install-offline.bat",
+    "tools/verify_migration.py",
+}
 
 FORBIDDEN_PATTERNS = [
     r"C:\CX-O",
@@ -41,6 +49,7 @@ MODIFIED_ALLOWLIST = {
     "tests/test_config.py",
     "tests/test_inventory.py",
     "tests/test_score.py",
+    "tests/test_music_api.py",
     "workstation/config.py",
     "workstation/api/cxfc_plugin.py",
     "workstation/api/audio_files.py",
@@ -52,6 +61,8 @@ MODIFIED_ALLOWLIST = {
     "workstation/main.py",
     "workstation/music/score.py",
     "tools/verify_migration.py",
+    "AGENTS.md",
+    "requirements.txt",
 }
 
 # 运行时可变数据（不参与逐字节比对）：

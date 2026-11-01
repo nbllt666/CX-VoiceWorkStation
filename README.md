@@ -29,7 +29,7 @@ cd frontend && npm ci && npm run build && cd ..
 install-offline.bat
 ```
 
-离线包包含 `vendor/wheelhouse`（cp313）与 `vendor/npm-cache`；`vendor/python-3.13` 需放入可移植 CPython 3.13（脚本会自动探测 `.venv`/`py -3.13`/`C:\CX-O\py311`/全局 python 并校验 3.13）。
+离线包包含 `vendor/wheelhouse`（cp313）、`vendor/npm-cache` 与 `vendor/python-3.13`（可移植 CPython 3.13.9 运行时，已预装后端依赖）。`install-offline.bat` 会优先使用该运行时；缺失时才探测 `py -3.13`、`C:\CX-O\py311` 或全局 python。
 
 ## 启动
 

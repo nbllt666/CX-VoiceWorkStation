@@ -11,6 +11,9 @@ set "PYTHON_EXE="
 if exist "%~dp0.venv\Scripts\python.exe" (
     set "PYTHON_EXE=%~dp0.venv\Scripts\python.exe"
     echo [信息] 使用项目虚拟环境 .venv
+) else if exist "%~dp0vendor\python-3.13\python.exe" (
+    set "PYTHON_EXE=%~dp0vendor\python-3.13\python.exe"
+    echo [信息] 使用 vendor 可移植运行时
 ) else if exist "C:\CX-O\py311\Scripts\python.exe" (
     set "PYTHON_EXE=C:\CX-O\py311\Scripts\python.exe"
     echo [信息] 使用 CX-O py311 虚拟环境

@@ -9,11 +9,44 @@
  * 证据落盘：.trae/documents/test_reports/perf_<YYYYMMDD>/e2e_bench.json
  */
 import { test, expect, chromium } from '@playwright/test'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 
-const CHROMIUM_PATH = chromium.executablePath()
-const BROWSER_READY = existsSync(CHROMIUM_PATH)
+/**
+ * Chromium 解析：优先用与 @playwright/test 匹配的版本；匹配版本未安装时，
+ * 回退到 ms-playwright 目录下已安装的最高版本（Windows chrome-win64）。
+ * 两者都不存在 → 全部 SKIP（不伪造数值）。
+ */
+function resolveChromium(): { path: string; source: string } | null {
+  const preferred = chromium.executablePath()
+  if (existsSync(preferred)) return { path: preferred, source: 'playwright-matching' }
+
+  const browsersRoot =
+    process.env.PLAYWRIGHT_BROWSERS_PATH ||
+    (process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'ms-playwright') : '')
+  if (!browsersRoot || !existsSync(browsersRoot)) return null
+  const candidates = readdirSync(browsersRoot)
+    .filter((name) => /^chromium-\d+$/.test(name))
+    .sort((left, right) => Number(right.split('-')[1]) - Number(left.split('-')[1]))
+  for (const name of candidates) {
+    const executable =
+      process.platform === 'win32'
+        ? join(browsersRoot, name, 'chrome-win64', 'chrome.exe')
+        : process.platform === 'darwin'
+          ? join(browsersRoot, name, 'chrome-mac', 'Chromium.app', 'Contents', 'MacOS', 'Chromium')
+          : join(browsersRoot, name, 'chrome-linux', 'chrome')
+    if (existsSync(executable)) return { path: executable, source: `fallback-${name}` }
+  }
+  return null
+}
+
+const CHROMIUM = resolveChromium()
+const BROWSER_READY = CHROMIUM !== null
+const CHROMIUM_PATH = CHROMIUM?.path ?? chromium.executablePath()
+
+if (CHROMIUM && CHROMIUM.source !== 'playwright-matching') {
+  test.use({ launchOptions: { executablePath: CHROMIUM.path } })
+}
 
 const PROJECT_ROOT = resolve(process.cwd(), '..')
 const REPORT_DIR = resolve(
@@ -70,6 +103,7 @@ function writeEvidence(): void {
         environment: BROWSER_READY
           ? {
               browser: CHROMIUM_PATH,
+              browser_source: CHROMIUM?.source ?? 'unknown',
               server: 'vite dev server（非生产 /ui/ 构建）',
               base_url: 'http://127.0.0.1:5173',
               playwright_config: 'frontend/playwright.config.ts',
@@ -138,21 +172,41 @@ async function measureHarness(
     }
   })) as { moveCalls: number; dragGestureMs: number; heapUsedMbAfter: number | null }
 
+  // 常驻内存：Performance.memory 采样 3 次取峰值（浏览器进程 RSS 口径未测，见 summary）
+  const heapSamples = (await page.evaluate(async () => {
+    const samples: number[] = []
+    for (let index = 0; index < 3; index += 1) {
+      const memory = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory
+      if (memory) samples.push(Math.round((memory.usedJSHeapSize / 1024 / 1024) * 10) / 10)
+      await new Promise((resolveSample) => setTimeout(resolveSample, 100))
+    }
+    return samples
+  })) as number[]
+  const heapPeakMb = heapSamples.length ? Math.max(...heapSamples) : null
+
   expect(snapshot.ready).toBe(true)
   expect(snapshot.noteEvents).toBe(fixture === '500x8' ? 500 : 2000)
   expect(snapshot.rows).toBeGreaterThan(0)
   expect(interaction.moveCalls).toBeGreaterThan(0)
+  // 滚动 / 拖拽 fps 为真实浏览器帧率，属于门禁项；首屏为 dev 口径仅记录
+  expect(scroll.fps).toBeGreaterThanOrEqual(BUDGET.scrollFps)
+  expect(drag.fps).toBeGreaterThanOrEqual(BUDGET.dragFps)
 
   results[`harness_${fixture}`] = {
     ...snapshot,
     scroll,
     drag,
     interaction,
+    heap_samples_mb: heapSamples,
+    heap_peak_mb: heapPeakMb,
     checks: {
       first_screen_pass: snapshot.interactiveMs <= firstScreenBudgetMs,
       first_screen_budget_ms: firstScreenBudgetMs,
+      first_screen_scope: 'dev server 口径（含 Vite 模块加载），生产 /ui/ 构建待 T15 复测',
       scroll_fps_pass: scroll.fps >= BUDGET.scrollFps,
       drag_fps_pass: drag.fps >= BUDGET.dragFps,
+      js_heap_pass: heapPeakMb !== null && heapPeakMb <= BUDGET.heapMb,
+      memory_scope: 'Performance.memory JS 堆（采样 3 次峰值）；浏览器进程 RSS 未测',
     },
   }
 }
