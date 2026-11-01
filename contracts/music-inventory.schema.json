@@ -1,0 +1,105 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "VoiceWorkStation 音乐枚举清单契约",
+  "x-version": "1.0.0",
+  "x-changelog": "MINOR 1.0.0：首次定义。约束 GM 128 音色分组、编排节奏型枚举、GM 鼓键映射三类枚举数据的形状；具体常量清单由实现层数据文件提供并作为本 schema 的实例校验。",
+  "description": "本 schema 约束「枚举清单数据」的形状（前后端同源真源：music_list_instruments 工具的返回形状、前端 GM 选择器数据源、arranger 节奏型输入校验、打击乐轨鼓键名解析均以此为准）。清单内容扩展（新增节奏型/鼓键别名）属数据层变更，不修改本 schema。",
+  "type": "object",
+  "required": ["instrument_groups", "styles", "drum_keys"],
+  "properties": {
+    "instrument_groups": {
+      "type": "array",
+      "minItems": 16,
+      "maxItems": 16,
+      "description": "GM 128 音色按标准 16 组分组（每组 8 个音色，组序与 program 区间固定对应）：piano(0–7)/chromatic_percussion(8–15)/organ(16–23)/guitar(24–31)/bass(32–39)/strings(40–47)/ensemble(48–55)/brass(56–63)/reed(64–71)/pipe(72–79)/synth_lead(80–87)/synth_pad(88–95)/synth_effects(96–103)/ethnic(104–111)/percussive(112–119)/sound_effects(120–127)。打击乐轨不属本清单（由 score v2 的 program=-1 特殊值表达）",
+      "items": {
+        "type": "object",
+        "required": ["group_id", "name", "program_range", "instruments"],
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "description": "分组标识（如 piano、bass）"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "分组显示名（如 钢琴、贝斯）"
+          },
+          "program_range": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {"type": "integer", "minimum": 0, "maximum": 127},
+            "description": "本组 program 区间 [起, 止]（含端点），跨度恒为 8"
+          },
+          "instruments": {
+            "type": "array",
+            "minItems": 8,
+            "maxItems": 8,
+            "description": "组内 8 个音色，数组顺序与 program 号严格对应（instruments[i].program = program_range[0] + i）",
+            "items": {
+              "type": "object",
+              "required": ["program", "name"],
+              "properties": {
+                "program": {"type": "integer", "minimum": 0, "maximum": 127, "description": "GM 音色号"},
+                "name": {"type": "string", "minLength": 1, "description": "音色显示名（可含英文原名，如 大钢琴 Acoustic Grand Piano）"}
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "styles": {
+      "type": "array",
+      "minItems": 1,
+      "description": "编排节奏型枚举（arranger 输入校验与 auto 轨 style 字段的取值真源）。初始枚举：block_chords/arpeggio/root_eighth（applies_to=melodic）、rock_4beat（applies_to=percussion）；新增节奏型向本数组追加即可",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "applies_to"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "description": "节奏型 id（score v2 accompaniment_tracks[].style 的合法取值）"
+          },
+          "name": {"type": "string", "minLength": 1, "description": "节奏型显示名（如 柱式和弦、八分分解）"},
+          "applies_to": {
+            "type": "string",
+            "enum": ["melodic", "percussion"],
+            "description": "适用轨类型：melodic=旋律类乐器轨（program 0–127）；percussion=打击乐轨（program=-1）。arranger 按此匹配：program=-1 的 auto 轨仅可使用 percussion 型，反之仅可使用 melodic 型"
+          },
+          "description": {"type": "string", "default": "", "description": "节奏型行为说明（供 agent/用户选择时参考）"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "drum_keys": {
+      "type": "array",
+      "minItems": 1,
+      "description": "GM 鼓键名 → MIDI 音号映射（打击乐轨 events.pitch 的合法取值别名）。初始最小集：kick=36/snare=38/closed_hihat=42/open_hihat=46/crash=49/ride=51/tom_high=50/tom_mid=47/tom_low=45/clap=39；可扩展",
+      "items": {
+        "type": "object",
+        "required": ["key", "midi", "name"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "description": "鼓键名（打击乐轨 events.pitch 的合法取值）"
+          },
+          "midi": {
+            "type": "integer",
+            "minimum": 35,
+            "maximum": 81,
+            "description": "GM 鼓键 MIDI 音号（标准打击乐范围 35–81）"
+          },
+          "name": {"type": "string", "minLength": 1, "description": "鼓件显示名（如 底鼓、军鼓）"}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

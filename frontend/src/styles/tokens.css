@@ -1,0 +1,45 @@
+/* 设计 token：深浅主题共用一套语义变量（RGB 通道，便于 Tailwind 透明度修饰） */
+:root {
+  color-scheme: light;
+  --vws-bg: 246 247 250;
+  --vws-surface: 255 255 255;
+  --vws-surface-2: 241 243 247;
+  --vws-surface-3: 232 235 241;
+  --vws-border: 213 218 227;
+  --vws-border-strong: 179 187 201;
+  --vws-fg: 23 28 37;
+  --vws-muted: 92 102 119;
+  --vws-accent: 45 102 240;
+  --vws-accent-fg: 255 255 255;
+  --vws-success: 21 145 74;
+  --vws-warning: 190 104 8;
+  --vws-danger: 205 44 44;
+  --vws-radius-md: 8px;
+  --vws-radius-lg: 12px;
+  --vws-font-sans:
+    'Inter', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', system-ui,
+    -apple-system, sans-serif;
+  --vws-font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
+  --vws-shadow-panel: 0 1px 2px rgb(16 24 40 / 0.08), 0 8px 24px rgb(16 24 40 / 0.06);
+  --vws-shadow-pop: 0 12px 40px rgb(16 24 40 / 0.18);
+  --vws-dock-gap: 6px;
+}
+
+.dark {
+  color-scheme: dark;
+  --vws-bg: 14 16 21;
+  --vws-surface: 22 25 32;
+  --vws-surface-2: 29 33 42;
+  --vws-surface-3: 38 43 55;
+  --vws-border: 50 57 70;
+  --vws-border-strong: 72 82 99;
+  --vws-fg: 231 235 243;
+  --vws-muted: 156 166 183;
+  --vws-accent: 90 158 255;
+  --vws-accent-fg: 8 12 20;
+  --vws-success: 52 199 120;
+  --vws-warning: 245 176 65;
+  --vws-danger: 255 110 110;
+  --vws-shadow-panel: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 30px rgb(0 0 0 / 0.28);
+  --vws-shadow-pop: 0 16px 48px rgb(0 0 0 / 0.55);
+}

@@ -1,0 +1,569 @@
+/**
+ * Mock 请求处理器：按 METHOD + pathname 匹配后端现有/规划端点。
+ *
+ * 仅在 VITE_MOCK=1 时由 http.ts 调用；不参与生产构建路径。
+ * 未覆盖的路径抛出 404，避免“静默返回空数据”掩盖真实缺口。
+ */
+import type {
+  AudioFileEntry,
+  AudioFileListResponse,
+  CommandResult,
+  CoverAnalysisResult,
+  CoverStatusResponse,
+  CxfcCallResponse,
+  DuetCapabilityResponse,
+  HealthResponse,
+  ModelProfilesResponse,
+  Score,
+  SettingsStatus,
+  SongListResponse,
+  TaskInfo,
+  TaskStep,
+} from '../types'
+import {
+  MOCK_SCORE,
+  mockDrafts,
+  mockDuetTasks,
+  mockMcp,
+  mockProfiles,
+  mockSongs,
+  mockSkills,
+  mockTasks,
+  mockTools,
+  seedTask,
+} from './data'
+
+const MOCK_DEVICE_PATH = 'data/input/mock_audio.wav'
+
+const AUDIO_CATEGORY_NAMES = ['songs', 'svc-results', 'duet', 'projects'] as const
+
+const MOCK_EXTRA_AUDIO: Record<string, Array<{ name: string; size: number }>> = {
+  'svc-results': [{ name: 'converted_mock.wav', size: 980_000 }],
+  duet: [{ name: 'mock-duet-1/final.wav', size: 1_400_000 }],
+  projects: [{ name: 'mock-project-1/mixdown.wav', size: 2_100_000 }],
+}
+
+function mockAudioFiles(category: string): AudioFileEntry[] {
+  if (category === 'songs') {
+    return mockSongs
+      .filter((song) => song.audio_url)
+      .map((song) => ({
+        name: `${song.song_id}/final.wav`,
+        category: 'songs',
+        size: 1_200_000,
+        modified: 1761000000,
+        audio_url: song.audio_url ?? '',
+      }))
+  }
+  return (MOCK_EXTRA_AUDIO[category] ?? []).map((file) => ({
+    name: file.name,
+    category: category as AudioFileEntry['category'],
+    size: file.size,
+    modified: 1761000000,
+    audio_url: `/api/audio-files/${category}/${file.name}`,
+  }))
+}
+
+const NOW = '2026-10-31T09:00:00+08:00'
+
+const STAGES: Array<{ name: string; until: number }> = [
+  { name: 'validate', until: 0.2 },
+  { name: 'accompaniment', until: 0.5 },
+  { name: 'vocal', until: 0.7 },
+  { name: 'svc', until: 0.85 },
+  { name: 'mix', until: 1 },
+]
+
+class MockHttpError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'MockHttpError'
+    this.status = status
+  }
+}
+
+function delay(ms = 120): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function clone<T>(value: T): T {
+  return structuredClone(value)
+}
+
+function splitPath(path: string): { pathname: string; query: URLSearchParams } {
+  const [pathname, search = ''] = path.split('?')
+  return { pathname: pathname.replace(/\/+$/, '') || '/', query: new URLSearchParams(search) }
+}
+
+function applyProgress(task: TaskInfo): TaskInfo {
+  if (task.status === 'completed' || task.status === 'failed') {
+    return task
+  }
+  const progress = Math.min(1, Math.round(((task.progress ?? 0) + 0.18) * 100) / 100)
+  const nextStage = STAGES.find((stage) => progress <= stage.until)?.name ?? 'done'
+  const completed = progress >= 1
+  const steps: TaskStep[] = (task.steps ?? []).map((step) => {
+    const stageIndex = STAGES.findIndex((stage) => stage.name === step.name)
+    const reached = stageIndex !== -1 && progress >= STAGES[stageIndex].until
+    return {
+      ...step,
+      status: completed || reached ? 'completed' : step.status === 'running' ? 'completed' : 'pending',
+    }
+  })
+  return {
+    ...task,
+    status: completed ? 'completed' : 'running',
+    stage: completed ? 'done' : nextStage,
+    progress,
+    steps,
+    finished_at: completed ? NOW : null,
+    audio_url: completed ? `/api/audio-files/songs/${task.song_id}/final.wav` : null,
+  }
+}
+
+function syncSongFromTask(task: TaskInfo): void {
+  const song = mockSongs.find((item) => item.song_id === task.song_id)
+  if (!song) return
+  song.status = task.status
+  song.stage = task.stage
+  song.progress = task.progress
+  song.finished_at = task.finished_at ?? null
+  song.audio_url = task.audio_url ?? null
+}
+
+function mockCommandResult(draftId: string, command: string, args: Record<string, unknown>): CommandResult {
+  const record = mockDrafts[draftId]
+  if (!record) {
+    throw new MockHttpError(404, `Mock 草稿不存在: ${draftId}`)
+  }
+  const isRead =
+    command === 'get_draft' || command === 'validate_draft' || command === 'undo' || command === 'redo'
+  if (!isRead) {
+    record.summary.version += 1
+    record.summary.updated_at = NOW
+  }
+  const result: CommandResult = {
+    success: true,
+    draft_id: draftId,
+    version: record.summary.version,
+    snapshot: clone(record.score),
+    changed_paths: isRead ? [] : ['$'],
+  }
+  if (command === 'validate_draft') {
+    result.result = { valid: true, errors: [] }
+  }
+  if (command === 'submit_draft') {
+    const songId = `mock-song-${mockSongs.length + 1}`
+    seedTask(songId, record.score.title, 'running')
+    mockSongs.unshift({
+      song_id: songId,
+      title: record.score.title,
+      status: 'running',
+      stage: 'validate',
+      progress: 0.2,
+      error: null,
+      created_at: NOW,
+      finished_at: null,
+      audio_url: null,
+    })
+    result.result = { task_id: songId, song_id: songId, status: 'running' }
+  }
+  if (command === 'add_track') {
+    result.result = { track_id: `trk_${(args.name as string) ?? 'new'}` }
+  }
+  if (command === 'add_note' && args.pitch && args.beats) {
+    const track = (args.track as string) ?? 'melody'
+    if (track === 'melody') {
+      record.score.melody.push({
+        pitch: String(args.pitch),
+        beats: Number(args.beats),
+        lyric: typeof args.lyric === 'string' ? args.lyric : '',
+      })
+    }
+    result.snapshot = clone(record.score)
+  }
+  return result
+}
+
+async function routeGet(pathname: string, query: URLSearchParams): Promise<unknown> {
+  if (pathname === '/health') {
+    const health: HealthResponse = {
+      status: 'healthy',
+      service: 'CX-O-VoiceWorkStation 作曲/翻唱CXFC',
+      name: 'cxfc-voice-workstation',
+      version: '1.0.0',
+    }
+    return health
+  }
+  if (pathname === '/tools') return { tools: mockTools }
+  if (pathname === '/skills') return { skills: mockSkills }
+  if (pathname === '/mcp') return mockMcp
+
+  if (pathname === '/api/music/drafts') {
+    // 后端 list_drafts 原样返回数组（非包裹对象）
+    return Object.values(mockDrafts)
+      .map((item) => item.summary)
+      .sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))
+  }
+  const draftMatch = pathname.match(/^\/api\/music\/drafts\/([^/]+)$/)
+  if (draftMatch) {
+    const record = mockDrafts[draftMatch[1]]
+    if (!record) throw new MockHttpError(404, '草稿不存在')
+    return {
+      success: true,
+      draft_id: record.summary.draft_id,
+      version: record.summary.version,
+      snapshot: clone(record.score),
+      changed_paths: [],
+    } satisfies CommandResult
+  }
+
+  const taskMatch = pathname.match(/^\/api\/music\/tasks\/([^/]+)$/)
+  if (taskMatch) {
+    const record = mockTasks[taskMatch[1]]
+    if (!record) throw new MockHttpError(404, '任务不存在')
+    record.info = applyProgress(record.info)
+    syncSongFromTask(record.info)
+    return clone(record.info)
+  }
+
+  if (pathname === '/api/music/songs') {
+    const songs: SongListResponse = { songs: clone(mockSongs) }
+    return songs
+  }
+  const songMatch = pathname.match(/^\/api\/music\/songs\/([^/]+)$/)
+  if (songMatch) {
+    const record = mockTasks[songMatch[1]]
+    if (record) return clone(record.info)
+    const summary = mockSongs.find((song) => song.song_id === songMatch[1])
+    if (!summary) throw new MockHttpError(404, '歌曲不存在')
+    return { ...summary, score: clone(MOCK_SCORE), params: {}, steps: [], files: {} } satisfies TaskInfo
+  }
+
+  if (pathname === '/api/cover/status') {
+    const status: CoverStatusResponse = {
+      status: 'success',
+      separation_ready: false,
+      separation: {
+        enabled: true,
+        demucs_engine_dir: 'engines/demucs',
+        audiosep_engine_dir: 'engines/AudioSep',
+        demucs_model: 'htdemucs',
+      },
+      cover_analysis: {
+        training_data_dir: 'data/training/sovits_svc',
+        voice_profiles_dir: 'data/voice_profiles',
+        f0_confidence: 0.6,
+      },
+    }
+    return status
+  }
+  if (pathname === '/api/cover/model-profiles') {
+    const response: ModelProfilesResponse = { status: 'success', profiles: clone(mockProfiles) }
+    return response
+  }
+  if (pathname === '/api/cover/duet') {
+    const capability: DuetCapabilityResponse = {
+      status: 'success',
+      enabled: true,
+      separation_ready: false,
+      note: 'Mock 模式：分离引擎状态为模拟值',
+      hint: '请执行 python tools/setup_separation.py --clone 克隆引擎（Mock 提示）',
+    }
+    return capability
+  }
+  const duetMatch = pathname.match(/^\/api\/cover\/duet\/([^/]+)$/)
+  if (duetMatch) {
+    const task = mockDuetTasks[duetMatch[1]]
+    if (!task) throw new MockHttpError(404, '合唱任务不存在')
+    return clone(task)
+  }
+
+  if (pathname === '/api/sovits-svc/models') {
+    return {
+      status: 'success',
+      models: [
+        {
+          name: 'mock-svc-model',
+          path: 'data/models/sovits_svc/mock-svc-model',
+          created: 1761000000,
+          g_model: 'G_mock.pth',
+          d_model: 'D_mock.pth',
+        },
+      ],
+    }
+  }
+
+  if (pathname === '/api/protocols/status') {
+    return {
+      status: 'success',
+      cxfc: {
+        enabled: true,
+        plugin_id: 'cxfc-voice-workstation',
+        plugin_name: '作曲翻唱CXFC',
+        running: true,
+        server_url: 'http://127.0.0.1:8000',
+        tool_scope: 'core',
+      },
+      mcp: {
+        enabled: false,
+        endpoint: '/mcp',
+        protocol_version: '2025-06-18',
+        tool_scope: 'full',
+        tools_count: mockTools.length,
+        stdio_command: 'python -m workstation.mcp.stdio_server',
+        transports: ['stdio', 'http'],
+      },
+      events: { sse: false, heartbeat_seconds: 15 },
+    }
+  }
+  if (pathname === '/api/settings/status') {
+    const settings: SettingsStatus = {
+      status: 'success',
+      server: {
+        host: '127.0.0.1',
+        port: 8200,
+        workers: 1,
+        debug: true,
+        cors_origins: ['http://localhost:5173', 'http://127.0.0.1:5173'],
+      },
+      external_paths: [
+        { name: 'models_dir', path: 'C:/CX-O/CXO-ModelStation/data/models/sovits_svc', reachable: true },
+        { name: 'so_vits_svc_dir', path: 'C:/CX-O/CXO-ModelStation/engines/so-vits-svc-4.1-Stable', reachable: false, hint: '执行 ModelStation 部署脚本' },
+        { name: 'ffmpeg_path', path: 'tools/ffmpeg/bin/ffmpeg.exe', reachable: true },
+        { name: 'demucs_engine_dir', path: 'engines/demucs', reachable: false, hint: '执行 python tools/setup_separation.py --clone' },
+      ],
+      offline: { npm_cache: true, wheelhouse: false, soundfonts: true },
+      features: {
+        singing_engine: 'diffsinger',
+        separation_enabled: true,
+        cxfc_enabled: true,
+        mcp_enabled: false,
+        projects_enabled: true,
+        audio_edit_enabled: true,
+      },
+      safety: {
+        single_worker: true,
+        api_key_in_logs: false,
+        notes: ['服务以单 worker 运行', 'API Key 仅存本地 config.json'],
+      },
+    }
+    return settings
+  }
+
+  if (pathname === '/api/audio-files') {
+    const category = query.get('category') ?? 'songs'
+    const response: AudioFileListResponse = {
+      category: category as AudioFileListResponse['category'],
+      files: mockAudioFiles(category),
+    }
+    return response
+  }
+  const categoryMatch = pathname.match(/^\/api\/audio-files\/([^/]+)$/)
+  if (categoryMatch) {
+    const category = categoryMatch[1]
+    if (!(AUDIO_CATEGORY_NAMES as readonly string[]).includes(category)) {
+      throw new MockHttpError(404, `未知音频类别: ${category}`)
+    }
+    return { status: 'success', category, files: mockAudioFiles(category) }
+  }
+  const peaksMatch = pathname.match(/^\/api\/audio-files\/([^/]+)\/(.*)\/peaks$/)
+  if (peaksMatch) {
+    return { peaks: Array.from({ length: 200 }, (_, i) => Math.abs(Math.sin(i / 7)) * 0.8), duration: 12.4, cached: false }
+  }
+
+  if (pathname === '/api/projects') return { projects: [] }
+  if (pathname.startsWith('/api/projects/')) {
+    throw new MockHttpError(404, '工程不存在（Mock 无工程数据）')
+  }
+
+  if (pathname === '/api/events') return { events: [] }
+
+  throw new MockHttpError(404, `Mock 未覆盖的端点: GET ${pathname}`)
+}
+
+async function routePost(pathname: string, body: unknown): Promise<unknown> {
+  const payload = (body ?? {}) as Record<string, unknown>
+
+  if (pathname === '/api/music/score/validate') {
+    const valid = Boolean(payload.title && payload.melody)
+    return { valid, errors: valid ? [] : ['缺少 title 或 melody'], score: valid ? clone(payload) : undefined }
+  }
+  if (pathname === '/api/music/import-musicxml') {
+    return clone(MOCK_SCORE)
+  }
+  if (pathname === '/api/music/synthesize') {
+    const songId = `mock-song-${mockSongs.length + 1}`
+    const score = payload.score as Score | undefined
+    const title = score?.title ?? '未命名歌曲'
+    seedTask(songId, title, 'running')
+    mockSongs.unshift({
+      song_id: songId,
+      title,
+      status: 'pending',
+      stage: 'validate',
+      progress: 0.2,
+      error: null,
+      created_at: NOW,
+      finished_at: null,
+      audio_url: null,
+    })
+    return { song_id: songId, status: 'pending' }
+  }
+  if (pathname === '/api/music/drafts') {
+    const score = (payload.score as Score | undefined) ?? clone(MOCK_SCORE)
+    const draftId = `mock-draft-${Object.keys(mockDrafts).length + 1}`
+    mockDrafts[draftId] = {
+      summary: { draft_id: draftId, title: score.title ?? '未命名', version: 1, updated_at: NOW },
+      score: { ...score, title: score.title ?? '未命名' },
+    }
+    return {
+      success: true,
+      draft_id: draftId,
+      version: 1,
+      snapshot: clone(mockDrafts[draftId].score),
+      changed_paths: ['$'],
+    } satisfies CommandResult
+  }
+  const commandMatch = pathname.match(/^\/api\/music\/drafts\/([^/]+)\/commands$/)
+  if (commandMatch) {
+    return mockCommandResult(
+      commandMatch[1],
+      String(payload.command ?? ''),
+      (payload.args as Record<string, unknown>) ?? {},
+    )
+  }
+
+  if (pathname === '/api/cover/analyze') {
+    const profile = mockProfiles[0]
+    const result: CoverAnalysisResult = {
+      status: 'success',
+      audio_path: String(payload.audio_path ?? MOCK_DEVICE_PATH),
+      separation_used: true,
+      profile: {
+        f0_median_hz: profile.f0_median_hz ?? 210,
+        f0_median_midi: profile.f0_median_midi ?? 62.8,
+        range_low_midi: profile.range_low_midi ?? 50,
+        range_high_midi: profile.range_high_midi ?? 74,
+        range_span_semitones: profile.range_span_semitones ?? 24,
+        voiced_ratio: profile.voiced_ratio ?? 0.7,
+      },
+    }
+    const modelName = String(payload.model_name ?? '')
+    if (modelName) {
+      result.model_name = modelName
+      result.recommended_transpose = 2
+      result.target_profile = clone(mockProfiles[0])
+      result.range_warning = 'Mock 演示：源音频音域跨度略高于目标模型'
+    }
+    return result
+  }
+  if (pathname === '/api/cover/duet') {
+    throw new MockHttpError(
+      503,
+      '分离引擎未就绪（Mock 模拟）：请执行 python tools/setup_separation.py --clone 并安装权重',
+    )
+  }
+  if (pathname === '/api/sovits-svc/infer') {
+    return {
+      status: 'success',
+      output_filename: 'converted_mock.wav',
+      audio_url: '/api/audio-files/svc-results/converted_mock.wav',
+    }
+  }
+  if (pathname === '/api/audio-uploads') {
+    return { status: 'success', filename: 'mock-upload.wav', audio_path: MOCK_DEVICE_PATH }
+  }
+  if (pathname === '/api/projects') {
+    return { id: 'mock-project-1', name: 'Mock 工程', created_at: NOW, updated_at: NOW, tracks: [] }
+  }
+  if (pathname === '/api/exports') {
+    return {
+      status: 'success',
+      format: payload.format ?? 'wav',
+      download_url: '/api/audio-files/songs/mock-song-1/final.wav',
+    }
+  }
+  if (pathname === '/call') {
+    const tool = String(payload.tool ?? '')
+    const known = mockTools.some((item) => item.name === tool)
+    const response: CxfcCallResponse = known
+      ? { success: true, result: { mock: true, tool } }
+      : { success: false, error: `未知工具: ${tool}` }
+    return response
+  }
+
+  if (pathname === '/mcp') {
+    const method = String(payload.method ?? '')
+    if (method === 'initialize') {
+      return {
+        jsonrpc: '2.0',
+        id: payload.id ?? 1,
+        result: {
+          protocolVersion: '2025-06-18',
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: 'cx-voiceworkstation', version: '1.0.0' },
+        },
+      }
+    }
+    if (method === 'tools/list') {
+      return {
+        jsonrpc: '2.0',
+        id: payload.id ?? 2,
+        result: {
+          tools: mockTools.map((tool) => ({
+            name: tool.name,
+            description: tool.description,
+            inputSchema: tool.parameters ?? { type: 'object', properties: {} },
+          })),
+        },
+      }
+    }
+    throw new MockHttpError(404, `Mock 未覆盖的 MCP 方法: ${method}`)
+  }
+
+  throw new MockHttpError(404, `Mock 未覆盖的端点: POST ${pathname}`)
+}
+
+async function routeDelete(pathname: string): Promise<unknown> {
+  const draftMatch = pathname.match(/^\/api\/music\/drafts\/([^/]+)$/)
+  if (draftMatch) {
+    const existed = Boolean(mockDrafts[draftMatch[1]])
+    delete mockDrafts[draftMatch[1]]
+    return { success: existed }
+  }
+  const songMatch = pathname.match(/^\/api\/music\/songs\/([^/]+)$/)
+  if (songMatch) {
+    const index = mockSongs.findIndex((song) => song.song_id === songMatch[1])
+    if (index === -1) throw new MockHttpError(404, '歌曲不存在')
+    if (mockSongs[index].status === 'running' || mockSongs[index].status === 'pending') {
+      throw new MockHttpError(409, '歌曲任务进行中，不可删除')
+    }
+    mockSongs.splice(index, 1)
+    delete mockTasks[songMatch[1]]
+    return { status: 'success', song_id: songMatch[1] }
+  }
+  throw new MockHttpError(404, `Mock 未覆盖的端点: DELETE ${pathname}`)
+}
+
+export async function handleMockRequest<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  await delay()
+  const { pathname, query } = splitPath(path)
+  const verb = method.toUpperCase()
+
+  if (verb === 'GET') return (await routeGet(pathname, query)) as T
+  if (verb === 'POST') return (await routePost(pathname, body)) as T
+  if (verb === 'DELETE') return (await routeDelete(pathname)) as T
+  if (verb === 'PUT' || verb === 'PATCH') {
+    throw new MockHttpError(404, `Mock 未覆盖的端点: ${verb} ${pathname}`)
+  }
+  throw new MockHttpError(405, `Mock 不支持的方法: ${verb}`)
+}
+
+export { MockHttpError }

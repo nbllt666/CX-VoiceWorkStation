@@ -1,0 +1,53 @@
+{
+  "task": "T14 性能预算与优化证据",
+  "requirement": "R22",
+  "generated_at": "2026-11-01T12:12:32+08:00",
+  "runtime": {
+    "python": "3.13.9",
+    "numpy": "2.5.4",
+    "soundfile": "0.14.0",
+    "implementation": "workstation.api.audio_files.get_cached_peaks"
+  },
+  "budgets": {
+    "miss_ms": 2000.0,
+    "hit_ms": 100.0
+  },
+  "audio": {
+    "path": "C:\\Users\\NBLLT666\\AppData\\Local\\Temp\\vws-bench-waveform-xmlufh03\\sine_3min.wav",
+    "sample_rate": 44100,
+    "channels": 1,
+    "duration_seconds": 180.0,
+    "frames": 7938000,
+    "bytes": 15876044,
+    "generate_ms": 226.3
+  },
+  "peaks": {
+    "sample_rate": 44100,
+    "frames": 7938000,
+    "duration": 180.0,
+    "points": 1000,
+    "peak_max": 0.8
+  },
+  "miss": {
+    "samples_ms": [
+      117.823,
+      121.986
+    ],
+    "median_ms": 119.905,
+    "budget_ms": 2000.0,
+    "pass": true
+  },
+  "hit": {
+    "samples_ms": [
+      0.019,
+      0.023,
+      0.059,
+      0.064
+    ],
+    "median_ms": 0.059,
+    "budget_ms": 100.0,
+    "pass": true
+  },
+  "status": "PASS",
+  "all_budgeted_pass": true
+}

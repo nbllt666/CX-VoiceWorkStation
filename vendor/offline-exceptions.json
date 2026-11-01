@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "description": "离线外链扫描的登记式豁免表。verify_offline.py 会对 frontend/dist 的 html/js/css 做 http(s) 域名扫描；命中 CDN 域名时，只有在此表中登记且上下文正则匹配的条目才降级为 WARN，未登记一律判 FAIL。",
+  "policy": "只允许登记『第三方库打包常量』且当前功能尚未落地的条目；对应功能实现时必须改为本地资源并在 README/变更文档中注销本条。",
+  "exceptions": [
+    {
+      "domain": "cdn.jsdelivr.net",
+      "file_glob": "frontend/dist/assets/*.js",
+      "context_regex": "HOST_URL=\"https://cdn\\.jsdelivr\\.net/npm/@vexflow-fonts/\"",
+      "reason": "VexFlow 5.x 打包内的默认音乐字体源常量（HOST_URL）。当前 T6（作曲编辑器总谱）尚未实现，运行时不触发该字体加载；实现总谱渲染时必须改为 vendor/fonts 本地 woff2。",
+      "owner_task": "T6",
+      "registered_at": "2026-11-01"
+    }
+  ]
+}

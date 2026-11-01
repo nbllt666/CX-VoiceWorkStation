@@ -1,0 +1,86 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8200,
+    "log_level": "INFO",
+    "debug": true,
+    "cors_origins": [
+      "http://localhost:3100",
+      "http://127.0.0.1:3100",
+      "http://localhost:5173",
+      "http://127.0.0.1:5173",
+      "null"
+    ]
+  },
+  "sovits_svc": {
+    "enabled": true,
+    "models_dir": "C:\\CX-O\\CXO-ModelStation\\data\\models\\sovits_svc",
+    "infer_output_dir": "data/svc-results",
+    "so_vits_svc_dir": "C:\\CX-O\\CXO-ModelStation\\engines\\so-vits-svc-4.1-Stable",
+    "python_path": "python"
+  },
+  "audio_upload": {
+    "max_size_mb": 50,
+    "input_dir": "data/input"
+  },
+  "music": {
+    "songs_dir": "data/songs",
+    "soundfont_path": "",
+    "singing_engine": "diffsinger",
+    "diffsinger_dir": "C:\\CX-O\\DiffSinger",
+    "diffsinger_python": "",
+    "voice_bank": "0211_opencpop_ds1000_keyshift",
+    "default_svc_model": ""
+  },
+  "cxfc": {
+    "enabled": true,
+    "server_url": "http://127.0.0.1:8000",
+    "auto_register": true,
+    "heartbeat_interval": 15,
+    "plugin_name": "作曲翻唱CXFC",
+    "tool_scope": "core"
+  },
+  "separation": {
+    "enabled": true,
+    "demucs_engine_dir": "engines/demucs",
+    "audiosep_engine_dir": "engines/AudioSep",
+    "demucs_python_path": "python",
+    "audiosep_python_path": "python",
+    "device": "auto",
+    "demucs_model": "htdemucs",
+    "audiosep_checkpoint": "",
+    "separation_dir": "data/separation",
+    "subprocess_timeout_seconds": 600.0
+  },
+  "cover_analysis": {
+    "training_data_dir": "C:\\CX-O\\CXO-ModelStation\\data\\training\\sovits_svc",
+    "voice_profiles_dir": "data/voice_profiles",
+    "f0_confidence": 0.6
+  },
+  "mcp": {
+    "enabled": true,
+    "http_path": "/mcp",
+    "protocol_version": "2025-06-18",
+    "tool_scope": "full",
+    "session_timeout_seconds": 600
+  },
+  "protocols": {
+    "status_enabled": true,
+    "settings_enabled": true
+  },
+  "events": {
+    "enabled": true,
+    "ring_size": 200,
+    "heartbeat_seconds": 15
+  },
+  "projects": {
+    "enabled": true,
+    "data_dir": "data/projects"
+  },
+  "audio_edit": {
+    "enabled": true,
+    "max_upload_mb": 200,
+    "ffmpeg_path": "tools/ffmpeg/bin/ffmpeg.exe",
+    "mixdown_timeout_seconds": 600.0
+  }
+}

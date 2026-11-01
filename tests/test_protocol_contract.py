@@ -1,0 +1,242 @@
+"""
+协议契约测试（T2：新增 3 契约 + 18 工具集合）
+
+覆盖：
+- contracts/voicews_protocols.pyi：@version 1.0.0；已实现函数签名与存根声明一致
+- 工具集合 = 18（core 6 + 扩展 12）；prompts = 3；resources = 3
+- contracts/workstation-config.schema.json：合法（draft-07）+ 覆盖 config.default.json
+  全段蛇形键 + 每个字段 default 与 config.default.json 实际值一致
+- contracts/audio-project.schema.json：合法 sample 通过；未知字段被 additionalProperties=false 拒绝
+"""
+from __future__ import annotations
+
+import ast
+import inspect
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft7Validator
+
+_PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _PROJECT_DIR not in sys.path:
+    sys.path.insert(0, _PROJECT_DIR)
+
+from workstation.protocols import tool_registry  # noqa: E402
+
+_CONTRACTS_DIR = Path(_PROJECT_DIR) / "contracts"
+_CONFIG_PATH = Path(_PROJECT_DIR) / "config.default.json"
+_MISSING = object()
+
+
+def _load_json(name: str) -> dict:
+    return json.loads((_CONTRACTS_DIR / name).read_text(encoding="utf-8"))
+
+
+def _load_default_config() -> dict:
+    return json.loads(_CONFIG_PATH.read_text(encoding="utf-8"))
+
+
+def _stub_default(node: ast.expr):
+    """将存根中的默认值节点还原为 Python 值（仅支持 None / 字面量）。"""
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.Name) and node.id == "None":
+        return None
+    raise AssertionError(f"存根默认值不支持的表达式: {ast.dump(node)}")
+
+
+def _declared_params(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[tuple[str, object]]:
+    """提取存根函数声明的 (参数名, 默认值) 序列（位置 + 关键字）。"""
+    args = node.args
+    positional = args.posonlyargs + args.args
+    defaults = args.defaults
+    offset = len(positional) - len(defaults)
+    result: list[tuple[str, object]] = []
+    for index, arg in enumerate(positional):
+        default = _MISSING if index < offset else _stub_default(defaults[index - offset])
+        result.append((arg.arg, default))
+    for arg, default_node in zip(args.kwonlyargs, args.kw_defaults):
+        result.append((arg.arg, _MISSING if default_node is None else _stub_default(default_node)))
+    return result
+
+
+def _actual_params(func) -> list[tuple[str, object]]:
+    """提取实现函数的 (参数名, 默认值) 序列。"""
+    return [
+        (param.name, _MISSING if param.default is inspect.Parameter.empty else param.default)
+        for param in inspect.signature(func).parameters.values()
+    ]
+
+
+# ---------------------------------------------------------------------------
+# pyi 契约与实现签名
+# ---------------------------------------------------------------------------
+
+
+_IMPLEMENTED_FUNCTIONS = [
+    "get_tool_definitions",
+    "get_skill_definitions",
+    "get_prompt_definitions",
+    "get_resource_definitions",
+    "call_tool",
+]
+
+_DECLARED_ENTRY_POINTS = ["cxfc_list_tools", "cxfc_list_skills", "cxfc_call", "handle_mcp_request"]
+
+
+def test_pyi_version_and_declarations():
+    """pyi 版本 1.0.0，且声明了注册表函数 + HTTP/MCP 入口。"""
+    text = (_CONTRACTS_DIR / "voicews_protocols.pyi").read_text(encoding="utf-8")
+    assert "@version 1.0.0" in text
+    tree = ast.parse(text)
+    declarations = {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    for name in _IMPLEMENTED_FUNCTIONS:
+        assert name in declarations, f"pyi 缺少注册表函数声明: {name}"
+    for name in _DECLARED_ENTRY_POINTS:
+        assert name in declarations, f"pyi 缺少入口声明: {name}"
+
+
+@pytest.mark.parametrize("name", _IMPLEMENTED_FUNCTIONS)
+def test_pyi_signature_matches_implementation(name: str):
+    """存根声明的参数名/默认值/同步异步性必须与 tool_registry 实现一致。"""
+    tree = ast.parse((_CONTRACTS_DIR / "voicews_protocols.pyi").read_text(encoding="utf-8"))
+    declarations = {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    node = declarations[name]
+    func = getattr(tool_registry, name)
+    assert inspect.iscoroutinefunction(func) == isinstance(node, ast.AsyncFunctionDef)
+    assert _actual_params(func) == _declared_params(node), f"{name} 签名与存根不一致"
+
+
+def test_tool_set_is_18():
+    """工具集合 = 18，处理器登记齐全；prompts = 3；resources = 3。"""
+    tools = tool_registry.get_tool_definitions("full")
+    assert len(tools) == 18
+    assert len({t["name"] for t in tools}) == 18
+    assert len(tool_registry.get_tool_definitions("core")) == 6
+    assert len(tool_registry.get_prompt_definitions()) == 3
+    assert len(tool_registry.get_resource_definitions()) == 3
+    assert set(tool_registry._TOOL_HANDLERS) == {t["name"] for t in tools}  # noqa: SLF001
+
+
+# ---------------------------------------------------------------------------
+# workstation-config.schema.json ↔ config.default.json
+# ---------------------------------------------------------------------------
+
+
+def test_config_schema_is_valid_draft7_and_accepts_defaults():
+    """配置契约本身合法，且能校验通过 config.default.json。"""
+    schema = _load_json("workstation-config.schema.json")
+    Draft7Validator.check_schema(schema)
+    assert "draft-07" in schema["$schema"]
+    config = _load_default_config()
+    errors = sorted(Draft7Validator(schema).iter_errors(config), key=lambda e: list(e.path))
+    assert errors == [], [f"{list(e.path)}: {e.message}" for e in errors]
+
+
+def test_config_schema_covers_all_sections_with_defaults():
+    """契约覆盖 config.default.json 全段/全键，且每个字段 default 与实际值一致。"""
+    schema = _load_json("workstation-config.schema.json")
+    config = _load_default_config()
+    sections = schema["properties"]
+    assert set(sections) == set(config), "配置契约段集合与 config.default.json 不一致"
+    assert set(schema["required"]) == set(config)
+    for section, values in config.items():
+        properties = sections[section]["properties"]
+        assert set(properties) == set(values), f"配置段 {section} 键集合不一致"
+        assert set(sections[section]["required"]) == set(values)
+        for key, value in values.items():
+            field = properties[key]
+            assert "default" in field, f"{section}.{key} 缺 default"
+            assert field["default"] == value, f"{section}.{key} default 与 config.default.json 不一致"
+
+
+# ---------------------------------------------------------------------------
+# audio-project.schema.json
+# ---------------------------------------------------------------------------
+
+_SAMPLE_PROJECT = {
+    "id": "proj-1",
+    "title": "音频工程",
+    "sample_rate": 44100,
+    "created_at": "2026-01-01T00:00:00+00:00",
+    "updated_at": "2026-01-01T00:00:00+00:00",
+    "tracks": [
+        {
+            "id": "trk-1",
+            "name": "人声",
+            "type": "audio",
+            "muted": False,
+            "solo": False,
+            "gain": 1.0,
+            "clips": [
+                {
+                    "id": "clip-1",
+                    "asset_id": "asset-1",
+                    "start": 0.0,
+                    "trim_in": 0.0,
+                    "trim_out": 2.0,
+                    "gain": 1.0,
+                    "fade_in": 0.0,
+                    "fade_out": 0.0,
+                }
+            ],
+        }
+    ],
+    "assets": [
+        {
+            "id": "asset-1",
+            "filename": "voice.wav",
+            "path": "assets/voice.wav",
+            "duration": 2.0,
+            "sample_rate": 44100,
+            "channels": 1,
+        }
+    ],
+}
+
+
+def test_audio_project_schema_accepts_sample():
+    """合法工程对象通过校验；版本标注为 1.0.0。"""
+    schema = _load_json("audio-project.schema.json")
+    Draft7Validator.check_schema(schema)
+    assert schema["x-version"] == "1.0.0"
+    errors = sorted(Draft7Validator(schema).iter_errors(_SAMPLE_PROJECT), key=lambda e: list(e.path))
+    assert errors == [], [f"{list(e.path)}: {e.message}" for e in errors]
+
+
+def test_audio_project_schema_rejects_unknown_fields():
+    """additionalProperties=false：track 上的未知字段被拒绝。"""
+    schema = _load_json("audio-project.schema.json")
+    invalid = json.loads(json.dumps(_SAMPLE_PROJECT))
+    invalid["tracks"][0]["unknown"] = "x"
+    errors = list(Draft7Validator(schema).iter_errors(invalid))
+    assert any("unknown" in message for error in errors for message in [error.message])
+
+
+def test_audio_project_schema_required_fields():
+    """project/track/clip/asset 必填字段缺失时校验失败。"""
+    schema = _load_json("audio-project.schema.json")
+    validator = Draft7Validator(schema)
+
+    missing_project = json.loads(json.dumps(_SAMPLE_PROJECT))
+    del missing_project["assets"]
+    assert list(validator.iter_errors(missing_project))
+
+    missing_clip = json.loads(json.dumps(_SAMPLE_PROJECT))
+    del missing_clip["tracks"][0]["clips"][0]["fade_out"]
+    assert list(validator.iter_errors(missing_clip))
+
+    missing_asset = json.loads(json.dumps(_SAMPLE_PROJECT))
+    del missing_asset["assets"][0]["channels"]
+    assert list(validator.iter_errors(missing_asset))

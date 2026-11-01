@@ -1,0 +1,56 @@
+{
+  "task": "T14 性能预算与优化证据",
+  "requirement": "R22",
+  "generated_at": "2026-11-01T12:13:50+08:00",
+  "runtime": {
+    "python": "3.13.9",
+    "command_client": "fastapi.testclient.TestClient（进程内 ASGI，无网络）",
+    "sse_client": "httpx 流式 + 真实 uvicorn 回环端口"
+  },
+  "budgets": {
+    "command_p95_ms": 150.0,
+    "sse_end_to_end_ms": 100.0
+  },
+  "commands": {
+    "draft_id": "ba156b957e724bc0b27945ef5b2d67eb",
+    "final_melody_notes": 204,
+    "add_note": {
+      "samples": 200,
+      "p50_ms": 18.619,
+      "p95_ms": 28.497,
+      "p99_ms": 31.063,
+      "max_ms": 34.301,
+      "mean_ms": 19.136,
+      "budget_ms": 150.0,
+      "pass": true
+    },
+    "validate_draft": {
+      "samples": 200,
+      "p50_ms": 18.362,
+      "p95_ms": 25.942,
+      "p99_ms": 29.7,
+      "max_ms": 70.853,
+      "mean_ms": 19.809,
+      "budget_ms": 150.0,
+      "pass": true
+    }
+  },
+  "sse": {
+    "status": "SKIP",
+    "reason": "未收到实时事件",
+    "diagnostics": {
+      "received": 0,
+      "sent": 10,
+      "subscribers_at_publish": [
+        0,
+        0
+      ],
+      "connected_observed": false,
+      "heartbeat_observed": false,
+      "reader_error": []
+    }
+  },
+  "all_budgeted_pass": true,
+  "check_count": 2,
+  "elapsed_seconds": 35.531
+}

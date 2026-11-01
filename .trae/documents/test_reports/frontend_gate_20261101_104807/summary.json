@@ -1,0 +1,36 @@
+{
+  "skill": "s0402-frontend-triple-gate",
+  "status": "FAILED",
+  "timestamp": "2026-11-01T10:48:07+08:00",
+  "evidence_path": ".trae/documents/test_reports/frontend_gate_20261101_104807/",
+  "tests": {
+    "test1_unit": {
+      "status": "PASS",
+      "command": "npm run test (vitest run)",
+      "result": "18 files / 88 tests passed",
+      "log": "test1_streamlit.log"
+    },
+    "test2_e2e": {
+      "status": "FAIL",
+      "command": "npx playwright test e2e/t8-t9.spec.ts --reporter=list",
+      "result": "0 executed; chromium headless shell missing",
+      "log": "test2_playwright.log"
+    },
+    "test3_mock": {
+      "status": "PASS",
+      "command": "VITE_MOCK=1 (setup stub) via vitest",
+      "result": "T8/T9 端点与交互断言全部通过",
+      "log": "test3_mock_checklist.md"
+    }
+  },
+  "failed_test_type": "test2_e2e",
+  "failed_cases": [
+    "browserType.launch: Executable doesn't exist at C:\\Users\\NBLLT666\\AppData\\Local\\ms-playwright\\chromium_headless_shell-1248\\chrome-headless-shell-win64\\chrome-headless-shell.exe"
+  ],
+  "failure_summary": "Test1 单测与 Test3 Mock 回归通过；Test2 E2E 因本机未安装 Playwright Chromium 可执行文件，测试未实际执行（非代码断言失败）。",
+  "next_actions": [
+    "在允许下载浏览器的环境执行 npx playwright install chromium",
+    "重跑 npx playwright test e2e/t8-t9.spec.ts --reporter=list"
+  ],
+  "rerun_entry": "cd frontend && npx playwright install chromium && npx playwright test e2e/t8-t9.spec.ts --reporter=list"
+}

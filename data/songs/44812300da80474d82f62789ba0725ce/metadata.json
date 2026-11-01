@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "song_id": "44812300da80474d82f62789ba0725ce",
+  "title": "测试歌",
+  "status": "pending",
+  "stage": "pending",
+  "progress": 0.0,
+  "error": null,
+  "created_at": "2026-11-01T10:31:10+08:00",
+  "finished_at": null,
+  "score": {
+    "title": "测试歌",
+    "bpm": 120,
+    "melody": [
+      {
+        "pitch": "C4",
+        "beats": 1.0,
+        "lyric": "你"
+      }
+    ],
+    "chords": [
+      {
+        "chord": "C",
+        "beats": 4
+      }
+    ],
+    "accompaniment_tracks": [],
+    "time_signature": "4/4",
+    "key": "C"
+  },
+  "params": {
+    "svc_model": "",
+    "speaker_id": 0,
+    "transpose": 0,
+    "vocal_gain": 1.0,
+    "accompaniment_gain": 0.8,
+    "voice_bank": ""
+  },
+  "steps": [
+    {
+      "name": "validate",
+      "status": "pending",
+      "error": null,
+      "message": "",
+      "started_at": null,
+      "finished_at": null
+    },
+    {
+      "name": "accompaniment",
+      "status": "pending",
+      "error": null,
+      "message": "",
+      "started_at": null,
+      "finished_at": null
+    },
+    {
+      "name": "vocal",
+      "status": "pending",
+      "error": null,
+      "message": "",
+      "started_at": null,
+      "finished_at": null
+    },
+    {
+      "name": "svc",
+      "status": "pending",
+      "error": null,
+      "message": "",
+      "started_at": null,
+      "finished_at": null
+    },
+    {
+      "name": "mix",
+      "status": "pending",
+      "error": null,
+      "message": "",
+      "started_at": null,
+      "finished_at": null
+    }
+  ],
+  "files": {},
+  "audio_url": null
+}

@@ -1,0 +1,21 @@
+[2026-11-01 11:22:18] Test2 E2E (Playwright) — NOT RUN / BLOCKED
+
+原因：
+- 本任务边界为主线程负责挂载；`AudioTimelinePanel` 尚未挂入 `ComposePage` / dockview `Workspace`，
+  因此没有可从浏览器入口驱动的 E2E 路径。
+- 任务明确要求“不要运行 build”，且其他分支可能并发，本子代理未启动前端 dev server。
+
+已具备的前置条件：
+- 面板自身可独立渲染（单测 `timelineEditor.test.tsx` 已覆盖标尺/轨道/片段/混音区）。
+- 组件导出：`import { AudioTimelinePanel } from '@/features/timeline'`。
+
+挂载后建议的 E2E（需主线程落位 `frontend/e2e/audioTimeline.spec.ts`）：
+1. 打开 Compose 页 → 新建工程 → 导入 wav → 轨道出现片段与波形；
+2. 拖动片段右缘 trim → 刷新页面 → trim 保持（PUT 载荷正确）；
+3. 点击“本地监听” → 电平条非 0（浏览器需允许音频）；
+4. 点击“导出 WAV” → 轮询完成 → 混音播放器可播放；
+5. 录音按钮在无麦克风权限时展示上传降级提示。
+
+重跑入口（挂载后）：
+  cd frontend
+  npm run e2e -- --grep "audio timeline"

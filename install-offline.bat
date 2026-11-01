@@ -1,0 +1,117 @@
+@echo off
+chcp 65001 > nul
+setlocal
+cd /d "%~dp0"
+set "ROOT=%~dp0"
+
+echo ========================================
+echo CX-VoiceWorkStation 离线安装（Task 13）
+echo ========================================
+echo [信息] 项目根：%ROOT%
+echo.
+
+REM ---------- 1. 解释器探测：vendor 运行时 -> py -3.13 -> CX-O py311 -> 全局 python ----------
+set "PYEXE="
+if exist "%ROOT%vendor\python-3.13\python.exe" (
+    set "PYEXE=%ROOT%vendor\python-3.13\python.exe"
+    echo [信息] 使用 vendor/python-3.13 可移植运行时
+    goto :check_python
+)
+
+py -3.13 --version > nul 2>&1
+if not errorlevel 1 (
+    set "PYEXE=py -3.13"
+    echo [信息] 使用 py -3.13
+    goto :check_python
+)
+
+if exist "C:\CX-O\py311\Scripts\python.exe" (
+    set "PYEXE=C:\CX-O\py311\Scripts\python.exe"
+    echo [警告] 未找到 vendor 运行时，回退 C:\CX-O\py311（该 venv 依赖 Anaconda，不可移植）
+    goto :check_python
+)
+
+python --version > nul 2>&1
+if not errorlevel 1 (
+    set "PYEXE=python"
+    echo [警告] 未找到 vendor 运行时与 py -3.13，回退全局 python
+    goto :check_python
+)
+
+echo [错误] 未找到任何 Python 解释器。请安装 CPython 3.13（见 vendor\python-3.13\README.md）。
+goto :fail
+
+:check_python
+%PYEXE% -c "import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 13) else 1)" > nul 2>&1
+if errorlevel 1 (
+    echo [错误] 解释器版本不是 3.13，vendor\wheelhouse 内的 cp313 wheel 无法安装。
+    %PYEXE% --version
+    goto :fail
+)
+echo [信息] Python 版本校验通过（3.13 系列）
+
+REM ---------- 2. 创建 .venv ----------
+if exist "%ROOT%.venv\Scripts\python.exe" (
+    echo [信息] .venv 已存在，跳过创建
+    goto :install_python
+)
+
+echo [信息] 创建 .venv ...
+%PYEXE% -m venv "%ROOT%.venv"
+if errorlevel 1 (
+    echo [错误] 创建 .venv 失败（嵌入式发行版可能不含 venv 模块，请改用完整安装器）。
+    goto :fail
+)
+
+:install_python
+REM ---------- 3. 离线安装 Python 依赖 ----------
+echo [信息] 离线安装 Python 依赖（--no-index --find-links vendor\wheelhouse）...
+"%ROOT%.venv\Scripts\python.exe" -m pip install --no-index --find-links "%ROOT%vendor\wheelhouse" -r "%ROOT%requirements.txt" --disable-pip-version-check
+if errorlevel 1 (
+    echo [错误] Python 依赖离线安装失败：wheelhouse 可能缺少 cp313-win_amd64 wheel。
+    echo [提示] 联网环境可执行：pip download -r requirements.txt -d vendor\wheelhouse --only-binary=:all:
+    goto :fail
+)
+echo [信息] Python 依赖安装完成
+
+REM ---------- 4. 离线安装前端依赖 ----------
+echo [信息] 检查 npm ...
+call npm --version > nul 2>&1
+if errorlevel 1 (
+    echo [警告] 未找到 npm，跳过前端依赖安装（前端 dist 已入仓，仍可运行）。
+    goto :verify
+)
+
+echo [信息] 离线安装前端依赖（npm ci --offline --cache vendor\npm-cache）...
+call npm --prefix "%ROOT%frontend" ci --offline --cache "%ROOT%vendor\npm-cache" --no-audit --no-fund
+if errorlevel 1 (
+    echo [错误] 前端依赖离线安装失败：npm 缓存不完整或 package-lock.json 已变更。
+    echo [提示] 联网环境可执行：npm --prefix frontend ci --cache vendor\npm-cache --prefer-offline
+    goto :fail
+)
+echo [信息] 前端依赖安装完成
+
+:verify
+echo.
+echo [信息] 运行离线校验 tools\verify_offline.py ...
+"%ROOT%.venv\Scripts\python.exe" "%ROOT%tools\verify_offline.py"
+if errorlevel 1 (
+    echo [错误] 离线校验未通过（见上方 FAIL 项）。
+    goto :fail
+)
+
+echo.
+echo [完成] 离线安装与校验通过。启动后端：start.bat
+set "RC=0"
+goto :end
+
+:fail
+echo.
+echo [失败] 离线安装中断，请按上方提示处理后重试。
+set "RC=1"
+
+:end
+if /i "%~1"=="--no-pause" exit /b %RC%
+echo.
+pause
+exit /b %RC%

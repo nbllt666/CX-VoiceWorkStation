@@ -1,0 +1,77 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "VoiceWorkStation 音乐模块配置契约",
+  "x-version": "1.1.0",
+  "x-changelog": "MINOR 1.1.0：新增 drafts_dir/draft_ttl_days/undo_stack_limit/default_vocal_gain/default_accompaniment_gain（草稿持久化与合成参数默认，向后兼容，不阻断既有配置）。1.0.0 为现状字段（songs_dir/soundfont_path/singing_engine/diffsinger_dir/diffsinger_python/voice_bank/default_svc_model）首次契约化。",
+  "description": "对应 workstation.config.MusicConfig。所有字段含默认值；配置加载时自动补充缺失字段（auto_fill），禁止业务代码硬编码配置参数。路径类字段相对 CX-O-VoiceWorkStation 项目根目录解析。",
+  "type": "object",
+  "properties": {
+    "songs_dir": {
+      "type": "string",
+      "default": "data/songs",
+      "description": "成品歌曲存储目录（现状字段）"
+    },
+    "soundfont_path": {
+      "type": "string",
+      "default": "",
+      "description": "fluidsynth 音色库（.sf2）路径；空串=未配置（渲染时按现状行为报错提示）"
+    },
+    "singing_engine": {
+      "type": "string",
+      "enum": ["diffsinger", "mock"],
+      "default": "diffsinger",
+      "description": "歌声合成引擎；mock 用于开发/CI"
+    },
+    "diffsinger_dir": {
+      "type": "string",
+      "default": "../DiffSinger",
+      "description": "DiffSinger 代码目录（现状字段）"
+    },
+    "diffsinger_python": {
+      "type": "string",
+      "default": "",
+      "description": "DiffSinger 依赖环境 Python 解释器路径（现状字段，须指向含 torch/numpy<2/librosa/lightning 的环境）"
+    },
+    "voice_bank": {
+      "type": "string",
+      "default": "0211_opencpop_ds1000_keyshift",
+      "description": "默认声库（checkpoints/ 下的实验名）"
+    },
+    "default_svc_model": {
+      "type": "string",
+      "default": "",
+      "description": "默认 SVC 模型路径；空串=不变声（现状字段）"
+    },
+    "drafts_dir": {
+      "type": "string",
+      "default": "data/music/drafts",
+      "description": "【新增】歌谱草稿落盘根目录（每草稿一子目录 {draft_id}/draft.json，原子写：临时文件+rename）。merged.md §4 逻辑路径 workspace/music/drafts 的具体化，对齐现有 data/ 目录惯例"
+    },
+    "draft_ttl_days": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 7,
+      "description": "【新增】空闲草稿存活天数（按 updated_at 计算），服务启动时 sweep_expired_drafts 清扫；0=不清扫"
+    },
+    "undo_stack_limit": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 100,
+      "description": "【新增】每草稿 undo/redo 栈深度上限（内存栈，不落盘，重启清空）"
+    },
+    "default_vocal_gain": {
+      "type": "number",
+      "minimum": 0,
+      "default": 1.0,
+      "description": "【新增】歌声增益默认值（submit_draft/music_sing 参数缺省回退；数值与 song_pipeline.DEFAULT_VOCAL_GAIN 现状常量对齐）"
+    },
+    "default_accompaniment_gain": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0.8,
+      "description": "【新增】伴奏增益默认值（数值与 song_pipeline.DEFAULT_ACCOMPANIMENT_GAIN 现状常量对齐）"
+    }
+  },
+  "additionalProperties": false,
+  "x-auto-fill": "配置加载时对本 schema 全部 default 字段执行缺失补齐（含新增字段对既有配置文件的向后兼容补齐）；未知字段拒绝（additionalProperties=false）并报配置错误"
+}

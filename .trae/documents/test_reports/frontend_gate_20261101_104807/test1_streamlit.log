@@ -1,0 +1,46 @@
+
+> cx-voiceworkstation-frontend@0.1.0 test
+> vitest run
+
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mC:/CX-VoiceWorkStation/frontend[39m
+
+ [32m✓[39m src/tests/layout.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/tests/composeMusic.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 28[2mms[22m[39m
+ [32m✓[39m src/tests/http.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 187[2mms[22m[39m
+ [32m✓[39m src/tests/stores.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 228[2mms[22m[39m
+ [32m✓[39m src/tests/composerCommands.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[32m 66[2mms[22m[39m
+ [32m✓[39m src/tests/taskCenter.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 391[2mms[22m[39m
+ [32m✓[39m src/tests/staffScore.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 580[2mms[22m[39m
+ [32m✓[39m src/tests/audioUploader.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 451[2mms[22m[39m
+ [32m✓[39m src/tests/modelsPage.test.tsx [2m([22m[2m1 test[22m[2m)[22m[33m 387[2mms[22m[39m
+   [33m[2m✓[22m[39m 模型页（只读）[2m > [22m展示 name / created / g_model / d_model [33m 384[2mms[22m[39m
+ [32m✓[39m src/tests/settingsPage.test.tsx [2m([22m[2m1 test[22m[2m)[22m[33m 477[2mms[22m[39m
+   [33m[2m✓[22m[39m 设置页运行信息（只读）[2m > [22m展示 host/port、单 worker、CORS、外部路径、能力开关与离线资源 [33m 474[2mms[22m[39m
+ [32m✓[39m src/tests/draftLibrary.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 421[2mms[22m[39m
+ [32m✓[39m src/tests/libraryPanels.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[33m 682[2mms[22m[39m
+   [33m[2m✓[22m[39m SongLibrary[2m > [22m列表展示状态与进度；运行中歌曲禁用删除并展示 409 文案 [33m 341[2mms[22m[39m
+ [32m✓[39m src/tests/trackEditor.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 1190[2mms[22m[39m
+   [33m[2m✓[22m[39m TrackEditor 轨道操作[2m > [22mauto/manual 切换、编排、独奏/静音、删除 [33m 445[2mms[22m[39m
+ [32m✓[39m src/tests/coverPage.test.tsx [2m([22m[2m1 test[22m[2m)[22m[33m 1090[2mms[22m[39m
+   [33m[2m✓[22m[39m 翻唱页[2m > [22m上传 → 音域分析（分离标记/推荐转调/音域警告）→ SVC 推理播放与下载 [33m 1087[2mms[22m[39m
+ [32m✓[39m src/tests/duetPage.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1071[2mms[22m[39m
+   [33m[2m✓[22m[39m 合唱页[2m > [22m分离未就绪时展示 503 指引并禁用提交 [33m 353[2mms[22m[39m
+   [33m[2m✓[22m[39m 合唱页[2m > [22m提交后轮询显示阶段/实际 transpose 与成品播放 [33m 475[2mms[22m[39m
+ [32m✓[39m src/tests/audioLibrary.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1329[2mms[22m[39m
+   [33m[2m✓[22m[39m 音频库[2m > [22m浏览歌曲音频并加载波形/试听 [33m 619[2mms[22m[39m
+   [33m[2m✓[22m[39m 音频库[2m > [22m仅歌曲可删除（二次确认后经歌曲端点删除） [33m 495[2mms[22m[39m
+ [32m✓[39m src/tests/protocolPage.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 1676[2mms[22m[39m
+   [33m[2m✓[22m[39m 协议控制台[2m > [22m展示 CXFC 注册状态、工具/技能清单与 MCP 信息 [33m 308[2mms[22m[39m
+   [33m[2m✓[22m[39m 协议控制台[2m > [22m手动调用成功并写入最近 20 条记录（localStorage） [33m 512[2mms[22m[39m
+   [33m[2m✓[22m[39m 协议控制台[2m > [22mMCP initialize / tools/list 联调写入响应与记录 [33m 505[2mms[22m[39m
+   [33m[2m✓[22m[39m 协议控制台[2m > [22m清空调用记录 [33m 348[2mms[22m[39m
+ [32m✓[39m src/tests/app.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 832[2mms[22m[39m
+   [33m[2m✓[22m[39m App 壳[2m > [22m渲染顶部走带条、7 个 Tab 与健康状态 [33m 305[2mms[22m[39m
+   [33m[2m✓[22m[39m App 壳[2m > [22m7 页壳均可进入（Mock 模式离线渲染） [33m 448[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m18 passed[39m[22m[90m (18)[39m
+[2m      Tests [22m [1m[32m88 passed[39m[22m[90m (88)[39m
+[2m   Start at [22m 10:49:41
+[2m   Duration [22m 9.60s[2m (transform 6.53s, setup 10.25s, collect 23.26s, tests 11.10s, environment 39.15s, prepare 14.09s)[22m
+

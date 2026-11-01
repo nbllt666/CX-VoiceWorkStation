@@ -1,0 +1,431 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://cxo.local/voiceworkstation/workstation-config.schema.json",
+  "$comment": "workstation-config.schema.json @version 1.0.0",
+  "title": "VoiceWorkStation 配置契约 v1",
+  "description": "覆盖 config.default.json 全部 12 段（server/sovits_svc/audio_upload/music/cxfc/separation/cover_analysis/mcp/protocols/events/projects/audio_edit），键名蛇形，每个字段携带 default。",
+  "x-version": "1.0.0",
+  "x-changelog": "1.0.0 初版：对齐 config.default.json 全段字段与默认值；配置加载缺失字段自动补全。",
+  "type": "object",
+  "required": [
+    "server",
+    "sovits_svc",
+    "audio_upload",
+    "music",
+    "cxfc",
+    "separation",
+    "cover_analysis",
+    "mcp",
+    "protocols",
+    "events",
+    "projects",
+    "audio_edit"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "server": {
+      "type": "object",
+      "required": ["host", "port", "log_level", "debug", "cors_origins"],
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "type": "string",
+          "default": "127.0.0.1",
+          "description": "监听地址"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 8200,
+          "description": "监听端口"
+        },
+        "log_level": {
+          "type": "string",
+          "default": "INFO",
+          "description": "日志级别（INFO/DEBUG/WARNING/ERROR）"
+        },
+        "debug": {
+          "type": "boolean",
+          "default": true,
+          "description": "调试模式"
+        },
+        "cors_origins": {
+          "type": "array",
+          "items": {"type": "string"},
+          "default": [
+            "http://localhost:3100",
+            "http://127.0.0.1:3100",
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "null"
+          ],
+          "description": "CORS 白名单（禁止通配 *）"
+        }
+      }
+    },
+    "sovits_svc": {
+      "type": "object",
+      "required": ["enabled", "models_dir", "infer_output_dir", "so_vits_svc_dir", "python_path"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "SVC 翻唱推理开关"
+        },
+        "models_dir": {
+          "type": "string",
+          "default": "C:\\CX-O\\CXO-ModelStation\\data\\models\\sovits_svc",
+          "description": "模型目录（ModelStation 只读）"
+        },
+        "infer_output_dir": {
+          "type": "string",
+          "default": "data/svc-results",
+          "description": "推理输出目录（相对路径锚定项目根）"
+        },
+        "so_vits_svc_dir": {
+          "type": "string",
+          "default": "C:\\CX-O\\CXO-ModelStation\\engines\\so-vits-svc-4.1-Stable",
+          "description": "so-vits-svc 引擎目录（外部只读）"
+        },
+        "python_path": {
+          "type": "string",
+          "default": "python",
+          "description": "推理子进程 python 解释器（非路径字段，不锚定）"
+        }
+      }
+    },
+    "audio_upload": {
+      "type": "object",
+      "required": ["max_size_mb", "input_dir"],
+      "additionalProperties": false,
+      "properties": {
+        "max_size_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 50,
+          "description": "上传大小上限（MB）"
+        },
+        "input_dir": {
+          "type": "string",
+          "default": "data/input",
+          "description": "上传落盘目录（SVC 推理白名单根）"
+        }
+      }
+    },
+    "music": {
+      "type": "object",
+      "required": [
+        "songs_dir",
+        "soundfont_path",
+        "singing_engine",
+        "diffsinger_dir",
+        "diffsinger_python",
+        "voice_bank",
+        "default_svc_model"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "songs_dir": {
+          "type": "string",
+          "default": "data/songs",
+          "description": "歌曲成品目录"
+        },
+        "soundfont_path": {
+          "type": "string",
+          "default": "",
+          "description": "SoundFont 路径（空串表示无 soundfont，走静音伴奏）"
+        },
+        "singing_engine": {
+          "type": "string",
+          "default": "diffsinger",
+          "description": "歌声合成引擎（diffsinger / mock）"
+        },
+        "diffsinger_dir": {
+          "type": "string",
+          "default": "C:\\CX-O\\DiffSinger",
+          "description": "DiffSinger 引擎目录（外部只读）"
+        },
+        "diffsinger_python": {
+          "type": "string",
+          "default": "",
+          "description": "DiffSinger 子进程解释器（空串回退 python_path 约定）"
+        },
+        "voice_bank": {
+          "type": "string",
+          "default": "0211_opencpop_ds1000_keyshift",
+          "description": "默认声库标识"
+        },
+        "default_svc_model": {
+          "type": "string",
+          "default": "",
+          "description": "默认 SVC 模型（空串表示不变声）"
+        }
+      }
+    },
+    "cxfc": {
+      "type": "object",
+      "required": [
+        "enabled",
+        "server_url",
+        "auto_register",
+        "heartbeat_interval",
+        "plugin_name",
+        "tool_scope"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "CXFC 插件注册开关"
+        },
+        "server_url": {
+          "type": "string",
+          "default": "http://127.0.0.1:8000",
+          "description": "CX-O-SERVER 地址"
+        },
+        "auto_register": {
+          "type": "boolean",
+          "default": true,
+          "description": "启动自动注册开关"
+        },
+        "heartbeat_interval": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 15,
+          "description": "心跳间隔（秒）"
+        },
+        "plugin_name": {
+          "type": "string",
+          "default": "作曲翻唱CXFC",
+          "description": "插件展示名（/health 与注册载荷使用）"
+        },
+        "tool_scope": {
+          "type": "string",
+          "enum": ["core", "full"],
+          "default": "core",
+          "description": "发现面工具范围（仅影响 GET /tools；POST /call 始终全量）"
+        }
+      }
+    },
+    "separation": {
+      "type": "object",
+      "required": [
+        "enabled",
+        "demucs_engine_dir",
+        "audiosep_engine_dir",
+        "demucs_python_path",
+        "audiosep_python_path",
+        "device",
+        "demucs_model",
+        "audiosep_checkpoint",
+        "separation_dir",
+        "subprocess_timeout_seconds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "人声分离开关"
+        },
+        "demucs_engine_dir": {
+          "type": "string",
+          "default": "engines/demucs",
+          "description": "Demucs 引擎目录"
+        },
+        "audiosep_engine_dir": {
+          "type": "string",
+          "default": "engines/AudioSep",
+          "description": "AudioSep 引擎目录"
+        },
+        "demucs_python_path": {
+          "type": "string",
+          "default": "python",
+          "description": "Demucs 子进程解释器（非路径字段）"
+        },
+        "audiosep_python_path": {
+          "type": "string",
+          "default": "python",
+          "description": "AudioSep 子进程解释器（非路径字段）"
+        },
+        "device": {
+          "type": "string",
+          "enum": ["auto", "cuda", "cpu"],
+          "default": "auto",
+          "description": "推理设备"
+        },
+        "demucs_model": {
+          "type": "string",
+          "default": "htdemucs",
+          "description": "Demucs 模型名"
+        },
+        "audiosep_checkpoint": {
+          "type": "string",
+          "default": "",
+          "description": "AudioSep 权重路径（空串表示未配置）"
+        },
+        "separation_dir": {
+          "type": "string",
+          "default": "data/separation",
+          "description": "分离中间产物目录"
+        },
+        "subprocess_timeout_seconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 3600,
+          "default": 600.0,
+          "description": "分离子进程超时（秒）"
+        }
+      }
+    },
+    "cover_analysis": {
+      "type": "object",
+      "required": ["training_data_dir", "voice_profiles_dir", "f0_confidence"],
+      "additionalProperties": false,
+      "properties": {
+        "training_data_dir": {
+          "type": "string",
+          "default": "C:\\CX-O\\CXO-ModelStation\\data\\training\\sovits_svc",
+          "description": "训练数据目录（跨服务只读）"
+        },
+        "voice_profiles_dir": {
+          "type": "string",
+          "default": "data/voice_profiles",
+          "description": "模型音域画像缓存目录"
+        },
+        "f0_confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.6,
+          "description": "pyin 置信度阈值"
+        }
+      }
+    },
+    "mcp": {
+      "type": "object",
+      "required": ["enabled", "http_path", "protocol_version", "tool_scope", "session_timeout_seconds"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "MCP 服务开关"
+        },
+        "http_path": {
+          "type": "string",
+          "default": "/mcp",
+          "description": "MCP HTTP 挂载路径（非文件系统路径）"
+        },
+        "protocol_version": {
+          "type": "string",
+          "default": "2025-06-18",
+          "description": "MCP 协议版本"
+        },
+        "tool_scope": {
+          "type": "string",
+          "enum": ["core", "full"],
+          "default": "full",
+          "description": "MCP 工具范围"
+        },
+        "session_timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 600,
+          "description": "会话超时（秒）"
+        }
+      }
+    },
+    "protocols": {
+      "type": "object",
+      "required": ["status_enabled", "settings_enabled"],
+      "additionalProperties": false,
+      "properties": {
+        "status_enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "GET /api/protocols/status 开关"
+        },
+        "settings_enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "GET /api/settings/status 开关"
+        }
+      }
+    },
+    "events": {
+      "type": "object",
+      "required": ["enabled", "ring_size", "heartbeat_seconds"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "事件流开关"
+        },
+        "ring_size": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 200,
+          "description": "事件环形缓冲大小"
+        },
+        "heartbeat_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 15,
+          "description": "事件心跳间隔（秒）"
+        }
+      }
+    },
+    "projects": {
+      "type": "object",
+      "required": ["enabled", "data_dir"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "音频工程模块开关"
+        },
+        "data_dir": {
+          "type": "string",
+          "default": "data/projects",
+          "description": "工程数据目录"
+        }
+      }
+    },
+    "audio_edit": {
+      "type": "object",
+      "required": ["enabled", "max_upload_mb", "ffmpeg_path", "mixdown_timeout_seconds"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "音频编辑模块开关"
+        },
+        "max_upload_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 200,
+          "description": "工程素材上传上限（MB）"
+        },
+        "ffmpeg_path": {
+          "type": "string",
+          "default": "tools/ffmpeg/bin/ffmpeg.exe",
+          "description": "ffmpeg 可执行文件路径"
+        },
+        "mixdown_timeout_seconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 3600,
+          "default": 600.0,
+          "description": "混音子进程超时（秒）"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-01T11:33:07+08:00",
+  "generated_at_utc": "2026-11-01T03:33:07+00:00",
+  "timezone": "+0800",
+  "frontend_version": "0.1.0",
+  "git": {
+    "commit": null,
+    "commit_short": null,
+    "branch": "main",
+    "commit_time": null,
+    "dirty": true,
+    "dirty_entries": 21,
+    "note": "仓库尚无提交（git rev-parse HEAD 失败），commit 记为 null"
+  },
+  "toolchain": {
+    "node": "v24.14.1",
+    "npm": "11.11.0",
+    "vite": "6.4.5",
+    "typescript": "5.9.3",
+    "python": "3.13.9"
+  },
+  "inputs": {
+    "package_lock_sha256": "3ee02ba6eccc7403a9247a2ffc514d81cce76a06ba16f12c6962925cd8a5a012",
+    "requirements_sha256": "738bd683d6c1df67a764bf9365b1822771cda8d2d24924f82e945b30e3f5019d"
+  },
+  "dist_dir": "frontend/dist",
+  "dist_file_count": 5,
+  "dist_total_bytes": 2210253,
+  "dist_fingerprint": "cbb0fb5d6f06a3f79b61c78976bc793b30ea0bc073a59dfce22b3364c6664388",
+  "dist_files": {
+    "assets/index-1NUlcaP9.js": "fcd5b7578ed818caf6c7d12517d51e178feab22f3ac09e78470dc29551e19dd5",
+    "assets/index-C9BhirSg.css": "f43d7b4a54dd1072512e8ebaa2f197c70f8b79d3611fee91039367433a4b843b",
+    "assets/index-W8wdZ6zk.js": "77777b5e923f498ca98cd5ef7dd1d63aef3efdddfd16375cea25bae62272a14e",
+    "assets/wavesurfer.esm-CS2jZJ7E.js": "e78b03265f9a46b07088214b7307a5f03063f592c8d7b37976676557b9868c4e",
+    "index.html": "f86038071d8b671fb0a4595ad9bd8de84d3e9e2028c94cd8cffb815f0add6881"
+  },
+  "build_command": "npm --prefix frontend run build（vite build，base=/ui/）",
+  "reproducible": {
+    "checked_by": "tools/check_reproducible_build.py",
+    "method": "两次干净构建后逐文件 sha256 比对"
+  }
+}

@@ -1,0 +1,192 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://cxo.local/voiceworkstation/audio-project.schema.json",
+  "$comment": "audio-project.schema.json @version 1.0.0",
+  "title": "VoiceWorkStation 音频工程契约 v1",
+  "description": "多轨音频剪辑工程：tracks（音频轨/乐谱轨）+ clips（素材片段）+ assets（素材登记）。所有对象禁止未知字段（additionalProperties=false）。",
+  "x-version": "1.0.0",
+  "x-changelog": "1.0.0 初版：project/track/clip/asset 四层对象；timeline 以秒为单位，start/trim_* 非负。",
+  "type": "object",
+  "required": ["id", "title", "sample_rate", "created_at", "updated_at", "tracks", "assets"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "工程唯一标识（服务端生成，纯 ASCII 路径安全字符）"
+    },
+    "title": {
+      "type": "string",
+      "description": "工程名称"
+    },
+    "sample_rate": {
+      "type": "integer",
+      "minimum": 8000,
+      "default": 44100,
+      "description": "工程采样率（Hz）"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "创建时间（ISO8601）"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "最后更新时间（ISO8601）"
+    },
+    "tracks": {
+      "type": "array",
+      "description": "轨道列表（顺序即时间线层级顺序）",
+      "items": {"$ref": "#/definitions/track"}
+    },
+    "assets": {
+      "type": "array",
+      "description": "素材登记表（clip.asset_id 引用其 id）",
+      "items": {"$ref": "#/definitions/asset"}
+    }
+  },
+  "definitions": {
+    "track": {
+      "type": "object",
+      "description": "轨道：type=audio 为音频轨，type=score 为乐谱轨（events 由乐谱服务渲染）",
+      "required": ["id", "name", "type", "muted", "solo", "gain", "clips"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "轨唯一标识"
+        },
+        "name": {
+          "type": "string",
+          "description": "轨名称"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["audio", "score"],
+          "description": "轨类型：audio 音频 / score 乐谱"
+        },
+        "muted": {
+          "type": "boolean",
+          "default": false,
+          "description": "静音开关"
+        },
+        "solo": {
+          "type": "boolean",
+          "default": false,
+          "description": "独奏开关"
+        },
+        "gain": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1.0,
+          "description": "轨增益（≥0，1.0 为原始）"
+        },
+        "clips": {
+          "type": "array",
+          "description": "片段列表（按 start 升序）",
+          "items": {"$ref": "#/definitions/clip"}
+        }
+      }
+    },
+    "clip": {
+      "type": "object",
+      "description": "片段：把 asset 的一段（trim_in→trim_out）放到时间线 start 处，可加增益与淡入淡出",
+      "required": [
+        "id",
+        "asset_id",
+        "start",
+        "trim_in",
+        "trim_out",
+        "gain",
+        "fade_in",
+        "fade_out"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "片段唯一标识"
+        },
+        "asset_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "引用的素材 id（assets[].id）"
+        },
+        "start": {
+          "type": "number",
+          "minimum": 0,
+          "description": "时间线起点（秒，≥0）"
+        },
+        "trim_in": {
+          "type": "number",
+          "minimum": 0,
+          "description": "素材内裁入点（秒，≥0）"
+        },
+        "trim_out": {
+          "type": "number",
+          "minimum": 0,
+          "description": "素材内裁出点（秒，≥trim_in）"
+        },
+        "gain": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1.0,
+          "description": "片段增益（≥0，1.0 为原始）"
+        },
+        "fade_in": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.0,
+          "description": "淡入时长（秒，≥0）"
+        },
+        "fade_out": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.0,
+          "description": "淡出时长（秒，≥0）"
+        }
+      }
+    },
+    "asset": {
+      "type": "object",
+      "description": "素材：受控目录内的音频文件登记（path 为项目内相对路径）",
+      "required": ["id", "filename", "path", "duration", "sample_rate", "channels"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "素材唯一标识"
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "description": "原始文件名（仅展示，不用于路径解析）"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "项目内相对路径（禁止 .. 与绝对路径）"
+        },
+        "duration": {
+          "type": "number",
+          "minimum": 0,
+          "description": "素材时长（秒，≥0）"
+        },
+        "sample_rate": {
+          "type": "integer",
+          "minimum": 8000,
+          "description": "素材采样率（Hz）"
+        },
+        "channels": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "声道数（≥1）"
+        }
+      }
+    }
+  }
+}

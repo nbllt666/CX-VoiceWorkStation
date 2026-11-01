@@ -1,0 +1,60 @@
+
+Running 1 test using 1 worker
+
+  ✘  1 [chromium] › e2e\t8-t9.spec.ts:3:1 › T8/T9 页面在 Mock 模式可进入并完成关键只读/交互动作 (3ms)
+  ✘  2 [chromium] › e2e\t8-t9.spec.ts:3:1 › T8/T9 页面在 Mock 模式可进入并完成关键只读/交互动作 (retry #1) (3ms)
+  ✘  3 [chromium] › e2e\t8-t9.spec.ts:3:1 › T8/T9 页面在 Mock 模式可进入并完成关键只读/交互动作 (retry #2) (4ms)
+
+
+  1) [chromium] › e2e\t8-t9.spec.ts:3:1 › T8/T9 页面在 Mock 模式可进入并完成关键只读/交互动作 ─────────────────────────
+
+    Error: browserType.launch: Executable doesn't exist at C:\Users\NBLLT666\AppData\Local\ms-playwright\chromium_headless_shell-1248\chrome-headless-shell-win64\chrome-headless-shell.exe
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results\t8-t9-T8-T9-页面在-Mock-模式可进入并完成关键只读-交互动作-chromium\error-context.md
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: browserType.launch: Executable doesn't exist at C:\Users\NBLLT666\AppData\Local\ms-playwright\chromium_headless_shell-1248\chrome-headless-shell-win64\chrome-headless-shell.exe
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results\t8-t9-T8-T9-页面在-Mock-模式可进入并完成关键只读-交互动作-chromium-retry1\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\t8-t9-T8-T9-页面在-Mock-模式可进入并完成关键只读-交互动作-chromium-retry1\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\t8-t9-T8-T9-页面在-Mock-模式可进入并完成关键只读-交互动作-chromium-retry1\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #2 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: browserType.launch: Executable doesn't exist at C:\Users\NBLLT666\AppData\Local\ms-playwright\chromium_headless_shell-1248\chrome-headless-shell-win64\chrome-headless-shell.exe
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results\t8-t9-T8-T9-页面在-Mock-模式可进入并完成关键只读-交互动作-chromium-retry2\error-context.md
+
+  1 failed
+    [chromium] › e2e\t8-t9.spec.ts:3:1 › T8/T9 页面在 Mock 模式可进入并完成关键只读/交互动作 ──────────────────────────

@@ -1,0 +1,38 @@
+{
+  "skill": "s0402-frontend-triple-gate",
+  "status": "未闭合",
+  "timestamp": "2026-11-01T11:22:18+08:00",
+  "evidence_path": "c:/CX-VoiceWorkStation/.trae/documents/test_reports/frontend_gate_20261101_112218",
+  "summary": "T11 时间线前端单测全绿；E2E 因面板未挂载（主线程负责）未执行；Mock 回归部分覆盖，工程详情/写入/混音端点缺失。",
+  "tests": {
+    "test1_unit": {
+      "status": "PASS",
+      "command": "cd frontend && npm run test",
+      "files": 23,
+      "cases": 132,
+      "evidence": "test1_streamlit.log"
+    },
+    "test2_e2e": {
+      "status": "NOT_RUN",
+      "reason": "AudioTimelinePanel 尚未挂载到 ComposePage/Workspace，无浏览器入口；任务约束不运行 build/dev",
+      "evidence": "test2_playwright.log"
+    },
+    "test3_mock": {
+      "status": "PARTIAL",
+      "reason": "组件在 VITE_MOCK=1 下可渲染；共享 Mock 缺工程详情/PUT/assets/mixdown 端点",
+      "evidence": "test3_mock_checklist.md"
+    }
+  },
+  "failed_test_type": "test2_playwright",
+  "failed_cases": [
+    "audio timeline E2E 未执行（面板未挂载，主线程挂载后需补 e2e/audioTimeline.spec.ts）",
+    "Mock 工程详情/保存/素材/混音端点缺失，端到端 Mock 回归无法完成"
+  ],
+  "failure_summary": "单测与类型检查通过；E2E 与完整 Mock 回归因挂载点和共享 Mock 缺口尚未闭合。",
+  "next_actions": [
+    "主线程按 features/timeline/README.md 将 AudioTimelinePanel 挂载到 ComposePage 或 dockview Workspace",
+    "挂载后新增并执行 e2e/audioTimeline.spec.ts（导入→trim→刷新→监听→mixdown）",
+    "补齐共享 Mock：GET/PUT /api/projects/{id}、POST assets/mixdown，并统一工程 DTO 与 audio-project.schema.json"
+  ],
+  "rerun_entry": "cd frontend && npm run typecheck && npm run test && npm run e2e -- --grep \"audio timeline\""
+}

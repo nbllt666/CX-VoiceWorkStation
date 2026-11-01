@@ -1,0 +1,121 @@
+# S2 三层契约（s0201 产出）—— **已冻结（2026-07-24）**
+
+> 状态：**契约已冻结，为下游唯一真相源**。[V] 双重闸门已通过：闸门1 GN-004 完整复审警示放行（无阻断无 SOFT_BLOCK，OBS-1~4 已处置/登记）；闸门2 人类裁决=批准冻结 + **public/ 不落位**（契约留插件本地，S4 在 score.py 等实现层落地，经 CXFC 工具 parameters 向 agent 发布；主系统 public/ 保持零触碰）。下游可消费：s0202（预生成 Mock）、s0203（模块拆分）。
+
+## 三段交接
+
+### (1) 工程过程
+1. 读取定稿 `schemes/merged.md`（方案 B 基座 + A/C 契约细节）锁定实体/接口/配置边界。
+2. 核对现状实体：score.py（v1 SCORE_SCHEMA）、cxfc_plugin.py（CXFC 工具面与 SCORE_SCHEMA 发布方式）、config.py（MusicConfig 现状字段）、song_pipeline.py（增益默认常量 1.0/0.8）、public/schema/README.md（主系统契约区现状：无插件级契约先例）。
+3. 抽取三层契约骨架并补齐字段/异常/默认值（本目录 5 文件）。
+4. 主线程一致性自检（§3 交叉核对表）：发现 undo/redo 空栈行为缺口 → 已补录 command-protocol x-notes。
+5. **GN-004 首轮审查（2026-07-24）：阻断**——command-protocol.schema.json L220 杂散引号（`"minLength": 1"}`）致 JSON 解析失败。审查 OBS 明细随跨会话上下文丢失，仅有阻断主因与"补登未登记裁决、注释计数"两项可回溯。
+6. **阻断修复（2026-07-24）**：删除 L220 杂散引号（1 字符）；同步修正本 README 注释计数 5→6 条（§1 表）。重跑程序化校验全过：4 契约 json.loads ✅ / 命令 enum↔args_* 定义 20↔20 一一对应 ✅ / 非 create 命令均 required draft_id ✅ / 4 契约 draft-07 元 schema 校验 ✅（脚本留痕：%TEMP%/validate_contracts.py，输出 "ALL PASS"）。
+
+### (2) 交接状态
+- 数据契约（score-v2 / command-protocol / music-inventory）：**已冻结**
+- 接口契约（voicews_music.pyi）：**已冻结**
+- 配置契约（music-config.schema.json）：**已冻结**
+- [V] 闸门 1（GN-004 完整复审）：**已通过（警示放行）**
+- [V] 闸门 2（人类裁决）：**已通过（批准冻结；public/ 不落位）**
+- s0202 预生成 Mock / s0203 模块拆分：**已解锁，可消费本契约**
+
+### (3) 最终结果
+- 产出物：本目录 5 契约文件 + 本 README（含一致性结论与补齐边界记录）——**冻结态，变更须走 s0601**。
+- 验证结论：主线程交叉核对 8 组一致性检查全部通过（§3）；GN-004 两轮审查（首轮阻断修复 → 完整复审警示放行）；程序化校验全过（json.loads / enum↔args 20↔20 / draft-07 元 schema）。
+- public/ 未触碰（人类裁决不落位）；§7 待落位实体清单按裁决作废，仅保留为历史记录。
+
+## 1. 契约清单
+
+| 文件 | 层 | 版本 | 内容 |
+|------|----|------|------|
+| `score-v2.schema.json` | 数据 | 2.0.0（MAJOR） | 歌谱 v2：accompaniment_tracks 八字段 + events 四字段；v1→v2 迁移规则（x-migration） |
+| `command-protocol.schema.json` | 数据 | 1.0.0 | 20 命令 args 形状 + command_result + draft_file + 10 错误码 + 6 条协议语义注释 |
+| `music-inventory.schema.json` | 数据 | 1.0.0 | GM 16 组 128 音色 / 节奏型枚举 / 鼓键映射的清单形状（常量数据为实例） |
+| `voicews_music.pyi` | 接口 | — | 5 模块边界：score（演进）/inventory（新增）/arranger（新增）/draft_registry（新增）/accompaniment（改造） |
+| `music-config.schema.json` | 配置 | 1.1.0（MINOR） | MusicConfig 12 字段（现状 7 + 新增 5）+ auto_fill 规则 |
+
+## 2. 对外暴露面（REST / CXFC）
+
+- **REST 端点**（挂 `workstation/api/music.py`）：`POST /drafts`（=create_draft）、`GET /drafts`（=list_drafts）、`GET /drafts/{id}`（=get_draft）、`DELETE /drafts/{id}`、`POST /drafts/{id}/commands`（=execute_command 唯一编辑入口）。请求/响应体 = command-protocol 对应形状。
+- **CXFC 工具面**（`cxfc_plugin.py` 演进）：`music_edit_score`（{draft_id?, command, args}，command 缺省=create_draft 语义需实现时明确——见 §4.7）、`music_list_instruments`（返回 inventory 实例）、`music_validate_score`（parameters.score 引用 SCORE_SCHEMA_V2）、`music_sing`（新增 draft_id 与 score 二选一）、`music_get_task`/`music_list_songs`（不变）。技能 `virtual-singer-compose` 模板改命令流指引（S4 同步）。
+
+## 3. 一致性自检结论（主线程，8 组交叉核对全过）
+
+| # | 核对项 | 结论 |
+|---|--------|------|
+| 1 | command_result.snapshot / draft_file.score ↔ score v2 形状 | ✅ 引用一致 |
+| 2 | args_add_note/update_note.patch 字段 ↔ melody（lyric 专属）/events（offset、velocity 专属）分界 | ✅ 一致 |
+| 3 | style/鼓键名枚举真源 ↔ music-inventory（score v2 不硬编码 enum，数据层扩展不改 schema） | ✅ 一致 |
+| 4 | validate_score 追加校验（轨 id 唯一、鼓键名合法）↔ schema 无法表达项的分层 | ✅ 职责分层一致 |
+| 5 | arranger.resolve_style 回退（-1→rock_4beat，其余→block_chords）↔ score v2 style 描述 | ✅ 一致 |
+| 6 | accompaniment 多轨结构（format 1/跳 9/CC7·CC10 直写/鼓组通道 9）↔ merged.md §7 | ✅ 一致 |
+| 7 | .pyi 引用的 undo_stack_limit/draft_ttl_days/增益默认 ↔ 配置契约新增字段 | ✅ 一致（1.0/0.8 与现状常量对齐） |
+| 8 | 10 错误码 ↔ 20 命令失败路径全覆盖 | ✅ 覆盖（§5 表） |
+
+## 4. 契约层补齐边界（merged.md 未细化、本层自主裁决——GN-004 重点核对区）
+
+1. **note_id 寻址**：轨内事件序号（melody 数组序 / events offset 升序后数组序）。理由：歌谱数据不引入 id 字段污染（merged.md §2 字段表无 id），服务端单时钟下序号语义无并发漂移。
+2. **chord 寻址**：数组序号 index（merged.md 原文 "index/chord_id" 二选一，取 index 与 note_id 口径统一）。
+3. **style 不做 schema enum 硬编码**：节奏型可扩展为数据层变更（MINOR 以下），免改歌谱 schema；非法 style 由 arranger/命令层报 STYLE_UNKNOWN。
+4. **auto + style="" 回退**：program=-1→rock_4beat，其余→block_chords（score v2 描述与 arranger.resolve_style 双处锚定）。
+5. **undo/redo 空栈**：空操作成功（success=true，快照与 version 不变），不报错误码。
+6. **drafts_dir 默认 `data/music/drafts`**：merged.md 逻辑路径 `workspace/music/drafts` 的具体化，对齐 VoiceWorkStation 现有 data/ 惯例。
+7. **music_edit_score 的 draft_id 缺省语义**：参数表 {draft_id?, command, args} 中 draft_id 可缺省——契约层明确：仅 command=create_draft 时允许缺省，其余命令缺省报 COMMAND_ARGS_INVALID。（实现时写入工具 description）
+8. **空白草稿占位**：create_draft 无种子时 melody 置一个 C4 全音符占位（满足 score v2 melody minItems=1），首个 add_note 时替换。
+9. **arrange_events 空 chords**：返回空事件列表（静音轨），不报错——与 chords 允许空数组的 v1 设计一致。
+10. **command_result.result 字段**：merged.md §3.2 结果形状 `{success, draft_id, version, snapshot, changed_paths, error?}` 之外新增可选 `result` 字段，承载 add_track→track_id / arrange_track→events / validate_draft→valid,errors / submit_draft→task_id（功能依据：merged.md §5.2 示例要求编排/建轨返回生成物）。GN-004 复审 OBS-1 指出后补登（2026-07-24），契约本体不变。
+
+## 5. 错误码与异常契约
+
+| 错误码 | 触发 | payload |
+|--------|------|---------|
+| SCORE_VALIDATION_FAILED | 歌谱校验失败 | errors 逐条（含字段定位） |
+| DRAFT_NOT_FOUND | draft_id 不存在/已清扫 | draft_id |
+| COMMAND_UNKNOWN | command 不在 20 枚举内 | 可用命令清单 |
+| COMMAND_ARGS_INVALID | args 未过对应 schema | 逐条可读错误 |
+| TRACK_NOT_FOUND | track 寻址失败 | track |
+| NOTE_NOT_FOUND | update/move/set_lyric 的 note_id 越界（delete 幂等豁免） | track + note_id |
+| CHORD_NOT_FOUND | update/delete_chord 的 index 越界 | index |
+| STYLE_UNKNOWN | style 非法或 applies_to 冲突 | style + 可用枚举 |
+| TRACK_MODE_INVALID | 对 manual 轨 arrange_track | track_id + mode |
+| SUBMIT_FAILED | 提交合成流水线失败 | 可读原因 |
+
+Python 层异常约定（.pyi）：pitch_to_midi/resolve_drum_key/arrange_events 抛 ValueError（附可读消息）；render_accompaniment 抛 RuntimeError；validate_score/migrate_v1_to_v2/execute_command 不抛（失败走返回值/CommandResult）。
+
+## 6. 契约可验证性（rules-3 §五）——S5 测试套件要求
+
+- **数据契约用例**：score v2 正/反例（含 v1 迁移正反例、轨 id 重复反例、鼓键名反例）；20 命令 args 正/反例；inventory 实例过 schema。
+- **接口契约签名匹配用例**：实现模块逐函数对照 .pyi 签名（含 Raises 路径）。
+- **配置契约用例**：默认值填充（空配置→12 字段全补齐）、未知字段拒绝。
+- **rubric**：上述用例全部 PASS = 契约有效；GN-004 交付前审查验证。
+- **self_test**：本层为契约规范文本，自身无可执行测试；测试套件随 S4 实现产出并在 S5 执行。
+
+## 7. 待落位实体（**已按人类裁决作废：不落位 public/**，本表仅保留为历史记录）
+
+> 闸门2 裁决（2026-07-24）：契约留 VoiceWorkStation 插件本地，主系统 public/ 零触碰；经 CXFC 工具 parameters 向 agent 发布。下表不再执行。
+
+| 实体 | 目标位置 | 授权要求 |
+|------|---------|---------|
+| score-v2.schema.json 副本 | `public/schema/score_v2.schema.json`（建议名） | 🔴 public/ 写入，需人类显式授权 + s0601 流程（含 CHANGELOG 登记） |
+| music-inventory.schema.json 副本 | `public/schema/music_inventory.schema.json`（建议名） | 🔴 同上 |
+| command-protocol.schema.json 副本 | `public/schema/music_command_protocol.schema.json`（建议名） | 🔴 同上 |
+| voicews_music.pyi 副本 | `public/interface_stub/voicews_music.pyi` | 🔴 同上 |
+| music-config.schema.json 副本 | `public/config_template/voicews_music_config.schema.json`（建议名） | 🔴 同上 |
+
+**落位归属说明**：主系统 `public/schema/README.md` 现有清单全部是 CX-O-SERVER 核心结构，无插件级契约先例。歌谱契约经 CXFC 工具 parameters 向主系统 agent 发布，具备公共真相性质；但是否纳入主系统 public/ 由人类在 [V] 闸门裁决（备选项见 AskUserQuestion）。实现层源真理（score.py 内嵌常量等）在 S4 按本契约落地，无论 public/ 裁决结果如何。
+
+## 8. 未闭合项
+
+| 项 | 性质 | 接续 |
+|----|------|------|
+| [V] 闸门 1：GN-004 独立审查 | 程序硬约束 | 本 README 完成后立即拉起 |
+| [V] 闸门 2：人类裁决（契约冻结 + public/ 落位授权） | 程序硬约束 | GN-004 通过后拉起 |
+| REST 端点逐字段形状（HTTP 层包装） | 非阻断，S4 实现时按 command-protocol 直接映射 | S4 T5 |
+| 前端组件接口（StaffScore props / dispatch 签名） | merged.md §6 已定义行为契约，TypeScript 类型在 S4 前端任务中产出 | S4 T7/T8 |
+
+## 9. 下游接续入口
+
+- **闸门通过后**：s0202 生成预生成 Mock（以 score v2 + command-protocol + inventory 为输入，产出 mock 端点/常量数据，供前端 T7 与后端并行开发）；s0203 按 merged.md §10 任务拆分（T1–T9）落模块拓扑与 AGENTS.md。
+- **闸门未过**：按审查/裁决意见修正本目录契约，重走一致性自检。
+- **设计回溯**：任何契约字段争议以 `schemes/merged.md` 为最终设计依据；§4 补齐边界如被推翻，需同步修订对应契约文件并复跑 §3 核对表。

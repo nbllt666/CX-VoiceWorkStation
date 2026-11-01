@@ -1,0 +1,306 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "VoiceWorkStation 歌谱编辑命令协议契约",
+  "x-version": "1.0.0",
+  "x-changelog": "MINOR 1.0.0：首次定义。命令式编辑总线（方案 B 基座）的命令/结果/草稿持久化/错误码统一形状；REST /drafts/{id}/commands 端点与 CXFC music_edit_score 工具共用本协议（人机同构）。",
+  "description": "顶层为 command_request（命令请求形状）。逐命令 args 形状见 definitions.args_<command>，执行器按 command 分发到对应 args schema 校验；结果形状为 definitions.command_result；草稿落盘文件形状为 definitions.draft_file；错误码枚举见 x-error-codes。",
+  "x-error-codes": [
+    {"code": "SCORE_VALIDATION_FAILED", "when": "歌谱结构校验失败（create_draft 种子、命令应用后整谱校验）", "payload": "errors 逐条可读错误（含字段定位）"},
+    {"code": "DRAFT_NOT_FOUND", "when": "draft_id 不存在（含已 TTL 清扫）", "payload": "draft_id"},
+    {"code": "COMMAND_UNKNOWN", "when": "command 不在枚举内", "payload": "可用命令清单"},
+    {"code": "COMMAND_ARGS_INVALID", "when": "args 未通过对应命令的 args schema 校验", "payload": "逐条可读错误"},
+    {"code": "TRACK_NOT_FOUND", "when": "track 寻址失败（非 \"melody\" 且不在 accompaniment_tracks id 集合内）", "payload": "track"},
+    {"code": "NOTE_NOT_FOUND", "when": "update_note/move_note/set_lyric 的 note_id 越界（delete_note 幂等设计，不存在则空操作成功，不报本错误）", "payload": "track + note_id"},
+    {"code": "CHORD_NOT_FOUND", "when": "update_chord/delete_chord 的 index 越界", "payload": "index"},
+    {"code": "STYLE_UNKNOWN", "when": "arrange_track 的 style 不在节奏型枚举内，或 style 与轨类型不匹配（applies_to 冲突）", "payload": "style + 可用枚举"},
+    {"code": "TRACK_MODE_INVALID", "when": "对 manual 轨调用 arrange_track（arrange 仅 auto 轨可用）", "payload": "track_id + mode"},
+    {"code": "SUBMIT_FAILED", "when": "submit_draft 提交合成流水线失败（如歌谱校验不过、流水线不可用）", "payload": "可读原因"}
+  ],
+  "x-notes": [
+    "note_id 寻址语义：note_id 为轨内事件序号（integer ≥0）。melody 轨按数组顺序编号；伴奏轨按 events 数组（offset 升序）顺序编号。命令到达时刻由服务端按当前快照解释——服务端单时钟串行执行命令，序号语义无并发漂移",
+    "track 寻址语义：字符串 \"melody\" 表示主旋律轨；其余取值必须为某伴奏轨 id",
+    "幂等性：update_note/move_note/delete_note/set_lyric/update_chord/delete_chord/remove_track/set_track_instrument/set_track_mode/arrange_track/set_track_mix/get_draft/validate_draft 为幂等命令；create_draft/add_note/add_chord/add_track/undo/redo/submit_draft 非幂等",
+    "version 语义：每草稿单调递增整数，每次成功执行编辑命令 +1（get_draft/validate_draft 不增）。前端据此丢弃过期响应；服务端不拒绝旧 version 请求（无 CAS，单时钟天然免疫覆盖）",
+    "undo/redo：服务端每草稿维护双栈（上限见配置契约 undo_stack_limit，默认 100），仅记录编辑类命令的逆操作 before 片段；undo/redo 栈不落盘，服务重启后清空",
+    "undo/redo 空栈语义：栈空时调用返回 success=true + 快照不变 + version 不增（空操作成功，不报错误码）——前端连续撤销/重做不产生错误风暴；任何新编辑命令清空 redo 栈"
+  ],
+  "type": "object",
+  "required": ["command", "args"],
+  "properties": {
+    "command": {
+      "type": "string",
+      "enum": [
+        "create_draft", "get_draft",
+        "add_note", "update_note", "move_note", "delete_note", "set_lyric",
+        "add_chord", "update_chord", "delete_chord",
+        "add_track", "remove_track", "set_track_instrument", "set_track_mode",
+        "arrange_track", "set_track_mix",
+        "undo", "redo", "validate_draft", "submit_draft"
+      ],
+      "description": "命令名。分发到 definitions.args_<command> 校验 args"
+    },
+    "args": {
+      "type": "object",
+      "description": "命令参数，形状随 command 而变，见 definitions.args_<command>"
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "draft_id": {"type": "string", "minLength": 1, "description": "草稿标识（create_draft 返回）"},
+    "track_ref": {"type": "string", "minLength": 1, "description": "\"melody\" 或伴奏轨 id"},
+    "note_id": {"type": "integer", "minimum": 0, "description": "轨内事件序号（见 x-notes 寻址语义）"},
+    "pitch": {"type": "string", "minLength": 1, "description": "科学音高记谱（如 C4）或 GM 鼓键名（打击乐轨）"},
+    "beats": {"type": "number", "exclusiveMinimum": 0},
+    "offset": {"type": "number", "minimum": 0},
+    "args_create_draft": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "score": {"type": "object", "description": "初始歌谱（v1 或 v2，v1 自动迁移）；缺省创建空白草稿（title 默认「未命名」、bpm 默认 120、melody 缺省一个 C4 全音符占位——空白草稿在首个 add_note 时替换占位）"}
+      },
+      "additionalProperties": false
+    },
+    "args_get_draft": {
+      "type": "object",
+      "required": ["draft_id"],
+      "properties": {"draft_id": {"$ref": "#/definitions/draft_id"}},
+      "additionalProperties": false
+    },
+    "args_add_note": {
+      "type": "object",
+      "required": ["draft_id", "track", "pitch", "beats"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "track": {"$ref": "#/definitions/track_ref"},
+        "pitch": {"$ref": "#/definitions/pitch"},
+        "beats": {"$ref": "#/definitions/beats"},
+        "offset": {"$ref": "#/definitions/offset", "description": "仅伴奏轨有效：插入位置（缺省=追加到轨尾，取当前最大 offset+beats 处）。melody 轨忽略本字段（顺序累加定位，追加到末尾）"},
+        "lyric": {"type": "string", "default": "", "description": "仅 melody 轨有效：逐字歌词"}
+      },
+      "additionalProperties": false
+    },
+    "args_update_note": {
+      "type": "object",
+      "required": ["draft_id", "track", "note_id", "patch"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "track": {"$ref": "#/definitions/track_ref"},
+        "note_id": {"$ref": "#/definitions/note_id"},
+        "patch": {
+          "type": "object",
+          "minProperties": 1,
+          "properties": {
+            "pitch": {"$ref": "#/definitions/pitch"},
+            "beats": {"$ref": "#/definitions/beats"},
+            "offset": {"$ref": "#/definitions/offset", "description": "仅伴奏轨有效"},
+            "lyric": {"type": "string", "description": "仅 melody 轨有效"},
+            "velocity": {"type": "integer", "minimum": 1, "maximum": 127, "description": "仅伴奏轨有效"}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "args_move_note": {
+      "type": "object",
+      "required": ["draft_id", "track", "note_id", "new_offset"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "track": {"$ref": "#/definitions/track_ref"},
+        "note_id": {"$ref": "#/definitions/note_id"},
+        "new_offset": {"$ref": "#/definitions/offset", "description": "拖拽落点位置。melody 轨语义：移动到序号位置（重排）；伴奏轨语义：设置 offset"},
+        "new_pitch": {"$ref": "#/definitions/pitch", "description": "可选：同时改变音高（垂直拖拽）"}
+      },
+      "additionalProperties": false
+    },
+    "args_delete_note": {
+      "type": "object",
+      "required": ["draft_id", "track", "note_id"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "track": {"$ref": "#/definitions/track_ref"},
+        "note_id": {"$ref": "#/definitions/note_id"}
+      },
+      "additionalProperties": false
+    },
+    "args_set_lyric": {
+      "type": "object",
+      "required": ["draft_id", "note_id", "lyric"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "note_id": {"$ref": "#/definitions/note_id", "description": "melody 轨内序号"},
+        "lyric": {"type": "string", "description": "行内歌词编辑结果（允许空串=延音）"}
+      },
+      "additionalProperties": false
+    },
+    "args_add_chord": {
+      "type": "object",
+      "required": ["draft_id", "chord", "beats"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "chord": {"type": "string", "minLength": 1},
+        "beats": {"$ref": "#/definitions/beats"},
+        "index": {"type": "integer", "minimum": 0, "description": "插入位置（缺省=追加到和弦骨架末尾）"}
+      },
+      "additionalProperties": false
+    },
+    "args_update_chord": {
+      "type": "object",
+      "required": ["draft_id", "index", "patch"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "index": {"type": "integer", "minimum": 0, "description": "和弦数组序号"},
+        "patch": {
+          "type": "object",
+          "minProperties": 1,
+          "properties": {
+            "chord": {"type": "string", "minLength": 1},
+            "beats": {"$ref": "#/definitions/beats"}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "args_delete_chord": {
+      "type": "object",
+      "required": ["draft_id", "index"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "index": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "args_add_track": {
+      "type": "object",
+      "required": ["draft_id", "name", "program", "mode"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "name": {"type": "string", "minLength": 1},
+        "program": {"type": "integer", "minimum": -1, "maximum": 127, "description": "-1=打击乐轨"},
+        "mode": {"type": "string", "enum": ["auto", "manual"]},
+        "style": {"type": "string", "default": "", "description": "auto 模式节奏型（空串回退默认，规则同 score v2）"}
+      },
+      "additionalProperties": false
+    },
+    "args_remove_track": {
+      "type": "object",
+      "required": ["draft_id", "track_id"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "track_id": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "args_set_track_instrument": {
+      "type": "object",
+      "required": ["draft_id", "track_id", "program"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "track_id": {"type": "string", "minLength": 1},
+        "program": {"type": "integer", "minimum": -1, "maximum": 127}
+      },
+      "additionalProperties": false
+    },
+    "args_set_track_mode": {
+      "type": "object",
+      "required": ["draft_id", "track_id", "mode"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "track_id": {"type": "string", "minLength": 1},
+        "mode": {"type": "string", "enum": ["auto", "manual"], "description": "切 manual 时：若轨为 auto 且 events 为空，先按 chords+style 物化生成结果再切换（保留可编辑音符）；切 auto 时：保留 events 作为微调基线，style 不变"}
+      },
+      "additionalProperties": false
+    },
+    "args_arrange_track": {
+      "type": "object",
+      "required": ["draft_id", "track_id"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "track_id": {"type": "string", "minLength": 1},
+        "style": {"type": "string", "description": "可选：本次编排使用的节奏型（同时更新轨 style 字段）；缺省用轨当前 style（含空串回退规则）。同输入同输出（确定性生成，幂等）"}
+      },
+      "additionalProperties": false
+    },
+    "args_set_track_mix": {
+      "type": "object",
+      "required": ["draft_id", "track_id"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "track_id": {"type": "string", "minLength": 1},
+        "volume": {"type": "integer", "minimum": 0, "maximum": 127},
+        "pan": {"type": "integer", "minimum": 0, "maximum": 127}
+      },
+      "additionalProperties": false
+    },
+    "args_undo": {
+      "type": "object",
+      "required": ["draft_id"],
+      "properties": {"draft_id": {"$ref": "#/definitions/draft_id"}},
+      "additionalProperties": false
+    },
+    "args_redo": {
+      "type": "object",
+      "required": ["draft_id"],
+      "properties": {"draft_id": {"$ref": "#/definitions/draft_id"}},
+      "additionalProperties": false
+    },
+    "args_validate_draft": {
+      "type": "object",
+      "required": ["draft_id"],
+      "properties": {"draft_id": {"$ref": "#/definitions/draft_id"}},
+      "additionalProperties": false
+    },
+    "args_submit_draft": {
+      "type": "object",
+      "required": ["draft_id"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "svc_model": {"type": "string", "default": "", "description": "SVC 模型路径；空串=不变声"},
+        "speaker_id": {"type": "integer", "default": 0},
+        "transpose": {"type": "integer", "default": 0, "description": "SVC 变调（半音数，可为负）"},
+        "vocal_gain": {"type": "number", "minimum": 0, "description": "缺省=配置契约默认值"},
+        "accompaniment_gain": {"type": "number", "minimum": 0, "description": "缺省=配置契约默认值"}
+      },
+      "additionalProperties": false
+    },
+    "command_result": {
+      "type": "object",
+      "required": ["success"],
+      "properties": {
+        "success": {"type": "boolean"},
+        "draft_id": {"type": "string", "description": "成功时返回"},
+        "version": {"type": "integer", "minimum": 0, "description": "成功时返回：草稿当前版本号"},
+        "snapshot": {"type": "object", "description": "成功时返回：当前歌谱 v2 完整快照（形状见 score-v2.schema.json）"},
+        "changed_paths": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "成功时返回：本次命令变更的 JSON 路径列表（如 [\"accompaniment_tracks[1].events[3]\"]），供前端增量重渲染；首版实现允许返回全谱路径标记 [\"$\"]"
+        },
+        "result": {"type": "object", "description": "特定命令的附加返回：add_track→{track_id}；arrange_track→{events}；validate_draft→{valid, errors}；submit_draft→{task_id, song_id, status}"},
+        "error": {
+          "type": "object",
+          "description": "失败时返回（success=false），草稿状态不变（命令原子性）",
+          "properties": {
+            "code": {"type": "string", "description": "x-error-codes 枚举值"},
+            "message": {"type": "string", "description": "可读错误说明"},
+            "details": {"type": "object", "description": "错误码对应 payload"}
+          },
+          "required": ["code", "message"]
+        }
+      }
+    },
+    "draft_file": {
+      "type": "object",
+      "required": ["draft_id", "score", "version", "updated_at"],
+      "properties": {
+        "draft_id": {"type": "string", "minLength": 1},
+        "score": {"type": "object", "description": "歌谱 v2 完整快照（形状见 score-v2.schema.json）"},
+        "version": {"type": "integer", "minimum": 0},
+        "updated_at": {"type": "string", "description": "ISO 8601 时间戳"}
+      },
+      "additionalProperties": false,
+      "description": "草稿落盘文件形状（workspace/music/drafts/{draft_id}/draft.json，原子写：临时文件+rename）。undo/redo 栈不落盘"
+    }
+  }
+}

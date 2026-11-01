@@ -1,0 +1,203 @@
+Looking in indexes: https://pypi.tuna.tsinghua.edu.cn/simple
+Collecting anyio>=4.0 (from -r requirements.txt (line 2))
+  Using cached anyio-4.15.1-py3-none-any.whl (132 kB)
+Collecting fastapi>=0.115 (from -r requirements.txt (line 3))
+  Using cached fastapi-0.162.0-py3-none-any.whl (148 kB)
+Collecting httpx>=0.27 (from -r requirements.txt (line 4))
+  Using cached httpx-0.28.1-py3-none-any.whl (73 kB)
+Collecting jsonschema>=4.20 (from -r requirements.txt (line 5))
+  Using cached jsonschema-4.26.0-py3-none-any.whl (90 kB)
+Collecting librosa>=0.10 (from -r requirements.txt (line 6))
+  Using cached librosa-1.0.0-py3-none-any.whl (294 kB)
+Collecting music21>=9.0 (from -r requirements.txt (line 7))
+  Using cached music21-10.5.2-py3-none-any.whl (20.1 MB)
+Collecting numpy>=1.26 (from -r requirements.txt (line 8))
+  Using cached numpy-2.5.4-cp313-cp313-win_amd64.whl (12.6 MB)
+Collecting pydantic>=2.7 (from -r requirements.txt (line 9))
+  Using cached pydantic-2.14.2-py3-none-any.whl (490 kB)
+Collecting python-multipart>=0.0.9 (from -r requirements.txt (line 10))
+  Downloading python_multipart-0.0.33-py3-none-any.whl (32 kB)
+Collecting referencing>=0.30 (from -r requirements.txt (line 11))
+  Using cached referencing-0.37.0-py3-none-any.whl (26 kB)
+Collecting soundfile>=0.12 (from -r requirements.txt (line 12))
+  Using cached soundfile-0.14.0-py2.py3-none-win_amd64.whl (1.0 MB)
+Collecting uvicorn>=0.30 (from -r requirements.txt (line 13))
+  Using cached uvicorn-0.54.0-py3-none-any.whl (87 kB)
+Collecting pytest>=8.0 (from -r requirements.txt (line 16))
+  Using cached pytest-9.2.0-py3-none-any.whl (411 kB)
+Collecting pytest-asyncio>=0.23 (from -r requirements.txt (line 17))
+  Using cached pytest_asyncio-1.4.1-py3-none-any.whl (17 kB)
+Collecting idna>=2.8 (from anyio>=4.0->-r requirements.txt (line 2))
+  Using cached idna-3.20-py3-none-any.whl (69 kB)
+Collecting typing_extensions>=4.16.0 (from anyio>=4.0->-r requirements.txt (line 2))
+  Using cached typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+Collecting starlette>=0.46.0 (from fastapi>=0.115->-r requirements.txt (line 3))
+  Using cached starlette-1.10.0-py3-none-any.whl (80 kB)
+Collecting typing-inspection>=0.4.2 (from fastapi>=0.115->-r requirements.txt (line 3))
+  Using cached typing_inspection-0.4.4-py3-none-any.whl (14 kB)
+Collecting annotated-doc>=0.0.2 (from fastapi>=0.115->-r requirements.txt (line 3))
+  Using cached annotated_doc-0.0.5-py3-none-any.whl (5.3 kB)
+Collecting opentelemetry-api>=1.44.0 (from fastapi>=0.115->-r requirements.txt (line 3))
+  Using cached opentelemetry_api-1.45.2-py3-none-any.whl (60 kB)
+Collecting certifi (from httpx>=0.27->-r requirements.txt (line 4))
+  Using cached certifi-2026.10.23-py3-none-any.whl (135 kB)
+Collecting httpcore==1.* (from httpx>=0.27->-r requirements.txt (line 4))
+  Using cached httpcore-1.0.9-py3-none-any.whl (78 kB)
+Collecting h11>=0.16 (from httpcore==1.*->httpx>=0.27->-r requirements.txt (line 4))
+  Using cached h11-0.16.0-py3-none-any.whl (37 kB)
+Collecting attrs>=22.2.0 (from jsonschema>=4.20->-r requirements.txt (line 5))
+  Using cached attrs-26.1.0-py3-none-any.whl (67 kB)
+Collecting jsonschema-specifications>=2023.03.6 (from jsonschema>=4.20->-r requirements.txt (line 5))
+  Using cached jsonschema_specifications-2025.9.1-py3-none-any.whl (18 kB)
+Collecting rpds-py>=0.25.0 (from jsonschema>=4.20->-r requirements.txt (line 5))
+  Using cached rpds_py-2026.9.1-cp313-cp313-win_amd64.whl (222 kB)
+Collecting numba>=0.61.0 (from librosa>=0.10->-r requirements.txt (line 6))
+  Using cached numba-0.68.1-cp313-cp313-win_amd64.whl (2.8 MB)
+Collecting scipy>=1.15.0 (from librosa>=0.10->-r requirements.txt (line 6))
+  Using cached scipy-1.18.1-cp313-cp313-win_amd64.whl (36.6 MB)
+Collecting scikit-learn>=1.6.0 (from librosa>=0.10->-r requirements.txt (line 6))
+  Using cached scikit_learn-1.9.1-cp313-cp313-win_amd64.whl (8.2 MB)
+Collecting joblib>=1.2 (from librosa>=0.10->-r requirements.txt (line 6))
+  Using cached joblib-1.6.0-py3-none-any.whl (306 kB)
+Collecting decorator>=5.2.1 (from librosa>=0.10->-r requirements.txt (line 6))
+  Using cached decorator-5.3.1-py3-none-any.whl (10 kB)
+Collecting pooch>=1.7 (from librosa>=0.10->-r requirements.txt (line 6))
+  Using cached pooch-1.9.0-py3-none-any.whl (67 kB)
+Collecting soxr>=1.0.0 (from librosa>=0.10->-r requirements.txt (line 6))
+  Using cached soxr-1.1.0-cp312-abi3-win_amd64.whl (174 kB)
+Collecting lazy_loader>=0.3 (from librosa>=0.10->-r requirements.txt (line 6))
+  Using cached lazy_loader-0.6-py3-none-any.whl (8.8 kB)
+Collecting msgpack>=1.0.5 (from librosa>=0.10->-r requirements.txt (line 6))
+  Using cached msgpack-1.2.4-cp313-cp313-win_amd64.whl (77 kB)
+Collecting chardet (from music21>=9.0->-r requirements.txt (line 7))
+  Using cached chardet-7.7.0-cp313-cp313-win_amd64.whl (1.3 MB)
+Collecting jsonpickle (from music21>=9.0->-r requirements.txt (line 7))
+  Using cached jsonpickle-4.1.4-py3-none-any.whl (47 kB)
+Collecting matplotlib (from music21>=9.0->-r requirements.txt (line 7))
+  Using cached matplotlib-3.11.2-cp313-cp313-win_amd64.whl (9.3 MB)
+Collecting more-itertools (from music21>=9.0->-r requirements.txt (line 7))
+  Using cached more_itertools-11.2.1-py3-none-any.whl (74 kB)
+Collecting requests (from music21>=9.0->-r requirements.txt (line 7))
+  Using cached requests-2.34.2-py3-none-any.whl (73 kB)
+Collecting webcolors>=1.5 (from music21>=9.0->-r requirements.txt (line 7))
+  Using cached webcolors-25.10.0-py3-none-any.whl (14 kB)
+Collecting annotated-types>=0.6.0 (from pydantic>=2.7->-r requirements.txt (line 9))
+  Using cached annotated_types-0.8.0-py3-none-any.whl (13 kB)
+Collecting pydantic-core==2.50.2 (from pydantic>=2.7->-r requirements.txt (line 9))
+  Using cached pydantic_core-2.50.2-cp313-cp313-win_amd64.whl (2.3 MB)
+Collecting cffi>=1.0 (from soundfile>=0.12->-r requirements.txt (line 12))
+  Using cached cffi-2.1.1-cp313-cp313-win_amd64.whl (185 kB)
+Collecting click>=7.0 (from uvicorn>=0.30->-r requirements.txt (line 13))
+  Using cached click-8.5.0-py3-none-any.whl (125 kB)
+Collecting colorama>=0.4 (from pytest>=8.0->-r requirements.txt (line 16))
+  Using cached colorama-0.4.6-py2.py3-none-any.whl (25 kB)
+Collecting iniconfig>=2 (from pytest>=8.0->-r requirements.txt (line 16))
+  Using cached iniconfig-2.3.1-py3-none-any.whl (7.6 kB)
+Collecting packaging>=24 (from pytest>=8.0->-r requirements.txt (line 16))
+  Using cached packaging-26.3-py3-none-any.whl (129 kB)
+Collecting pluggy<2,>=1.6 (from pytest>=8.0->-r requirements.txt (line 16))
+  Using cached pluggy-1.7.0-py3-none-any.whl (27 kB)
+Collecting pygments>=2.15 (from pytest>=8.0->-r requirements.txt (line 16))
+  Using cached pygments-2.21.0-py3-none-any.whl (1.3 MB)
+Collecting pycparser (from cffi>=1.0->soundfile>=0.12->-r requirements.txt (line 12))
+  Using cached pycparser-3.12-py3-none-any.whl (62 kB)
+Collecting cloudpickle>=3.0 (from joblib>=1.2->librosa>=0.10->-r requirements.txt (line 6))
+  Using cached cloudpickle-3.1.2-py3-none-any.whl (22 kB)
+Collecting llvmlite<0.51,>=0.50.0dev0 (from numba>=0.61.0->librosa>=0.10->-r requirements.txt (line 6))
+  Using cached llvmlite-0.50.0-cp313-cp313-win_amd64.whl (41.9 MB)
+Collecting platformdirs>=2.5.0 (from pooch>=1.7->librosa>=0.10->-r requirements.txt (line 6))
+  Downloading platformdirs-4.14.2-py3-none-any.whl (35 kB)
+Collecting charset_normalizer<4,>=2 (from requests->music21>=9.0->-r requirements.txt (line 7))
+  Using cached charset_normalizer-3.5.2-cp313-cp313-win_amd64.whl (206 kB)
+Collecting urllib3<3,>=1.26 (from requests->music21>=9.0->-r requirements.txt (line 7))
+  Using cached urllib3-2.8.0-py3-none-any.whl (135 kB)
+Collecting narwhals>=2.0.1 (from scikit-learn>=1.6.0->librosa>=0.10->-r requirements.txt (line 6))
+  Using cached narwhals-2.28.0-py3-none-any.whl (490 kB)
+Collecting threadpoolctl>=3.5.0 (from scikit-learn>=1.6.0->librosa>=0.10->-r requirements.txt (line 6))
+  Using cached threadpoolctl-3.7.0-py3-none-any.whl (26 kB)
+Collecting contourpy>=1.0.1 (from matplotlib->music21>=9.0->-r requirements.txt (line 7))
+  Using cached contourpy-1.4.0-cp313-cp313-win_amd64.whl (234 kB)
+Collecting cycler>=0.10 (from matplotlib->music21>=9.0->-r requirements.txt (line 7))
+  Using cached cycler-0.12.1-py3-none-any.whl (8.3 kB)
+Collecting fonttools>=4.28.2 (from matplotlib->music21>=9.0->-r requirements.txt (line 7))
+  Using cached fonttools-4.68.0-cp313-cp313-win_amd64.whl (2.5 MB)
+Collecting kiwisolver>=1.3.1 (from matplotlib->music21>=9.0->-r requirements.txt (line 7))
+  Using cached kiwisolver-1.5.1-cp313-cp313-win_amd64.whl (70 kB)
+Collecting pillow>=9 (from matplotlib->music21>=9.0->-r requirements.txt (line 7))
+  Using cached pillow-13.0.0-cp313-cp313-win_amd64.whl (7.3 MB)
+Collecting pyparsing>=3 (from matplotlib->music21>=9.0->-r requirements.txt (line 7))
+  Using cached pyparsing-3.3.3-py3-none-any.whl (126 kB)
+Collecting python-dateutil>=2.7 (from matplotlib->music21>=9.0->-r requirements.txt (line 7))
+  Using cached python_dateutil-3.0.0-py2.py3-none-any.whl (94 kB)
+Collecting six>=1.6 (from python-dateutil>=2.7->matplotlib->music21>=9.0->-r requirements.txt (line 7))
+  Using cached six-1.17.0-py2.py3-none-any.whl (11 kB)
+Collecting tzdata (from python-dateutil>=2.7->matplotlib->music21>=9.0->-r requirements.txt (line 7))
+  Using cached tzdata-2026.6-py2.py3-none-any.whl (348 kB)
+Saved .\vendor\wheelhouse\anyio-4.15.1-py3-none-any.whl
+Saved .\vendor\wheelhouse\fastapi-0.162.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\httpx-0.28.1-py3-none-any.whl
+Saved .\vendor\wheelhouse\httpcore-1.0.9-py3-none-any.whl
+Saved .\vendor\wheelhouse\jsonschema-4.26.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\librosa-1.0.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\music21-10.5.2-py3-none-any.whl
+Saved .\vendor\wheelhouse\numpy-2.5.4-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\pydantic-2.14.2-py3-none-any.whl
+Saved .\vendor\wheelhouse\pydantic_core-2.50.2-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\python_multipart-0.0.33-py3-none-any.whl
+Saved .\vendor\wheelhouse\referencing-0.37.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\soundfile-0.14.0-py2.py3-none-win_amd64.whl
+Saved .\vendor\wheelhouse\uvicorn-0.54.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\pytest-9.2.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\pluggy-1.7.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\pytest_asyncio-1.4.1-py3-none-any.whl
+Saved .\vendor\wheelhouse\annotated_doc-0.0.5-py3-none-any.whl
+Saved .\vendor\wheelhouse\annotated_types-0.8.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\attrs-26.1.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\cffi-2.1.1-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\click-8.5.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\colorama-0.4.6-py2.py3-none-any.whl
+Saved .\vendor\wheelhouse\decorator-5.3.1-py3-none-any.whl
+Saved .\vendor\wheelhouse\h11-0.16.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\idna-3.20-py3-none-any.whl
+Saved .\vendor\wheelhouse\iniconfig-2.3.1-py3-none-any.whl
+Saved .\vendor\wheelhouse\joblib-1.6.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\cloudpickle-3.1.2-py3-none-any.whl
+Saved .\vendor\wheelhouse\jsonschema_specifications-2025.9.1-py3-none-any.whl
+Saved .\vendor\wheelhouse\lazy_loader-0.6-py3-none-any.whl
+Saved .\vendor\wheelhouse\msgpack-1.2.4-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\numba-0.68.1-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\llvmlite-0.50.0-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\opentelemetry_api-1.45.2-py3-none-any.whl
+Saved .\vendor\wheelhouse\packaging-26.3-py3-none-any.whl
+Saved .\vendor\wheelhouse\pooch-1.9.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\platformdirs-4.14.2-py3-none-any.whl
+Saved .\vendor\wheelhouse\pygments-2.21.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\requests-2.34.2-py3-none-any.whl
+Saved .\vendor\wheelhouse\charset_normalizer-3.5.2-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\urllib3-2.8.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\certifi-2026.10.23-py3-none-any.whl
+Saved .\vendor\wheelhouse\rpds_py-2026.9.1-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\scikit_learn-1.9.1-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\narwhals-2.28.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\scipy-1.18.1-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\soxr-1.1.0-cp312-abi3-win_amd64.whl
+Saved .\vendor\wheelhouse\starlette-1.10.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\threadpoolctl-3.7.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\typing_extensions-4.16.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\typing_inspection-0.4.4-py3-none-any.whl
+Saved .\vendor\wheelhouse\webcolors-25.10.0-py3-none-any.whl
+Saved .\vendor\wheelhouse\chardet-7.7.0-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\jsonpickle-4.1.4-py3-none-any.whl
+Saved .\vendor\wheelhouse\matplotlib-3.11.2-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\contourpy-1.4.0-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\cycler-0.12.1-py3-none-any.whl
+Saved .\vendor\wheelhouse\fonttools-4.68.0-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\kiwisolver-1.5.1-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\pillow-13.0.0-cp313-cp313-win_amd64.whl
+Saved .\vendor\wheelhouse\pyparsing-3.3.3-py3-none-any.whl
+Saved .\vendor\wheelhouse\python_dateutil-3.0.0-py2.py3-none-any.whl
+Saved .\vendor\wheelhouse\six-1.17.0-py2.py3-none-any.whl
+Saved .\vendor\wheelhouse\more_itertools-11.2.1-py3-none-any.whl
+Saved .\vendor\wheelhouse\pycparser-3.12-py3-none-any.whl
+Saved .\vendor\wheelhouse\tzdata-2026.6-py2.py3-none-any.whl
+Successfully downloaded anyio fastapi httpx httpcore jsonschema librosa music21 numpy pydantic pydantic-core python-multipart referencing soundfile uvicorn pytest pluggy pytest-asyncio annotated-doc annotated-types attrs cffi click colorama decorator h11 idna iniconfig joblib cloudpickle jsonschema-specifications lazy_loader msgpack numba llvmlite opentelemetry-api packaging pooch platformdirs pygments requests charset_normalizer urllib3 certifi rpds-py scikit-learn narwhals scipy soxr starlette threadpoolctl typing_extensions typing-inspection webcolors chardet jsonpickle matplotlib contourpy cycler fonttools kiwisolver pillow pyparsing python-dateutil six more-itertools pycparser tzdata

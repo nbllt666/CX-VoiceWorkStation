@@ -1,0 +1,103 @@
+========================================
+CX-VoiceWorkStation 离线安装（Task 13）
+========================================
+[信息] 项目根：C:\CX-VoiceWorkStation\
+
+[警告] 未找到 vendor 运行时，回退 C:\CX-O\py311（该 venv 依赖 Anaconda，不可移植）
+[信息] Python 版本校验通过（3.13 系列）
+[信息] .venv 已存在，跳过创建
+[信息] 离线安装 Python 依赖（--no-index --find-links vendor\wheelhouse）...
+Looking in links: c:\CX-VoiceWorkStation\vendor\wheelhouse
+Requirement already satisfied: anyio>=4.0 in .\.venv\Lib\site-packages (from -r C:\CX-VoiceWorkStation\requirements.txt (line 2)) (4.15.1)
+Requirement already satisfied: fastapi>=0.115 in .\.venv\Lib\site-packages (from -r C:\CX-VoiceWorkStation\requirements.txt (line 3)) (0.162.0)
+Requirement already satisfied: httpx>=0.27 in .\.venv\Lib\site-packages (from -r C:\CX-VoiceWorkStation\requirements.txt (line 4)) (0.28.1)
+Requirement already satisfied: jsonschema>=4.20 in .\.venv\Lib\site-packages (from -r C:\CX-VoiceWorkStation\requirements.txt (line 5)) (4.26.0)
+Requirement already satisfied: librosa>=0.10 in .\.venv\Lib\site-packages (from -r C:\CX-VoiceWorkStation\requirements.txt (line 6)) (1.0.0)
+Requirement already satisfied: music21>=9.0 in .\.venv\Lib\site-packages (from -r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (10.5.2)
+Requirement already satisfied: numpy>=1.26 in .\.venv\Lib\site-packages (from -r C:\CX-VoiceWorkStation\requirements.txt (line 8)) (2.5.4)
+Requirement already satisfied: pydantic>=2.7 in .\.venv\Lib\site-packages (from -r C:\CX-VoiceWorkStation\requirements.txt (line 9)) (2.14.2)
+Requirement already satisfied: python-multipart>=0.0.9 in .\.venv\Lib\site-packages (from -r C:\CX-VoiceWorkStation\requirements.txt (line 10)) (0.0.32)
+Requirement already satisfied: referencing>=0.30 in .\.venv\Lib\site-packages (from -r C:\CX-VoiceWorkStation\requirements.txt (line 11)) (0.37.0)
+Requirement already satisfied: soundfile>=0.12 in .\.venv\Lib\site-packages (from -r C:\CX-VoiceWorkStation\requirements.txt (line 12)) (0.14.0)
+Requirement already satisfied: uvicorn>=0.30 in .\.venv\Lib\site-packages (from -r C:\CX-VoiceWorkStation\requirements.txt (line 13)) (0.54.0)
+Requirement already satisfied: pytest>=8.0 in .\.venv\Lib\site-packages (from -r C:\CX-VoiceWorkStation\requirements.txt (line 16)) (9.2.0)
+Requirement already satisfied: pytest-asyncio>=0.23 in .\.venv\Lib\site-packages (from -r C:\CX-VoiceWorkStation\requirements.txt (line 17)) (1.4.1)
+Requirement already satisfied: idna>=2.8 in .\.venv\Lib\site-packages (from anyio>=4.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 2)) (3.20)
+Requirement already satisfied: typing_extensions>=4.16.0 in .\.venv\Lib\site-packages (from anyio>=4.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 2)) (4.16.0)
+Requirement already satisfied: starlette>=0.46.0 in .\.venv\Lib\site-packages (from fastapi>=0.115->-r C:\CX-VoiceWorkStation\requirements.txt (line 3)) (1.10.0)
+Requirement already satisfied: typing-inspection>=0.4.2 in .\.venv\Lib\site-packages (from fastapi>=0.115->-r C:\CX-VoiceWorkStation\requirements.txt (line 3)) (0.4.4)
+Requirement already satisfied: annotated-doc>=0.0.2 in .\.venv\Lib\site-packages (from fastapi>=0.115->-r C:\CX-VoiceWorkStation\requirements.txt (line 3)) (0.0.5)
+Requirement already satisfied: opentelemetry-api>=1.44.0 in .\.venv\Lib\site-packages (from fastapi>=0.115->-r C:\CX-VoiceWorkStation\requirements.txt (line 3)) (1.45.2)
+Requirement already satisfied: certifi in .\.venv\Lib\site-packages (from httpx>=0.27->-r C:\CX-VoiceWorkStation\requirements.txt (line 4)) (2026.10.23)
+Requirement already satisfied: httpcore==1.* in .\.venv\Lib\site-packages (from httpx>=0.27->-r C:\CX-VoiceWorkStation\requirements.txt (line 4)) (1.0.9)
+Requirement already satisfied: h11>=0.16 in .\.venv\Lib\site-packages (from httpcore==1.*->httpx>=0.27->-r C:\CX-VoiceWorkStation\requirements.txt (line 4)) (0.16.0)
+Requirement already satisfied: attrs>=22.2.0 in .\.venv\Lib\site-packages (from jsonschema>=4.20->-r C:\CX-VoiceWorkStation\requirements.txt (line 5)) (26.1.0)
+Requirement already satisfied: jsonschema-specifications>=2023.03.6 in .\.venv\Lib\site-packages (from jsonschema>=4.20->-r C:\CX-VoiceWorkStation\requirements.txt (line 5)) (2025.9.1)
+Requirement already satisfied: rpds-py>=0.25.0 in .\.venv\Lib\site-packages (from jsonschema>=4.20->-r C:\CX-VoiceWorkStation\requirements.txt (line 5)) (2026.9.1)
+Requirement already satisfied: numba>=0.61.0 in .\.venv\Lib\site-packages (from librosa>=0.10->-r C:\CX-VoiceWorkStation\requirements.txt (line 6)) (0.68.1)
+Requirement already satisfied: scipy>=1.15.0 in .\.venv\Lib\site-packages (from librosa>=0.10->-r C:\CX-VoiceWorkStation\requirements.txt (line 6)) (1.18.1)
+Requirement already satisfied: scikit-learn>=1.6.0 in .\.venv\Lib\site-packages (from librosa>=0.10->-r C:\CX-VoiceWorkStation\requirements.txt (line 6)) (1.9.1)
+Requirement already satisfied: joblib>=1.2 in .\.venv\Lib\site-packages (from librosa>=0.10->-r C:\CX-VoiceWorkStation\requirements.txt (line 6)) (1.6.0)
+Requirement already satisfied: decorator>=5.2.1 in .\.venv\Lib\site-packages (from librosa>=0.10->-r C:\CX-VoiceWorkStation\requirements.txt (line 6)) (5.3.1)
+Requirement already satisfied: pooch>=1.7 in .\.venv\Lib\site-packages (from librosa>=0.10->-r C:\CX-VoiceWorkStation\requirements.txt (line 6)) (1.9.0)
+Requirement already satisfied: soxr>=1.0.0 in .\.venv\Lib\site-packages (from librosa>=0.10->-r C:\CX-VoiceWorkStation\requirements.txt (line 6)) (1.1.0)
+Requirement already satisfied: lazy_loader>=0.3 in .\.venv\Lib\site-packages (from librosa>=0.10->-r C:\CX-VoiceWorkStation\requirements.txt (line 6)) (0.6)
+Requirement already satisfied: msgpack>=1.0.5 in .\.venv\Lib\site-packages (from librosa>=0.10->-r C:\CX-VoiceWorkStation\requirements.txt (line 6)) (1.2.4)
+Requirement already satisfied: chardet in .\.venv\Lib\site-packages (from music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (7.7.0)
+Requirement already satisfied: jsonpickle in .\.venv\Lib\site-packages (from music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (4.1.4)
+Requirement already satisfied: matplotlib in .\.venv\Lib\site-packages (from music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (3.11.2)
+Requirement already satisfied: more-itertools in .\.venv\Lib\site-packages (from music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (11.2.1)
+Requirement already satisfied: requests in .\.venv\Lib\site-packages (from music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (2.34.2)
+Requirement already satisfied: webcolors>=1.5 in .\.venv\Lib\site-packages (from music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (25.10.0)
+Requirement already satisfied: annotated-types>=0.6.0 in .\.venv\Lib\site-packages (from pydantic>=2.7->-r C:\CX-VoiceWorkStation\requirements.txt (line 9)) (0.8.0)
+Requirement already satisfied: pydantic-core==2.50.2 in .\.venv\Lib\site-packages (from pydantic>=2.7->-r C:\CX-VoiceWorkStation\requirements.txt (line 9)) (2.50.2)
+Requirement already satisfied: cffi>=1.0 in .\.venv\Lib\site-packages (from soundfile>=0.12->-r C:\CX-VoiceWorkStation\requirements.txt (line 12)) (2.1.1)
+Requirement already satisfied: click>=7.0 in .\.venv\Lib\site-packages (from uvicorn>=0.30->-r C:\CX-VoiceWorkStation\requirements.txt (line 13)) (8.5.0)
+Requirement already satisfied: colorama>=0.4 in .\.venv\Lib\site-packages (from pytest>=8.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 16)) (0.4.6)
+Requirement already satisfied: iniconfig>=2 in .\.venv\Lib\site-packages (from pytest>=8.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 16)) (2.3.1)
+Requirement already satisfied: packaging>=24 in .\.venv\Lib\site-packages (from pytest>=8.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 16)) (26.3)
+Requirement already satisfied: pluggy<2,>=1.6 in .\.venv\Lib\site-packages (from pytest>=8.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 16)) (1.7.0)
+Requirement already satisfied: pygments>=2.15 in .\.venv\Lib\site-packages (from pytest>=8.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 16)) (2.21.0)
+Requirement already satisfied: pycparser in .\.venv\Lib\site-packages (from cffi>=1.0->soundfile>=0.12->-r C:\CX-VoiceWorkStation\requirements.txt (line 12)) (3.12)
+Requirement already satisfied: cloudpickle>=3.0 in .\.venv\Lib\site-packages (from joblib>=1.2->librosa>=0.10->-r C:\CX-VoiceWorkStation\requirements.txt (line 6)) (3.1.2)
+Requirement already satisfied: llvmlite<0.51,>=0.50.0dev0 in .\.venv\Lib\site-packages (from numba>=0.61.0->librosa>=0.10->-r C:\CX-VoiceWorkStation\requirements.txt (line 6)) (0.50.0)
+Requirement already satisfied: platformdirs>=2.5.0 in .\.venv\Lib\site-packages (from pooch>=1.7->librosa>=0.10->-r C:\CX-VoiceWorkStation\requirements.txt (line 6)) (4.14.0)
+Requirement already satisfied: charset_normalizer<4,>=2 in .\.venv\Lib\site-packages (from requests->music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (3.5.2)
+Requirement already satisfied: urllib3<3,>=1.26 in .\.venv\Lib\site-packages (from requests->music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (2.8.0)
+Requirement already satisfied: narwhals>=2.0.1 in .\.venv\Lib\site-packages (from scikit-learn>=1.6.0->librosa>=0.10->-r C:\CX-VoiceWorkStation\requirements.txt (line 6)) (2.28.0)
+Requirement already satisfied: threadpoolctl>=3.5.0 in .\.venv\Lib\site-packages (from scikit-learn>=1.6.0->librosa>=0.10->-r C:\CX-VoiceWorkStation\requirements.txt (line 6)) (3.7.0)
+Requirement already satisfied: contourpy>=1.0.1 in .\.venv\Lib\site-packages (from matplotlib->music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (1.4.0)
+Requirement already satisfied: cycler>=0.10 in .\.venv\Lib\site-packages (from matplotlib->music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (0.12.1)
+Requirement already satisfied: fonttools>=4.28.2 in .\.venv\Lib\site-packages (from matplotlib->music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (4.68.0)
+Requirement already satisfied: kiwisolver>=1.3.1 in .\.venv\Lib\site-packages (from matplotlib->music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (1.5.1)
+Requirement already satisfied: pillow>=9 in .\.venv\Lib\site-packages (from matplotlib->music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (13.0.0)
+Requirement already satisfied: pyparsing>=3 in .\.venv\Lib\site-packages (from matplotlib->music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (3.3.3)
+Requirement already satisfied: python-dateutil>=2.7 in .\.venv\Lib\site-packages (from matplotlib->music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (3.0.0)
+Requirement already satisfied: six>=1.6 in .\.venv\Lib\site-packages (from python-dateutil>=2.7->matplotlib->music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (1.17.0)
+Requirement already satisfied: tzdata in .\.venv\Lib\site-packages (from python-dateutil>=2.7->matplotlib->music21>=9.0->-r C:\CX-VoiceWorkStation\requirements.txt (line 7)) (2026.6)
+[信息] Python 依赖安装完成
+[信息] 检查 npm ...
+[信息] 离线安装前端依赖（npm ci --offline --cache vendor\npm-cache）...
+npm warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead for a more spec-conformant and faster implementation
+npm warn deprecated eslint@9.39.5: This version is no longer supported. Please see https://eslint.org/version-support for other options.
+
+added 385 packages in 34s
+[信息] 前端依赖安装完成
+
+[信息] 运行离线校验 tools\verify_offline.py ...
+[2026-11-01 11:34:12] [INFO] verify_offline 开始 — root=C:\CX-VoiceWorkStation
+[2026-11-01 11:34:12] [PASS] 离线物料结构 — 8 项关键路径齐全
+[2026-11-01 11:34:15] [PASS] MANIFEST.sha256 校验 — 961 条全部一致
+[2026-11-01 11:34:15] [PASS] checksums.sha256 校验 — 81 条全部一致
+[2026-11-01 11:34:15] [PASS] dist ↔ build-info — 5 个文件全部一致（指纹 cbb0fb5d6f06a3f7…）
+[2026-11-01 11:34:15] [PASS] wheelhouse 覆盖 requirements — 14 项要求全部有 wheel（wheel 总数 67）
+[2026-11-01 11:34:16] [PASS] npm 缓存 — 381 个 tarball 全部在缓存索引内（缓存文件 872）
+[2026-11-01 11:34:16] [PASS] dist 外链扫描 — html 无外链，js/css 无未登记 CDN 域名
+[2026-11-01 11:34:16] [WARN] dist 已登记的外部域名常量 — 1 处（非当前运行路径，见 vendor/offline-exceptions.json）: https://cdn.jsdelivr.net/npm/@vexflow-fonts/（登记: T6）
+[2026-11-01 11:34:16] [INFO] dist 非 CDN 外部域名 — 19 处（许可证/规范常量，不触发资源加载）: github.com, opensource.org, reactjs.org, www.w3.org
+[2026-11-01 11:34:16] [WARN] 可移植 Python 运行时 — vendor/python-3.13 无可执行解释器，需外部 CPython 3.13（详见 README）
+[2026-11-01 11:34:18] [SKIP] 后端冒烟 — 后端未启动（http://127.0.0.1:8200 不可达: <urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>），/ui 与 /mcp 冒烟跳过
+[2026-11-01 11:34:18] [INFO] 汇总: PASS=7 WARN=2 FAIL=0 SKIP=1 耗时 5.52s
+[2026-11-01 11:34:18] [WARN] verify_offline PASS（带 WARN）: dist 已登记的外部域名常量, 可移植 Python 运行时
+
+[完成] 离线安装与校验通过。启动后端：start.bat

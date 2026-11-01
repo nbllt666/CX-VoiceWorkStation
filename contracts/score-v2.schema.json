@@ -1,0 +1,171 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "VoiceWorkStation 歌谱契约 v2",
+  "x-version": "2.0.0",
+  "x-changelog": "MAJOR 2.0.0：新增 accompaniment_tracks[]（多乐器伴奏轨）；移除 accompaniment_style（v1 读取时自动迁移，迁移后该字段不再出现）。迁移规则见 x-migration 与 contracts/README.md。",
+  "x-migration": {
+    "from": "1.0.0",
+    "trigger": "输入含 accompaniment_style 且不含 accompaniment_tracks 时判定为 v1",
+    "rule": "生成首条 auto 模式钢琴轨 {id: \"trk_0\", name: \"钢琴\", program: 0, mode: \"auto\", style: <accompaniment_style 映射，piano→block_chords，其余原样保留>, volume: 100, pan: 64, events: []}，随后删除 accompaniment_style 字段；chords/melody 原样保留",
+    "executor": "validate_score 前置执行（幂等纯函数，对调用方透明）；已含 accompaniment_tracks 的输入不触发迁移",
+    "submission": "合成提交路径只接受 v2（经迁移规范化后的结果）"
+  },
+  "type": "object",
+  "required": ["title", "bpm", "melody"],
+  "properties": {
+    "title": {"type": "string", "minLength": 1, "description": "歌名"},
+    "bpm": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "每分钟拍数，必须大于 0"
+    },
+    "time_signature": {
+      "type": "string",
+      "default": "4/4",
+      "pattern": "^\\d+/\\d+$",
+      "description": "拍号，如 4/4、3/4、6/8"
+    },
+    "key": {
+      "type": "string",
+      "minLength": 1,
+      "default": "C",
+      "description": "调号，如 C、G、Am"
+    },
+    "melody": {
+      "type": "array",
+      "minItems": 1,
+      "description": "主旋律音符序列（至少一个音符）。旋律轨为逐字歌词轨，事件按顺序累加定位（无 offset 字段），与伴奏轨事件的显式 offset 定位不同",
+      "items": {
+        "type": "object",
+        "required": ["pitch", "beats"],
+        "properties": {
+          "pitch": {
+            "type": "string",
+            "description": "科学音高记谱，如 C4、A#3、Bb5（C4=60）"
+          },
+          "beats": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "节拍数（四分音符=1 拍），必须大于 0"
+          },
+          "lyric": {
+            "type": "string",
+            "default": "",
+            "description": "逐字歌词，空串表示延音"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "chords": {
+      "type": "array",
+      "default": [],
+      "description": "和弦骨架（和声进行），允许为空数组。用途：①auto 模式伴奏轨的生成源；②谱面上排的和弦标记",
+      "items": {
+        "type": "object",
+        "required": ["chord", "beats"],
+        "properties": {
+          "chord": {
+            "type": "string",
+            "minLength": 1,
+            "description": "和弦标记，如 C、G7、Am"
+          },
+          "beats": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "持续节拍数，必须大于 0"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "accompaniment_tracks": {
+      "type": "array",
+      "default": [],
+      "description": "多乐器伴奏轨列表，允许为空数组（纯主旋律）。同一歌谱内各轨 id 必须唯一（JSON Schema 无法表达数组内字段唯一性，由 validate_score 在结构校验后追加唯一性检查）",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "program", "mode"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "description": "轨道稳定标识，草稿内唯一，小写字母/数字/下划线；编辑命令按 id 寻址"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "轨道显示名（谱表左侧标签）"
+          },
+          "program": {
+            "type": "integer",
+            "minimum": -1,
+            "maximum": 127,
+            "default": 0,
+            "description": "General MIDI 音色号 0–127；特殊值 -1 表示打击乐轨（渲染时全部事件强制走通道 9，不写 program change，events.pitch 使用 GM 鼓键名，鼓键名枚举见 music-inventory.schema.json）"
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["auto", "manual"],
+            "default": "manual",
+            "description": "auto=按和弦骨架+节奏型自动生成音符（生成结果可物化后逐音符微调）；manual=逐音符编辑"
+          },
+          "style": {
+            "type": "string",
+            "default": "",
+            "description": "编排节奏型 id，仅 auto 模式有效（manual 模式忽略）。当前枚举：block_chords（柱式和弦）/arpeggio（八分分解）/root_eighth（根音八分）/rock_4beat（鼓组四拍型），枚举真源见 music-inventory.schema.json，可扩展（扩展属数据层变更，不改本 schema）。auto 模式下 style 为空串时回退默认：program=-1 → rock_4beat，其余 → block_chords"
+          },
+          "volume": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 127,
+            "default": 100,
+            "description": "轨道音量，GM 原生量纲 0–127，渲染时直写 MIDI CC7"
+          },
+          "pan": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 127,
+            "default": 64,
+            "description": "轨道声像，GM 原生量纲 0–127（64=中央），渲染时直写 MIDI CC10"
+          },
+          "events": {
+            "type": "array",
+            "default": [],
+            "description": "轨道音符事件列表，按 offset 升序排列，重叠事件即同度和音。auto 模式下为空数组（合成/编排时由 arranger 按 chords+style 生成；arrange_track 命令可将生成结果物化写入本字段以便逐音符微调）",
+            "items": {
+              "type": "object",
+              "required": ["pitch", "beats", "offset"],
+              "properties": {
+                "pitch": {
+                  "type": "string",
+                  "description": "音高。program≥0 时为科学音高记谱（如 C2、G2）；program=-1（打击乐轨）时为 GM 鼓键名（如 kick、snare，枚举别名见 music-inventory.schema.json，底层映射 MIDI 音号）"
+                },
+                "beats": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "持续节拍数（四分音符=1 拍），必须大于 0"
+                },
+                "offset": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "相对轨道起点的拍数位置（显式定位，允许休止与对位空隙）"
+                },
+                "velocity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 127,
+                  "default": 64,
+                  "description": "力度（MIDI velocity 1–127）"
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
