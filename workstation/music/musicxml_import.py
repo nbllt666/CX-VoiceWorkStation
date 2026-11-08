@@ -13,25 +13,53 @@ MusicXML 导入模块：将 MusicXML 字节流转换为内部歌谱 JSON
 """
 from __future__ import annotations
 
-try:
-    from music21 import (
-        chord as m21chord,
-        converter,
-        harmony,
-        key as m21key,
-        meter,
-        note as m21note,
-        tempo,
-    )
-except ImportError as exc:  # pragma: no cover - 仅在依赖缺失环境触发
-    raise ImportError(
-        "music21 未安装，无法使用 MusicXML 导入功能。请执行: pip install music21"
-    ) from exc
+from types import SimpleNamespace
 
 # 无 BPM 标记时的默认速度
 _DEFAULT_BPM = 120
 # 和弦标记缺省持续节拍（一小节 4/4）
 _DEFAULT_CHORD_BEATS = 4.0
+
+# music21 惰性加载缓存（导入耗时约 1s 级，见 _music21 注释）
+_M21 = None
+
+
+def _music21() -> SimpleNamespace:
+    """惰性加载 music21（首次解析 MusicXML 时才导入）。
+
+    music21 的模块导入（含其自带 test 包）在冷启动时约 1s 级；若在模块顶层导入，
+    会随 `import workstation.music` 一起拖慢后端 HTTP 就绪，
+    进而破坏桌面端「3 秒内直达主界面」的目标。解析入参时再加载不影响既有行为。
+
+    Raises:
+        ImportError: music21 未安装
+    """
+    global _M21
+    if _M21 is None:
+        try:
+            from music21 import (
+                chord as m21chord,
+                converter,
+                harmony,
+                key as m21key,
+                meter,
+                note as m21note,
+                tempo,
+            )
+        except ImportError as exc:  # pragma: no cover - 仅在依赖缺失环境触发
+            raise ImportError(
+                "music21 未安装，无法使用 MusicXML 导入功能。请执行: pip install music21"
+            ) from exc
+        _M21 = SimpleNamespace(
+            chord=m21chord,
+            converter=converter,
+            harmony=harmony,
+            key=m21key,
+            meter=meter,
+            note=m21note,
+            tempo=tempo,
+        )
+    return _M21
 
 
 class MusicXMLImportError(Exception):
@@ -40,7 +68,8 @@ class MusicXMLImportError(Exception):
 
 def _extract_bpm(stream) -> float:
     """提取首个 MetronomeMark 的 BPM，缺省返回 120"""
-    marks = list(stream.recurse().getElementsByClass(tempo.MetronomeMark))
+    m21 = _music21()
+    marks = list(stream.recurse().getElementsByClass(m21.tempo.MetronomeMark))
     for mark in marks:
         number = mark.number
         if number:
@@ -51,7 +80,8 @@ def _extract_bpm(stream) -> float:
 
 def _extract_time_signature(stream) -> str:
     """提取首个拍号（如 4/4），缺省返回 4/4"""
-    sigs = list(stream.recurse().getElementsByClass(meter.TimeSignature))
+    m21 = _music21()
+    sigs = list(stream.recurse().getElementsByClass(m21.meter.TimeSignature))
     if sigs and sigs[0].ratioString:
         return sigs[0].ratioString
     return "4/4"
@@ -59,7 +89,8 @@ def _extract_time_signature(stream) -> str:
 
 def _extract_key(stream) -> str:
     """提取首个调号主音名，缺省返回 C"""
-    sigs = list(stream.recurse().getElementsByClass(m21key.KeySignature))
+    m21 = _music21()
+    sigs = list(stream.recurse().getElementsByClass(m21.key.KeySignature))
     if sigs:
         try:
             tonic = sigs[0].asKey().tonic
@@ -86,14 +117,15 @@ def _extract_melody(stream) -> list[dict]:
     parts = stream.parts
     melody_source = parts[0] if len(parts) > 0 else stream
 
+    m21 = _music21()
     melody: list[dict] = []
     for element in melody_source.recurse():
         # 和声标记（ChordSymbol 是 Chord 子类）不属于旋律，须先排除
-        if isinstance(element, harmony.Harmony):
+        if isinstance(element, m21.harmony.Harmony):
             continue
-        if isinstance(element, m21note.Note):
+        if isinstance(element, m21.note.Note):
             pitch_obj = element.pitch
-        elif isinstance(element, m21chord.Chord):
+        elif isinstance(element, m21.chord.Chord):
             # 纵向和弦取最高音作为旋律音
             pitch_obj = element.pitches[-1]
         else:
@@ -114,8 +146,9 @@ def _extract_melody(stream) -> list[dict]:
 
 def _extract_chords(stream) -> list[dict]:
     """提取和声标记（ChordSymbol）转 chords；时长缺失时回退 4.0 拍"""
+    m21 = _music21()
     chords: list[dict] = []
-    for symbol in stream.recurse().getElementsByClass(harmony.ChordSymbol):
+    for symbol in stream.recurse().getElementsByClass(m21.harmony.ChordSymbol):
         figure = (symbol.figure or "").strip()
         if not figure:
             # figure 缺失时回退根音名，保证和弦标记非空
@@ -157,7 +190,7 @@ def musicxml_to_score(xml_bytes: bytes) -> dict:
         raise MusicXMLImportError("MusicXML 内容为空")
 
     try:
-        stream = converter.parse(xml_bytes, format="musicxml")
+        stream = _music21().converter.parse(xml_bytes, format="musicxml")
     except MusicXMLImportError:
         raise
     except Exception as exc:

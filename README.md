@@ -6,15 +6,16 @@
 
 ## 能力
 
-- 作曲：五线谱总谱编辑器、20 命令草稿总线、GM 128 伴奏轨、自动编曲、撤销/重做、校验与合成。
+- 作曲：五线谱总谱编辑器、20 命令草稿总线、GM 128 伴奏轨、自动编曲、撤销/重做、校验与合成；作曲工作区采用单一走带实例与统一选择模型（工具栏常驻、谱面编辑/播放光标/轨道编排/紧凑布局联动）。
 - 音频工程：多轨时间线、导入/录制、切割/修剪、淡入淡出、增益、静音/独奏、本地监听、服务端混音导出。
 - 翻唱：受控上传、音域分析、推荐转调、SVC 推理；双人合唱：分离 → 分析 → 双声部推理 → 混音。
 - SVC 三引擎：`sovits_svc`（默认，需训练权重）/ `seedvc` / `yingmusic`（后两者零样本，只需参考音色），统一就绪与降级语义。
 - 音色库：音色卡（参考音频 + 音域画像 + 质量分 + 标签 + 试听 + A/B），跨引擎复用，导出 `.cxvoice` / 导入 `.cxvoicelib`。
 - 媒体：歌曲库、音频库（songs / svc-results / duet / projects）、波形峰值、导出 WAV/MIDI/MusicXML（MP3 视 ffmpeg 而定）。
+- 歌曲库容错：服务重启后遗留的 `running/pending` 历史任务在读时归一为 `failed`（「服务重启，任务已中断」），历史歌可直接删除；仅进程内真实运行任务返回 409。
 - 协议：CXFC 插件（`/tools` `/skills` `/call` + 注册心跳）；MCP（stdio + Streamable HTTP `/mcp`），18 工具 / 3 prompts / 3 resources。
 - 体验：dockview 可拖拽工作区、深浅主题、zh-CN/en-US、快捷键与命令面板、基础无障碍。
-- 分发：服务态（Docker / compose / systemd / Windows 服务）、Windows 桌面（Electron 托盘 / 自启 / 崩溃重启 / 自更新）、Linux 桌面（AppImage / deb）。
+- 分发：服务态（Docker / compose / systemd / Windows 服务）、Windows 桌面（Electron 托盘 / 自启 / 崩溃重启 / 自更新）、Linux 桌面（AppImage / deb）；桌面启动在端口可导航（`GET /ui/` 200）时即进入主界面，开发态实测冷启动中位数约 2.7–2.9s。
 
 ## 安装
 
@@ -60,6 +61,8 @@ install-offline.bat
 - 统一产物：`data/svc-results/<engine>_<uuid8>.wav`（16-bit PCM）；失败不留半成品。
 
 ## 引擎安装
+
+- 模型页（`/ui/` → 模型）对零样本引擎提供「下载/安装」按钮，复用同一 `tools/install_svc_engine.py --json-events` 流程，展示 clone/venv/pip/weights/manifest 步骤进度与失败原因，成功后自动刷新就绪状态；重复点击在运行中复用同一任务。`sovits_svc` 为内置引擎不显示按钮，`install_hint` 保留为手动兜底。
 
 ### 在线安装（需联网 + git）
 
@@ -141,7 +144,7 @@ npm run dist          :: NSIS + portable
 
 - 产物（`desktop/dist/`，已 gitignore）：`CX-VoiceWorkStation-Setup-<ver>-x64.exe`（NSIS，`perMachine=false` 单用户免管理员、可改安装目录）、`CX-VoiceWorkStation-<ver>-portable-x64.exe`、`win-unpacked/`。
 - 数据根：安装版 `%APPDATA%\CX-VoiceWorkStation`；portable `<程序目录>\data`；开发态 `<项目根>\data`；`CXO_VWS_DATA_ROOT` 优先级最高。打包态首次启动会把歌曲 / 上传 / 分离 / 工程 / 音色库 / 引擎路径写入 `resources/config.json`（用户已有值优先）。
-- 体验：单实例；关窗入托盘；开机自启开关；端口 8200–8210 自愈（`/health` 实例标记握手，避免重复 spawn）；崩溃退避重启 1/2/4/8s，60s 内 3 次熔断并展示诊断页；首启向导（环境体检 → 选引擎 → 镜像与设备 → 流式安装，可取消）；日志查看器与诊断包导出。
+- 体验：启动直达主界面——端口一可导航（TCP connect + `GET /ui/` 200）即导航 `/ui/`，不等完整 READY，后端 >3s 才显示启动状态页；开发态冷启动 3 次中位数 2918ms（≤3s）。单实例；关窗入托盘；开机自启开关；端口 8200–8210 自愈（`/health` 实例标记握手，避免重复 spawn）；崩溃退避重启 1/2/4/8s，60s 内 3 次熔断并展示诊断页；首启向导（环境体检 → 选引擎 → 镜像与设备 → 流式安装，可取消）；日志查看器与诊断包导出。
 - 日志：`%APPDATA%\CX-VoiceWorkStation\logs\app.log`（单文件 10MB × 5 份，`CXO_VWS_DESKTOP_HOME` 可覆盖）。诊断包为单个 JSON：版本、路径、状态机快照、环境体检、脱敏配置（`password/secret/token/api_key/credential/auth` → `***`）、末 2000 行日志。
 - 更新：`updater.channel = stable|beta`；清单 Ed25519 验签 + SHA256 + 逐文件校验；支持 **blockmap 块级差分**（`diff.algorithm=blockmap`：客户端只下载 descriptor + patch，复用旧安装目录中相同块重建目标文件，重建后逐文件校验；patch 篡改/哈希不符一律拒绝），未提供差分时回退整包；升级前备份与 config 迁移，失败回滚上一版本目录；签名缺失 / 不符 / 未配置公钥一律拒绝更新。
 - 差分包生成：`node desktop/scripts/make-blockmap-diff.js <oldDir> <newDir> <outDir> --from=<v1> --to=<v2>`，产出 `update.patch` + `update.delta.json`；清单 `diff` 填 `algorithm/from/descriptor/descriptor_sha256/patch/patch_sha256`。

@@ -28,6 +28,7 @@ import math
 import os
 import re
 import shutil
+import sys
 import uuid
 import wave
 from dataclasses import dataclass, field
@@ -70,6 +71,51 @@ _SONG_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 # metadata.json 结构版本（前向兼容用）
 _METADATA_VERSION = 1
+
+# 磁盘声称 pending/running 但进程内无对应任务时的对外状态（读时归一，不写盘）
+STALE_TASK_ERROR = "服务重启，任务已中断"
+
+# 归一后可删除语态（其余状态保持原样）
+_STALE_STATUSES: tuple[str, ...] = ("pending", "running")
+
+
+def _parse_worker_count(value: object) -> Optional[int]:
+    """解析 worker 数：非法/非正数返回 None（交由上层回退默认值）"""
+    try:
+        count = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return count if count >= 1 else None
+
+
+def _detect_worker_count(
+    argv: Optional[list[str]] = None,
+    env: Optional[dict[str, str]] = None,
+) -> int:
+    """
+    检测最近一次 uvicorn 启动的 worker 数：``--workers N`` / ``--workers=N``
+    优先，其次环境变量 ``WEB_CONCURRENCY``，默认 1（本项目固定单 worker）。
+
+    Args:
+        argv: 启动参数（默认 ``sys.argv``；测试可注入）
+        env: 环境变量映射（默认 ``os.environ``；测试可注入）
+
+    Returns:
+        worker 数（≥1）；无法识别时为 1
+    """
+    args = list(sys.argv if argv is None else argv)
+    environ = os.environ if env is None else env
+    for index, arg in enumerate(args):
+        if arg == "--workers" and index + 1 < len(args):
+            count = _parse_worker_count(args[index + 1])
+            if count is not None:
+                return count
+        elif arg.startswith("--workers="):
+            count = _parse_worker_count(arg.split("=", 1)[1])
+            if count is not None:
+                return count
+    count = _parse_worker_count(environ.get("WEB_CONCURRENCY"))
+    return count if count is not None else 1
 
 
 class SongScoreValidationError(ValueError):
@@ -181,10 +227,24 @@ class SongPipelineService:
     内存注册表不跨进程共享；磁盘 metadata.json 为恢复与历史查询依据。
     """
 
-    def __init__(self, settings: Optional[WorkstationSettings] = None):
+    def __init__(
+        self,
+        settings: Optional[WorkstationSettings] = None,
+        *,
+        workers: Optional[int] = None,
+    ):
         self._settings = settings if settings is not None else get_settings()
         self._tasks: dict[str, SongTask] = {}
         self._bg_tasks: dict[str, "asyncio.Task[None]"] = {}
+        # 单 worker 防护：多 worker 时内存任务表不跨进程，读时归一会误伤其他 worker 的真实任务
+        self._workers = _detect_worker_count() if workers is None else max(1, int(workers))
+        self._stale_normalization_enabled = self._workers <= 1
+        if not self._stale_normalization_enabled:
+            logger.warning(
+                "检测到多 worker 运行 (workers=%s)：曲库 stale running 读时归一已跳过，"
+                "避免误删其他 worker 的真实任务",
+                self._workers,
+            )
 
     # ------------------------------------------------------------------
     # 提交与查询（公开接口）
@@ -292,6 +352,9 @@ class SongPipelineService:
         """
         查询任务状态：内存注册表优先，未命中回退磁盘 metadata.json（服务重启后恢复）。
 
+        磁盘记录声称 pending/running 但进程内无对应任务时，对外归一为 failed
+        （error=STALE_TASK_ERROR），使历史遗留任务可删除；**仅读时映射，不重写磁盘文件**。
+
         Returns:
             任务元数据 dict；song_id 非法或不存在时返回 None
         """
@@ -300,12 +363,17 @@ class SongPipelineService:
         record = self._tasks.get(song_id)
         if record is not None:
             return copy.deepcopy(record.to_dict())
-        return self._read_metadata(self._song_dir(song_id) / "metadata.json")
+        return self._normalize_stale_metadata(
+            self._read_metadata(self._song_dir(song_id) / "metadata.json")
+        )
 
     def list_songs(self) -> list[dict]:
         """
         列出全部歌曲：扫描 songs_dir 读 metadata.json，内存活跃任务覆盖同名磁盘记录
         （内存状态更新更及时），按创建时间倒序。
+
+        磁盘记录声称 pending/running 但进程内无对应任务时归一为 failed（同 get_task，
+        仅读时映射，不重写磁盘文件）。
         """
         songs: dict[str, dict] = {}
         songs_dir = Path(self._settings.music.songs_dir)
@@ -315,10 +383,42 @@ class SongPipelineService:
                     continue
                 meta = self._read_metadata(child / "metadata.json")
                 if meta is not None and isinstance(meta.get("song_id"), str):
-                    songs[meta["song_id"]] = meta
+                    songs[meta["song_id"]] = self._normalize_stale_metadata(
+                        meta, disk_only=True
+                    )
         for sid, record in self._tasks.items():
             songs[sid] = copy.deepcopy(record.to_dict())
         return sorted(songs.values(), key=lambda m: m.get("created_at", ""), reverse=True)
+
+    def _normalize_stale_metadata(
+        self, meta: Optional[dict], *, disk_only: bool = False
+    ) -> Optional[dict]:
+        """
+        磁盘 stale 任务读时归一：pending/running 且进程内无该任务 → failed。
+
+        Args:
+            meta: 磁盘 metadata dict（None 原样返回）
+            disk_only: True 表示调用方已确认来源为磁盘（list_songs 的扫描项）
+
+        Returns:
+            归一后的副本；不满足条件时返回原对象。**不写盘、不删目录**。
+        """
+        if meta is None or not self._stale_normalization_enabled:
+            return meta
+        if not disk_only and meta.get("song_id") in self._tasks:
+            return meta
+        if meta.get("status") not in _STALE_STATUSES:
+            return meta
+        normalized = dict(meta)
+        normalized["status"] = "failed"
+        normalized["error"] = STALE_TASK_ERROR
+        logger.debug(
+            "曲库 stale 任务读时归一: song_id=%s stage=%s status=%s",
+            meta.get("song_id"),
+            meta.get("stage"),
+            meta.get("status"),
+        )
+        return normalized
 
     # ------------------------------------------------------------------
     # 流水线主流程

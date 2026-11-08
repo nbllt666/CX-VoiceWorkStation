@@ -147,3 +147,13 @@ binding_rules:
 - 以下项目在证据中**必须显式标注「未实跑」及原因，不得记为 PASS**：Linux 桌面 GUI（无 DISPLAY，仅打包 + 静态校验）、真实 SVC 引擎联网安装与推理（未下载权重、`engines/` 未安装）、Windows Authenticode 代码签名（无证书）、systemd 真实加载与 NSSM 真实安装（本机无 systemd/NSSM）、卸载 `--clean-data` 分支（会删除真实用户数据，未授权）、真实（非 synthetic）enginepack 构建（无真实 wheelhouse/权重/minisign）。
 - 未实跑项统一登记在 `.trae/documents/test_reports/svc_dist_20261107/summary.json` 的 `not_executed`；静态校验、`--dry-run`、synthetic 链路只能证明链路形状，不得替代运行时证据。
 
+## 八、变更注记（2026-11-08，spec `fix-engine-install-library-conflict-compose-ui`）
+
+> 本节记录引擎在线安装、曲库 stale 任务收敛、作曲工作区重做与桌面秒开后的边界；不改动上文既有规则，与上文冲突处以本节为准。
+
+- **安装 API**：`POST|GET /api/svc/engines/{id}/install` 由 `workstation/services/svc/install_manager.py` 单例任务表承接，按 engine 去重；`running` 复用同一 `task_id`，结束后再次 POST 视为重新安装。子进程统一走 `tools/install_svc_engine.py --json-events`，事件上限 200、日志尾部 100；成功调用 `registry.invalidate_readiness()`，失败不写 `engine.json`；`sovits_svc` 与未知引擎 400。不得绕过该管理器直接 spawn 安装进程。
+- **曲库读时归一**：`SongPipelineService.get_task` / `list_songs` 在读取时把「磁盘 `pending/running` 且进程内任务表无该 id」映射为 `failed`（error「服务重启，任务已中断」），**不重写 metadata**；`workers>1`（`--workers` / `WEB_CONCURRENCY`）时跳过归一并告警；仅进程内真实运行任务返回 409。单 worker 约束不变。
+- **作曲单一 transport**：`frontend/src/features/compose/music/TransportProvider.tsx` 为全站唯一 transport 实例，`ComposeToolbar` / `ScorePanel` / `StaffScore` / 时间线共用；`TopBar` 仅保留品牌/健康/主题/语言/命令；编辑命令统一经 `useComposerCommands`，成功以服务端快照/version 为准。冻结的 20 命令协议与歌谱契约未改。
+- **桌面提前导航与启动优化**：`desktop/lib/backend.js` 在端口可导航（TCP connect + `GET /ui/` 200）时发出事件，`main.js` 立即 `loadURL(/ui/)`，不等完整 READY，后端 >3s 才显示状态页；CXFC 注册/心跳改为后台任务，CXFC 的 `httpx.AsyncClient` 构造改 `asyncio.to_thread`，`music21` 改为惰性导入。桌面壳仍不得写业务逻辑。
+- **证据口径**：T6 回归证据在 `.trae/documents/test_reports/ui_fix_20261108/summary.json`；打包态冷启动、真实联网引擎安装、Linux GUI 等未实跑项必须继续显式标注，不记 PASS。
+

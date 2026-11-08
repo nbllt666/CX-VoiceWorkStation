@@ -8,12 +8,20 @@ export const PANEL_IDS = {
   tasks: 'vws-tasks',
 } as const
 
+export const PANEL_KEYS = ['tracks', 'score', 'inspector', 'timeline', 'tasks'] as const
+export type PanelKey = (typeof PANEL_KEYS)[number]
+
 export interface PanelTitles {
   tracks: string
   score: string
   inspector: string
   timeline: string
   tasks: string
+}
+
+/** 恢复布局后校验五个面板是否齐全；缺失时调用方应回退默认预设。 */
+export function hasAllPanels(api: DockviewApi): boolean {
+  return PANEL_KEYS.every((key) => Boolean(api.getPanel(PANEL_IDS[key])))
 }
 
 /**

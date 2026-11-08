@@ -11,6 +11,7 @@ import { CommandPalette } from './CommandPalette'
 import { TabNav } from './TabNav'
 import { TopBar } from './TopBar'
 import { Workspace } from './layout/Workspace'
+import { TransportProvider } from '@/features/compose/music/TransportProvider'
 import { navigateToPage, pageHash, readPageFromLocation } from './routing'
 import type { PageId } from './routing'
 import { useGlobalShortcuts } from './shortcuts/useGlobalShortcuts'
@@ -148,11 +149,9 @@ function AppShell() {
         className="min-h-0 flex-1 overflow-hidden focus:outline-none"
       >
         {page === 'compose' ? (
-          compact ? (
-            <ComposePage />
-          ) : (
-            <Workspace />
-          )
+          <TransportProvider>
+            {compact ? <ComposePage /> : <Workspace />}
+          </TransportProvider>
         ) : (
           <div className="h-full overflow-auto p-3 sm:p-5">{PageComponent ? <PageComponent /> : null}</div>
         )}

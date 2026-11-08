@@ -1,4 +1,4 @@
-import { QueryClient, useQuery } from '@tanstack/react-query'
+import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { coverApi } from './cover'
 import { cxfcApi } from './cxfc'
 import { draftsApi } from './drafts'
@@ -10,7 +10,7 @@ import { settingsApi } from './settings'
 import { songsApi } from './songs'
 import { svcApi } from './svc'
 import { voiceRefsApi } from './voiceRefs'
-import type { TaskInfo } from './types'
+import type { SvcInstallRequest, SvcInstallTask, TaskInfo } from './types'
 
 export function getPollIntervalMs(): number {
   const parsed = Number(import.meta.env.VITE_TASK_POLL_MS)
@@ -40,6 +40,7 @@ export const queryKeys = {
   svcModels: () => ['vws', 'svc-models'] as const,
   svcEngines: () => ['vws', 'svc-engines'] as const,
   svcEngineModels: (engineId: string) => ['vws', 'svc-engine-models', engineId] as const,
+  svcEngineInstall: (engineId: string) => ['vws', 'svc-engine-install', engineId] as const,
   svcDiagnostics: () => ['vws', 'svc-diagnostics'] as const,
   voiceRefs: () => ['vws', 'voice-refs'] as const,
   coverStatus: () => ['vws', 'cover-status'] as const,
@@ -90,6 +91,32 @@ export function useSvcDiagnosticsQuery() {
     queryKey: queryKeys.svcDiagnostics(),
     queryFn: svcApi.diagnostics,
     staleTime: 15_000,
+  })
+}
+
+/** 安装任务轮询间隔：仅 running 时启用，结束（idle/succeeded/failed）即停止。 */
+export const INSTALL_POLL_INTERVAL_MS = 1_000
+
+export function useEngineInstallStatusQuery(engineId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.svcEngineInstall(engineId),
+    queryFn: () => svcApi.getInstallStatus(engineId),
+    enabled,
+    refetchInterval: (query) => {
+      const data = query.state.data as SvcInstallTask | undefined
+      return data?.status === 'running' ? INSTALL_POLL_INTERVAL_MS : false
+    },
+  })
+}
+
+/** 触发安装：成功响应即任务快照，写入缓存后由 running 轮询接管。 */
+export function useInstallEngineMutation(engineId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (params?: SvcInstallRequest) => svcApi.installEngine(engineId, params),
+    onSuccess: (task) => {
+      queryClient.setQueryData(queryKeys.svcEngineInstall(engineId), task)
+    },
   })
 }
 

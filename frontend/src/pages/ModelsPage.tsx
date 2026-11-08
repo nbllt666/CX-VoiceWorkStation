@@ -1,12 +1,26 @@
 /**
- * 模型页（Task 6）：按引擎分区（So-VITS-SVC 模型目录、Seed-VC checkpoint、
- * YingMusic 权重、参考音色），展示 readiness/reasons/install_hint 与最近推理诊断。
- * 只读，不提供训练、删除或写入操作。
+ * 模型页（Task 6 / spec fix-engine-install T2）：按引擎分区（So-VITS-SVC 模型目录、
+ * Seed-VC checkpoint、YingMusic 权重、参考音色），展示 readiness/reasons/install_hint
+ * 与最近推理诊断；零样本引擎支持在线安装（触发、步骤进度、失败重试、成功后自动刷新）。
  */
-import { useState } from 'react'
-import { Activity, CheckCircle2, Copy, FolderOpen, RefreshCw, TriangleAlert } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import {
+  Activity,
+  CheckCircle2,
+  Copy,
+  Download,
+  FolderOpen,
+  Loader2,
+  MinusCircle,
+  RefreshCw,
+  TriangleAlert,
+} from 'lucide-react'
+import {
+  queryKeys,
+  useEngineInstallStatusQuery,
   useEngineModelsQuery,
+  useInstallEngineMutation,
   useSvcDiagnosticsQuery,
   useSvcEnginesQuery,
   useVoiceRefsQuery,
@@ -14,6 +28,12 @@ import {
 import type { SvcEngine, SvcEngineModel } from '@/api/types'
 import { Button, Empty, Loading, Panel } from '@/components/ui'
 import { describeApiError } from '@/components/common/describeApiError'
+import {
+  extractInstallSteps,
+  installStepLabelKey,
+  installStepStatusLabelKey,
+  isInstallableEngine,
+} from '@/features/svc/install'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/cn'
 import { PageShell } from './PageShell'
@@ -80,7 +100,136 @@ function EngineReadiness({ engine }: { engine: SvcEngine }) {
           ))}
         </ul>
       ) : null}
-      {!engine.ready && engine.install_hint ? <CopyHint engine={engine} /> : null}
+      {!engine.ready && engine.install_hint ? (
+        <>
+          <p className="text-[10px] text-muted">{t('models.installManualHint')}</p>
+          <CopyHint engine={engine} />
+        </>
+      ) : null}
+    </div>
+  )
+}
+
+function stepIcon(status: string) {
+  if (status === 'ok' || status === 'done' || status === 'ready') {
+    return <CheckCircle2 className="h-3 w-3 shrink-0 text-success" aria-hidden="true" />
+  }
+  if (status === 'running') {
+    return <Loader2 className="h-3 w-3 shrink-0 animate-spin text-accent" aria-hidden="true" />
+  }
+  if (status === 'failed' || status === 'error' || status === 'warned' || status === 'warn') {
+    return <TriangleAlert className="h-3 w-3 shrink-0 text-warning" aria-hidden="true" />
+  }
+  return <MinusCircle className="h-3 w-3 shrink-0 text-muted" aria-hidden="true" />
+}
+
+function InstallControls({ engine }: { engine: SvcEngine }) {
+  const { t } = useI18n()
+  const queryClient = useQueryClient()
+  const statusQuery = useEngineInstallStatusQuery(engine.id)
+  const installMutation = useInstallEngineMutation(engine.id)
+  const task = statusQuery.data
+  const status = task?.status ?? 'idle'
+  const running = status === 'running'
+  const steps = extractInstallSteps(task)
+  const handledTaskRef = useRef<string | null>(null)
+
+  // 成功后刷新 engines / 当前引擎模型 / 旧版模型列表（按 task_id 去重，避免重复失效）。
+  useEffect(() => {
+    if (!task || task.status !== 'succeeded' || !task.task_id) return
+    if (handledTaskRef.current === task.task_id) return
+    handledTaskRef.current = task.task_id
+    void queryClient.invalidateQueries({ queryKey: queryKeys.svcEngines() })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.svcEngineModels(engine.id) })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.svcModels() })
+  }, [engine.id, queryClient, task])
+
+  const label = running
+    ? t('models.installRunning')
+    : status === 'failed'
+      ? t('models.installRetry')
+      : status === 'succeeded'
+        ? t('models.installReinstall')
+        : t('models.install')
+
+  return (
+    <div className="mt-1 flex flex-col gap-1.5" data-testid={`install-controls-${engine.id}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant={engine.ready ? 'secondary' : 'primary'}
+          className="h-7 px-2 text-[11px]"
+          loading={installMutation.isPending || running}
+          disabled={running}
+          iconLeft={<Download className="h-3 w-3" aria-hidden="true" />}
+          aria-label={t('models.installAria', { name: engine.name })}
+          data-testid={`install-button-${engine.id}`}
+          onClick={() => installMutation.mutate(undefined)}
+        >
+          {label}
+        </Button>
+        {status === 'succeeded' ? (
+          <span
+            className="inline-flex items-center gap-1 text-[10px] text-success"
+            data-testid={`install-status-${engine.id}`}
+          >
+            <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+            {t('models.installSucceeded')}
+          </span>
+        ) : null}
+        {running ? (
+          <span className="text-[10px] text-muted" data-testid={`install-status-${engine.id}`}>
+            {t('models.installRunning')}
+          </span>
+        ) : null}
+      </div>
+
+      {installMutation.isError ? (
+        <p role="alert" className="text-[11px] text-danger">
+          {t('models.installFailed')}:{' '}
+          {describeApiError(installMutation.error, t('models.installUnknownError'))}
+        </p>
+      ) : null}
+
+      {status === 'failed' ? (
+        <div
+          role="alert"
+          data-testid={`install-error-${engine.id}`}
+          className="rounded border border-danger/40 bg-danger/10 px-2 py-1 text-[10px] text-danger"
+        >
+          <p className="break-words">
+            {t('models.installFailed')}:{' '}
+            {task?.error || t('models.installUnknownError')}
+          </p>
+          {typeof task?.exit_code === 'number' ? (
+            <p className="font-mono">{t('models.installExitCode', { code: task.exit_code })}</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {steps.length > 0 ? (
+        <div data-testid={`install-steps-${engine.id}`}>
+          <p className="text-[10px] font-medium text-muted">{t('models.installSteps')}</p>
+          <ul className="mt-0.5 flex flex-col gap-0.5" aria-label={t('models.installSteps')}>
+            {steps.map((item) => {
+              const labelKey = installStepLabelKey(item.step)
+              const text =
+                item.detail && labelKey === 'models.installStep.planned'
+                  ? item.detail
+                  : t(labelKey, { step: item.step })
+              return (
+                <li key={item.step} className="flex items-start gap-1 text-[10px] text-fg/80">
+                  {stepIcon(item.status)}
+                  <span className="min-w-0 flex-1 break-words">{text}</span>
+                  <span className="shrink-0 text-muted">
+                    {t(installStepStatusLabelKey(item.status), { status: item.status })}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -115,6 +264,7 @@ function EngineSection({ engine }: { engine: SvcEngine }) {
     >
       <div className="flex flex-col gap-2">
         <EngineReadiness engine={engine} />
+        {isInstallableEngine(engine) ? <InstallControls engine={engine} /> : null}
 
         {modelsQuery.isPending ? (
           <Loading label={t('common.loading')} />

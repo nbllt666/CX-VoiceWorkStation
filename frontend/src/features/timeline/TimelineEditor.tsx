@@ -79,9 +79,18 @@ function ParamSlider({ label, value, min, max, step, format, onChange, onCommit 
 export interface TimelineEditorProps {
   api?: TimelineApi
   className?: string
+  /** 共享 transport（谱面拍位）换算出的秒数；用于时间线播放头同步 */
+  scorePlayheadSeconds?: number | null
+  /** 用户点击标尺时同步共享 transport */
+  onSeekSeconds?: (seconds: number) => void
 }
 
-export function TimelineEditor({ api, className }: TimelineEditorProps) {
+export function TimelineEditor({
+  api,
+  className,
+  scorePlayheadSeconds = null,
+  onSeekSeconds,
+}: TimelineEditorProps) {
   const project = useProjectStore((state) => state.project)
   const selection = useProjectStore((state) => state.selection)
   const zoom = useProjectStore((state) => state.zoom)
@@ -436,7 +445,10 @@ export function TimelineEditor({ api, className }: TimelineEditorProps) {
               totalDuration={totalDuration}
               zoom={zoom}
               playhead={playhead}
-              onSeek={setPlayhead}
+              onSeek={(seconds) => {
+                setPlayhead(seconds)
+                onSeekSeconds?.(seconds)
+              }}
               width={laneWidth}
             />
             {tracks.map((track) => (
@@ -456,6 +468,17 @@ export function TimelineEditor({ api, className }: TimelineEditorProps) {
               data-testid="timeline-playhead"
               aria-hidden="true"
             />
+            {scorePlayheadSeconds !== null ? (
+              <div
+                className="pointer-events-none absolute top-0 z-20 w-0.5 bg-warning/80"
+                style={{
+                  left: Math.max(0, scorePlayheadSeconds) * zoom,
+                  height: 30 + tracks.length * TIMELINE_TRACK_HEIGHT,
+                }}
+                data-testid="timeline-score-playhead-marker"
+                aria-hidden="true"
+              />
+            ) : null}
           </div>
         </div>
       ) : (

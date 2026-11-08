@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import os
 import struct
@@ -34,7 +35,10 @@ if _PROJECT_DIR not in sys.path:
 from workstation.config import WorkstationSettings, get_settings  # noqa: E402
 from workstation.services.song_pipeline import (  # noqa: E402
     PIPELINE_STAGES,
+    STALE_TASK_ERROR,
     SongPipelineService,
+    SongTask,
+    _detect_worker_count,
 )
 import workstation.services.song_pipeline as pipeline_module  # noqa: E402
 
@@ -483,6 +487,130 @@ class TestConcurrencyAndQuery:
         service = SongPipelineService(settings)
         songs = service.list_songs()
         assert [s["song_id"] for s in songs] == ["good-song"]
+
+
+# ---------------------------------------------------------------------------
+# stale running 读时归一（spec fix-engine-install-library-conflict-compose-ui T3）
+# ---------------------------------------------------------------------------
+
+
+def _write_song_metadata(songs_dir: Path, song_id: str, **overrides) -> Path:
+    """在 songs_dir 下写一条 metadata.json（模拟迁移基线/历史遗留任务）"""
+    song_dir = songs_dir / song_id
+    song_dir.mkdir(parents=True, exist_ok=True)
+    meta = {
+        "song_id": song_id,
+        "title": "测试歌",
+        "status": "running",
+        "stage": "vocal",
+        "progress": 0.5,
+        "error": None,
+        "created_at": "2026-07-21T00:00:00+08:00",
+    }
+    meta.update(overrides)
+    (song_dir / "metadata.json").write_text(
+        json.dumps(meta, ensure_ascii=False), encoding="utf-8"
+    )
+    return song_dir
+
+
+class TestStaleTaskNormalization:
+    """磁盘 pending/running 且进程内无任务 → 读时归一 failed（不写盘）"""
+
+    def test_get_task_normalizes_stale_running_without_rewrite(self, tmp_path):
+        settings = _make_settings(tmp_path)
+        songs_dir = Path(settings.music.songs_dir)
+        song_dir = _write_song_metadata(songs_dir, "stale-running")
+        service = SongPipelineService(settings)
+
+        info = service.get_task("stale-running")
+        assert info["status"] == "failed"
+        assert info["error"] == STALE_TASK_ERROR
+        # 既有字段保留
+        assert info["stage"] == "vocal"
+        assert info["progress"] == 0.5
+        assert info["song_id"] == "stale-running"
+        # 磁盘文件未被重写
+        raw = json.loads((song_dir / "metadata.json").read_text(encoding="utf-8"))
+        assert raw["status"] == "running"
+        assert raw["error"] is None
+
+    def test_list_songs_normalizes_stale_pending_and_running(self, tmp_path):
+        settings = _make_settings(tmp_path)
+        songs_dir = Path(settings.music.songs_dir)
+        _write_song_metadata(songs_dir, "stale-pending", status="pending", stage="pending", progress=0.0)
+        _write_song_metadata(songs_dir, "stale-running", status="running")
+        _write_song_metadata(songs_dir, "healthy-completed", status="completed", stage="done", progress=1.0)
+
+        service = SongPipelineService(settings)
+        by_id = {s["song_id"]: s for s in service.list_songs()}
+        assert by_id["stale-pending"]["status"] == "failed"
+        assert by_id["stale-running"]["status"] == "failed"
+        assert by_id["stale-pending"]["error"] == STALE_TASK_ERROR
+        # 非 pending/running 状态保持原样
+        assert by_id["healthy-completed"]["status"] == "completed"
+        # 目录与文件均未被删除/重写
+        for song_id in ("stale-pending", "stale-running", "healthy-completed"):
+            assert (songs_dir / song_id / "metadata.json").is_file()
+
+    def test_in_memory_running_task_not_normalized(self, tmp_path):
+        settings = _make_settings(tmp_path)
+        songs_dir = Path(settings.music.songs_dir)
+        _write_song_metadata(songs_dir, "live-song")
+        service = SongPipelineService(settings)
+        service._tasks["live-song"] = SongTask(  # noqa: SLF001 - 模拟当前进程真实运行任务
+            song_id="live-song",
+            title="真实运行",
+            created_at="2026-07-21T00:00:01+08:00",
+            status="running",
+            stage="vocal",
+            progress=0.5,
+        )
+
+        assert service.get_task("live-song")["status"] == "running"
+        by_id = {s["song_id"]: s for s in service.list_songs()}
+        assert by_id["live-song"]["status"] == "running"
+
+    def test_workers_gt_one_skips_normalization(self, tmp_path, caplog):
+        settings = _make_settings(tmp_path)
+        songs_dir = Path(settings.music.songs_dir)
+        _write_song_metadata(songs_dir, "stale-running")
+
+        with caplog.at_level(logging.WARNING, logger=pipeline_module.__name__):
+            service = SongPipelineService(settings, workers=2)
+
+        # 多 worker 下内存任务表不跨进程，跳过归一避免误删其他 worker 的真实任务
+        assert service.get_task("stale-running")["status"] == "running"
+        by_id = {s["song_id"]: s for s in service.list_songs()}
+        assert by_id["stale-running"]["status"] == "running"
+        assert any("跳过" in record.getMessage() for record in caplog.records)
+
+    def test_env_workers_gt_one_skips_normalization(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("WEB_CONCURRENCY", "2")
+        settings = _make_settings(tmp_path)
+        songs_dir = Path(settings.music.songs_dir)
+        _write_song_metadata(songs_dir, "stale-running")
+
+        service = SongPipelineService(settings)  # workers 未注入 → 读环境
+        assert service.get_task("stale-running")["status"] == "running"
+
+
+class TestWorkerCountDetection:
+    """uvicorn 启动参数 / WEB_CONCURRENCY 检测（默认 1）"""
+
+    def test_cli_separate_value(self):
+        argv = ["python", "-m", "uvicorn", "workstation.main:app", "--workers", "2"]
+        assert _detect_worker_count(argv, {}) == 2
+
+    def test_cli_equals_value(self):
+        assert _detect_worker_count(["uvicorn", "--workers=3"], {}) == 3
+
+    def test_env_fallback(self):
+        assert _detect_worker_count(["python"], {"WEB_CONCURRENCY": "4"}) == 4
+
+    def test_default_and_invalid(self):
+        assert _detect_worker_count(["python"], {}) == 1
+        assert _detect_worker_count(["--workers", "0"], {"WEB_CONCURRENCY": "abc"}) == 1
 
 
 # ---------------------------------------------------------------------------

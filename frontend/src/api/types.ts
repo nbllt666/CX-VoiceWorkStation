@@ -395,6 +395,39 @@ export interface SvcDiagnosticsResponse {
   items: SvcDiagnostic[]
 }
 
+/** 引擎在线安装任务状态（无任务为 idle）。 */
+export type SvcInstallStatus = 'idle' | 'running' | 'succeeded' | 'failed'
+
+/** 安装器逐行 JSON 事件：plan/step/error，step 事件含 step 与 status。 */
+export interface SvcInstallEvent {
+  event: 'plan' | 'step' | 'error' | string
+  step?: string
+  status?: string
+  message?: string
+  code?: string
+  detail?: string
+  [key: string]: unknown
+}
+
+/** POST/GET /api/svc/engines/{id}/install 的统一响应形状。 */
+export interface SvcInstallTask {
+  engine: string
+  task_id: string | null
+  status: SvcInstallStatus
+  events: SvcInstallEvent[]
+  log_tail: string[]
+  exit_code: number | null
+  error: string | null
+  started_at: string | null
+  finished_at: string | null
+}
+
+/** 安装触发参数：仅 device/mirror，后端不接受其他字段。 */
+export interface SvcInstallRequest {
+  device?: string | null
+  mirror?: string | null
+}
+
 export interface SvcInferRequest {
   engine?: string | null
   audio_path: string

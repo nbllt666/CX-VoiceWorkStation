@@ -34,6 +34,25 @@ const APP_NAME = 'CX-VoiceWorkStation';
 const projectRoot = process.env.CXO_VWS_ROOT || path.resolve(__dirname, '..');
 let config = null;
 
+/**
+ * 启动计时（spec: 桌面启动 3 秒内直达主界面）。
+ * processStartMs 用 `Date.now() - process.uptime()` 近似 Electron spawn 时刻，
+ * 避免把 E2E 侧 electron.launch() 的握手开销计入总耗时。
+ */
+const PROCESS_START_MS = Date.now() - Math.round(process.uptime() * 1000);
+const startupTiming = {
+  processStartMs: PROCESS_START_MS,
+  navigableAt: null,
+  uiLoadedAt: null,
+  totalMs: null,
+  backendNavigableMs: null,
+};
+
+/** 主界面首帧加载失败的重试上限与状态（端口可导航但首帧抖动时的有限兜底）。 */
+const UI_LOAD_MAX_RETRIES = 3;
+let pendingUiUrl = null;
+let uiLoadAttempts = 0;
+
 let desktopHome = null;
 let logger = null;
 let backend = null;
@@ -169,6 +188,30 @@ function createBrowserWindow(options) {
   });
 }
 
+/**
+ * 记录「主界面可见」时刻：/ui/ 的 did-finish-load 且窗口已显示才算完成。
+ * 供启动计时与 E2E 断言使用（spec: ≤3s 直达主界面）。
+ */
+function markUiLoaded() {
+  if (startupTiming.uiLoadedAt) return;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const record = () => {
+    if (startupTiming.uiLoadedAt) return;
+    startupTiming.uiLoadedAt = Date.now();
+    startupTiming.totalMs = startupTiming.uiLoadedAt - startupTiming.processStartMs;
+    logger.info(
+      `主界面首帧完成：自进程启动 ${startupTiming.totalMs}ms`
+        + `（后端可导航 ${startupTiming.backendNavigableMs === null ? '未记录' : `${startupTiming.backendNavigableMs}ms`}）`,
+      'desktop',
+    );
+  };
+  if (mainWindow.isVisible()) {
+    record();
+  } else {
+    mainWindow.once('show', record);
+  }
+}
+
 function createMainWindow() {
   mainWindow = createBrowserWindow({
     width: 1360,
@@ -178,6 +221,43 @@ function createMainWindow() {
     title: `${APP_NAME} · 启动中`,
   });
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  mainWindow.webContents.on('did-finish-load', () => {
+    const url = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.getURL() : '';
+    if (/^https?:\/\/127\.0\.0\.1:\d+\/ui\//i.test(url) || /^https?:\/\/localhost:\d+\/ui\//i.test(url)) {
+      pendingUiUrl = null;
+      uiLoadAttempts = 0;
+      markUiLoaded();
+    }
+  });
+  // 端口可导航但首帧抖动（静态资源未就绪等）：有限重试，超限回状态页
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (!isMainFrame || quitting || !pendingUiUrl) return;
+    if (!validatedURL || !validatedURL.startsWith(pendingUiUrl)) return;
+    if (backend && backend.state === 'DEAD') {
+      pendingUiUrl = null;
+      loadStatusPage();
+      return;
+    }
+    if (uiLoadAttempts >= UI_LOAD_MAX_RETRIES) {
+      logger.error(
+        `主界面加载失败（已重试 ${uiLoadAttempts} 次）：${errorDescription || errorCode}；回退启动状态页`,
+        'desktop',
+      );
+      pendingUiUrl = null;
+      loadStatusPage();
+      return;
+    }
+    uiLoadAttempts += 1;
+    const retryDelay = 150 * uiLoadAttempts;
+    logger.info(
+      `主界面加载失败（${errorDescription || errorCode}），${retryDelay}ms 后第 ${uiLoadAttempts} 次重试`,
+      'desktop',
+    );
+    setTimeout(() => {
+      if (!pendingUiUrl || quitting || !mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.loadURL(pendingUiUrl);
+    }, retryDelay);
+  });
   mainWindow.once('ready-to-show', () => {
     if (!setupRequired() || !setupWindow) mainWindow.show();
   });
@@ -245,6 +325,37 @@ function loadStatusPage() {
   }
 }
 
+/**
+ * 导航到工作站界面（/ui/）。后端「端口可导航」或 READY 都走这里：
+ * 首启向导未完成时保持状态页，避免把向导挡在后面。
+ */
+function navigateToUi(url) {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  if (setupRequired() && setupWindow) return false;
+  const current = mainWindow.webContents.getURL();
+  if (current.startsWith(url)) return true;
+  pendingUiUrl = url;
+  uiLoadAttempts = 0;
+  mainWindow.loadURL(url);
+  return true;
+}
+
+/**
+ * 后端端口可导航（GET /ui/ 200）：立即加载主界面，不等 /health READY。
+ */
+function handleNavigable(payload) {
+  if (quitting) return;
+  if (startupTiming.navigableAt === null) {
+    startupTiming.navigableAt = Date.now();
+    startupTiming.backendNavigableMs = startupTiming.navigableAt - startupTiming.processStartMs;
+  }
+  logger.info(
+    `端口可导航，立即加载主界面（自进程启动 ${startupTiming.backendNavigableMs}ms）：${payload.url}`,
+    'desktop',
+  );
+  navigateToUi(payload.url);
+}
+
 function broadcastStatus(snapshot) {
   for (const win of [mainWindow, setupWindow, logWindow]) {
     if (win && !win.isDestroyed()) {
@@ -289,11 +400,11 @@ function createTray() {
 }
 
 function openUi() {
-  if (backend && backend.state === 'READY' && backend.port) {
+  if (backend && backend.port && (backend.state === 'READY' || backend.navigable)) {
     const url = `http://127.0.0.1:${backend.port}/ui/`;
     if (mainWindow && !mainWindow.isDestroyed()) {
       showMainWindow();
-      mainWindow.loadURL(url);
+      navigateToUi(url);
     } else {
       shell.openExternal(url);
     }
@@ -318,11 +429,12 @@ function handleState(snapshot) {
     if (current.startsWith(url)) {
       if (previous && previous !== 'READY') mainWindow.webContents.reload();
     } else {
-      mainWindow.loadURL(url);
+      navigateToUi(url);
     }
   }
 
   if (snapshot.state === 'DEAD') {
+    pendingUiUrl = null;
     showMainWindow();
     loadStatusPage();
   }
@@ -539,8 +651,8 @@ function registerIpc() {
     }
     if (setupWindow && !setupWindow.isDestroyed()) setupWindow.close();
     showMainWindow();
-    if (backend.state === 'READY' && backend.port) {
-      mainWindow.loadURL(`http://127.0.0.1:${backend.port}/ui/`);
+    if (backend.port && (backend.state === 'READY' || backend.navigable)) {
+      navigateToUi(`http://127.0.0.1:${backend.port}/ui/`);
     }
     return { ok: true };
   });
@@ -591,6 +703,7 @@ async function bootstrap() {
   });
 
   backend.on('state', handleState);
+  backend.on('navigable', handleNavigable);
   backend.on('fatal', handleFatal);
 
   applySecurityPolicy();
@@ -609,6 +722,7 @@ async function bootstrap() {
       logFile: logger.filePath,
       dataRoot: config.dataRoot,
       engineRoot: config.engineRoot,
+      timing: { ...startupTiming },
     }),
     getConfig: () => ({ projectRoot, desktopHome, portRange: config.portRange }),
     stopBackend: () => backend.stop(),

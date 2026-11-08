@@ -1,0 +1,138 @@
+{
+  "generated_at": "2026-11-08T13:53:00+08:00",
+  "spec": "fix-engine-install-library-conflict-compose-ui",
+  "task": "T6 全量回归、证据与文档",
+  "environment": {
+    "os": "Windows",
+    "backend_python": "3.13.9 (.venv/Scripts/python.exe)",
+    "pytest": "9.2.0",
+    "node": "24.14.1",
+    "npm": "11.11.0"
+  },
+  "results": [
+    {
+      "id": "backend_pytest",
+      "command": ".venv/Scripts/python.exe -m pytest -q",
+      "cwd": "c:/CX-VoiceWorkStation",
+      "result": "PASS",
+      "key_numbers": { "passed": 766, "skipped": 2, "duration_s": 124.78 },
+      "log": "backend_pytest.log"
+    },
+    {
+      "id": "verify_migration",
+      "command": ".venv/Scripts/python.exe tools/verify_migration.py",
+      "cwd": "c:/CX-VoiceWorkStation",
+      "result": "PASS",
+      "key_numbers": { "exit_code": 0, "problems": 0 },
+      "log": "verify_migration.log",
+      "note": "首轮 FAIL：workstation/music/musicxml_import.py 大小不一致（T5 music21 惰性导入为有意修改，未在 MODIFIED_ALLOWLIST）。已将该项加入允许清单并注明理由，复跑 PASS；失败原始日志保留为 verify_migration_pre_fix.log。"
+    },
+    {
+      "id": "frontend_typecheck",
+      "command": "npm run typecheck",
+      "cwd": "c:/CX-VoiceWorkStation/frontend",
+      "result": "PASS",
+      "key_numbers": { "exit_code": 0, "errors": 0 },
+      "log": "frontend_typecheck.log"
+    },
+    {
+      "id": "frontend_unit",
+      "command": "npm run test -- --run",
+      "cwd": "c:/CX-VoiceWorkStation/frontend",
+      "result": "PASS",
+      "key_numbers": { "files": 31, "tests": 167, "failed": 0 },
+      "log": "frontend_unit.log",
+      "note": "首轮 166 passed / 1 failed（modelsPage.test.tsx 时序竞争：三个引擎 models 查询异步完成，测试只等待了 sovits）。最小修复为在初始 waitFor 中一并等待 seedvc/yingmusic 模型文本，断言未改；复跑 167 passed。失败日志保留为 frontend_unit_pre_fix.log。"
+    },
+    {
+      "id": "frontend_build",
+      "command": "npm run build",
+      "cwd": "c:/CX-VoiceWorkStation/frontend",
+      "result": "PASS",
+      "key_numbers": { "exit_code": 0, "build_s": 13.2, "chunk_warning": true },
+      "log": "frontend_build.log",
+      "note": "存在既有 chunk >1200kB 警告，非本次新增阻断项。"
+    },
+    {
+      "id": "frontend_e2e",
+      "command": "npm run e2e",
+      "cwd": "c:/CX-VoiceWorkStation/frontend",
+      "result": "PASS",
+      "key_numbers": { "passed": 17, "failed": 0, "duration_s": 34.6 },
+      "log": "frontend_e2e.log",
+      "note": "包含 compose-editing.spec.ts 核心编辑闭环与 workspace 工具栏/布局/紧凑用例。"
+    },
+    {
+      "id": "frontend_mock",
+      "command": "$env:VITE_MOCK='1'; npx vitest run",
+      "cwd": "c:/CX-VoiceWorkStation/frontend",
+      "result": "PASS",
+      "key_numbers": { "files": 31, "tests": 167, "failed": 0 },
+      "log": "frontend_mock.log"
+    },
+    {
+      "id": "desktop_e2e",
+      "command": "npm run test:e2e",
+      "cwd": "c:/CX-VoiceWorkStation/desktop",
+      "result": "PASS",
+      "key_numbers": {
+        "passed": 7,
+        "skipped": 1,
+        "skipped_reason": "托盘图标点击需桌面交互会话",
+        "cold_start_attempts_ms": [2922, 2642, 2918],
+        "cold_start_median_ms": 2918,
+        "cold_start_max_ms": 2922
+      },
+      "log": "desktop_e2e.log"
+    },
+    {
+      "id": "desktop_updater",
+      "command": "npm run test:updater",
+      "cwd": "c:/CX-VoiceWorkStation/desktop",
+      "result": "PASS",
+      "key_numbers": { "assertions": 48, "failed": 0 },
+      "log": "desktop_updater.log"
+    }
+  ],
+  "compliance": {
+    "engines_untracked_or_modified": false,
+    "engine_json_present": 0,
+    "contracts_diff_empty": true,
+    "frontend_electron_api_references": 0,
+    "data_songs_dirs": 86,
+    "data_songs_git_changes": 0,
+    "desktop_dist_git_changes": 0,
+    "log": "compliance.log",
+    "note": "frontend/dist 为入仓构建产物，本次 build 更新了哈希文件名（2 删 2 增），属预期；*.pyc 被 git 跟踪并因本地测试产生 M 状态，为仓库既有卫生问题，与本次 spec 无关。"
+  },
+  "not_executed": [
+    {
+      "item": "打包态冷启动（3 次计时）",
+      "reason": "desktop/dist 为旧构建，打包态需注入约 800MB 运行时且未获授权；本次仅实跑开发态 Electron E2E。"
+    },
+    {
+      "item": "真实联网引擎安装（Seed-VC / YingMusic clone/pip/weights）",
+      "reason": "本机网络在 git fetch 阶段 Connection was reset；安装 API 全量用例为 mock 子进程，未实跑真实下载。"
+    },
+    {
+      "item": "Linux 桌面 GUI 实跑 / deb 真实安装",
+      "reason": "本机 Windows 且无 DISPLAY，仅有静态校验与打包证据。"
+    },
+    {
+      "item": "systemd 真实加载 / NSSM 真实安装 / Authenticode 签名 / 卸载 --clean-data",
+      "reason": "本机无 systemd/NSSM/证书，--clean-data 会删除真实用户数据且未授权。"
+    }
+  ],
+  "minimal_fixes": [
+    {
+      "file": "c:/CX-VoiceWorkStation/tools/verify_migration.py",
+      "change": "MODIFIED_ALLOWLIST 增加 workstation/music/musicxml_import.py，并注明 T5 music21 惰性导入为有意修改。",
+      "reason": "verify_migration 全量比对首轮 FAIL（大小不一致）；该文件为 T5 有意修改，属校验工具清单遗漏，不改业务代码。"
+    },
+    {
+      "file": "c:/CX-VoiceWorkStation/frontend/src/tests/modelsPage.test.tsx",
+      "change": "初始 waitFor 同时等待 seedvc.ckpt 与 yingmusic.safetensors 出现。",
+      "reason": "全量并行跑测时三个引擎 models 查询异步完成存在时序竞争导致 1 例失败；仅修正等待条件，未改断言。"
+    }
+  ]
+}

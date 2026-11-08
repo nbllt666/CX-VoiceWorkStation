@@ -12,7 +12,8 @@ Task 6「音乐 API 路由 /api/music/*」契约测试
   → audio_url 经 /api/audio-files/ 可访问（mock 引擎 + 无和弦静音伴奏原生路径）
 - 非法歌谱提交 → 任务 failed 且错误可读；非法增益 → 提交时 400
 - GET /songs 列表摘要、GET /songs/{id} 单曲详情、不存在 404
-- DELETE /songs/{id}：完成态删除成功、运行中 409、不存在 404
+- DELETE /songs/{id}：完成态删除成功；磁盘 stale running（进程内无任务）读时归一 failed
+  后删除 200；进程内真实 running 仍 409；不存在 404
 - 非法 song_id（%2e%2e 路径穿越尝试）在 tasks/songs/delete 三个端点均被拒（404）
 """
 from __future__ import annotations
@@ -36,7 +37,11 @@ if _PROJECT_DIR not in sys.path:
 from workstation.config import get_settings  # noqa: E402
 from workstation.main import create_app  # noqa: E402
 from workstation.music import draft_registry as dr  # noqa: E402
-from workstation.services.song_pipeline import SongPipelineService  # noqa: E402
+from workstation.services.song_pipeline import (  # noqa: E402
+    STALE_TASK_ERROR,
+    SongPipelineService,
+    SongTask,
+)
 import workstation.api.music as music_api  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -385,9 +390,48 @@ class TestQueryAndDelete:
         assert (await client.get("/api/music/songs")).json()["songs"] == []
 
     @pytest.mark.asyncio
+    async def test_delete_stale_running_song_normalized_and_removed(self, music_client):
+        """磁盘伪造 running（进程内无任务）→ 读时归一 failed → DELETE 200 且目录移除"""
+        client, service = music_client
+        songs_dir = Path(get_settings().music.songs_dir)
+        stale_dir = songs_dir / "stale-running-song"
+        stale_dir.mkdir(parents=True)
+        meta_path = stale_dir / "metadata.json"
+        meta_path.write_text(
+            json.dumps({
+                "song_id": "stale-running-song",
+                "title": "历史进行中",
+                "status": "running",
+                "stage": "vocal",
+                "progress": 0.5,
+                "created_at": "2026-07-21T00:00:00+08:00",
+            }),
+            encoding="utf-8",
+        )
+
+        # get_task 与 list_songs 同源归一：对外 failed，保留 stage / progress
+        info = service.get_task("stale-running-song")
+        assert info["status"] == "failed"
+        assert info["error"] == STALE_TASK_ERROR
+        assert info["stage"] == "vocal"
+        assert info["progress"] == 0.5
+        listed = {s["song_id"]: s for s in service.list_songs()}
+        assert listed["stale-running-song"]["status"] == "failed"
+        api_list = (await client.get("/api/music/songs")).json()["songs"]
+        assert api_list[0]["status"] == "failed"
+        assert api_list[0]["error"] == STALE_TASK_ERROR
+        # 读时归一不重写迁移基线磁盘文件
+        assert json.loads(meta_path.read_text(encoding="utf-8"))["status"] == "running"
+
+        resp = await client.delete("/api/music/songs/stale-running-song")
+        assert resp.status_code == 200
+        assert resp.json()["song_id"] == "stale-running-song"
+        assert not stale_dir.exists()
+
+    @pytest.mark.asyncio
     async def test_delete_running_song_409(self, music_client):
-        """运行中任务不可删除（磁盘伪造 running 元数据）→ 409"""
-        client, _ = music_client
+        """进程内确有 running 任务 → DELETE 409 且目录保留（保留真实运行语义）"""
+        client, service = music_client
         songs_dir = Path(get_settings().music.songs_dir)
         running_dir = songs_dir / "running-song"
         running_dir.mkdir(parents=True)
@@ -396,10 +440,22 @@ class TestQueryAndDelete:
                 "song_id": "running-song",
                 "title": "进行中",
                 "status": "running",
+                "stage": "vocal",
                 "created_at": "2026-07-21T00:00:00+08:00",
             }),
             encoding="utf-8",
         )
+        # 注入进程内任务表：模拟当前进程真实运行（不被读时归一）
+        service._tasks["running-song"] = SongTask(  # noqa: SLF001 - 测试需模拟真实运行任务
+            song_id="running-song",
+            title="进行中",
+            created_at="2026-07-21T00:00:00+08:00",
+            status="running",
+            stage="vocal",
+            progress=0.5,
+        )
+        assert service.get_task("running-song")["status"] == "running"
+
         resp = await client.delete("/api/music/songs/running-song")
         assert resp.status_code == 409
         assert running_dir.is_dir()  # 目录未被删除

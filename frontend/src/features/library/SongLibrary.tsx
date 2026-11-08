@@ -152,7 +152,10 @@ export function SongLibrary({
                     </button>
                   </td>
                   <td className="px-3 py-2">
-                    <span className={cn('rounded px-1.5 py-0.5 text-[10px]', STATUS_TONE[song.status])}>
+                    <span
+                      className={cn('rounded px-1.5 py-0.5 text-[10px]', STATUS_TONE[song.status])}
+                      title={song.status === 'failed' && song.error ? song.error : undefined}
+                    >
                       {t(`task.status.${song.status}` as const)}
                     </span>
                   </td>
@@ -232,6 +235,9 @@ export function SongLibrary({
             <div className="mt-3 grid gap-3 md:grid-cols-2">
               <div className="flex flex-col gap-2 text-[11px]">
                 <Row label={t('library.detailStatus')} value={t(`task.status.${detail.status}` as const)} />
+                {detail.error ? (
+                  <Row label={t('common.error')} value={detail.error} />
+                ) : null}
                 <Row label={t('task.stage')} value={detail.stage ?? '—'} />
                 <Row label={t('library.detailCreated')} value={formatTime(detail.created_at)} />
                 <Row label={t('library.detailFinished')} value={formatTime(detail.finished_at)} />

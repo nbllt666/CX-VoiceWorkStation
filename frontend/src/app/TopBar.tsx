@@ -1,21 +1,14 @@
-import type { ReactNode } from 'react'
 import {
   Command,
   Languages,
   Moon,
   Music2,
-  Play,
-  Repeat,
-  SkipBack,
-  SkipForward,
-  Square,
   Sun,
 } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { isMockEnabled } from '@/api/http'
 import { useHealthQuery } from '@/api/queries'
 import { useI18n } from '@/i18n'
-import { useComposerStore } from '@/stores/composerStore'
 import { useUiStore } from '@/stores/uiStore'
 import { cn } from '@/lib/cn'
 
@@ -25,14 +18,15 @@ export interface TopBarProps {
   onToggleLanguage: () => void
 }
 
+/**
+ * 全局顶栏：只保留品牌、健康、Mock、命令面板、主题、语言。
+ * 工程名/草稿与走带属于作曲工作区，见 ComposeToolbar（spec 4.3）。
+ */
 export function TopBar({ onOpenPalette, onToggleTheme, onToggleLanguage }: TopBarProps) {
   const { t, language } = useI18n()
   const theme = useUiStore((state) => state.theme)
-  const score = useComposerStore((state) => state.score)
-  const draftId = useComposerStore((state) => state.draftId)
   const healthQuery = useHealthQuery()
 
-  const projectName = score?.title ?? t('topbar.untitled')
   const healthOnline = Boolean(healthQuery.data)
 
   return (
@@ -45,40 +39,6 @@ export function TopBar({ onOpenPalette, onToggleTheme, onToggleLanguage }: TopBa
           <p className="truncate text-xs font-semibold tracking-wide text-fg">{t('app.title')}</p>
           <p className="hidden truncate text-[10px] text-muted sm:block">{t('app.subtitle')}</p>
         </div>
-      </div>
-
-      <div className="ml-2 hidden min-w-0 items-center gap-1.5 rounded-md border border-border bg-surface-2/60 px-2 py-1 sm:flex">
-        <span className="text-[10px] uppercase tracking-wide text-muted">{t('topbar.project')}</span>
-        <span className="max-w-[160px] truncate text-xs text-fg">{projectName}</span>
-        {draftId ? (
-          <span className="rounded bg-surface-3 px-1 py-0.5 font-mono text-[10px] text-muted">
-            {draftId.slice(0, 8)}
-          </span>
-        ) : null}
-      </div>
-
-      <div className="mx-auto hidden items-center gap-1 lg:flex" title={t('transport.placeholder')}>
-        <span className="mr-1 text-[10px] uppercase tracking-wide text-muted">
-          {t('topbar.transport')}
-        </span>
-        <TransportButton label={t('transport.prev')}>
-          <SkipBack className="h-3.5 w-3.5" aria-hidden="true" />
-        </TransportButton>
-        <TransportButton label={t('transport.play')}>
-          <Play className="h-3.5 w-3.5" aria-hidden="true" />
-        </TransportButton>
-        <TransportButton label={t('transport.stop')}>
-          <Square className="h-3.5 w-3.5" aria-hidden="true" />
-        </TransportButton>
-        <TransportButton label={t('transport.loop')}>
-          <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
-        </TransportButton>
-        <TransportButton label={t('transport.next')}>
-          <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
-        </TransportButton>
-        <span className="ml-1 rounded border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted">
-          {t('transport.tempo')} {score?.bpm ?? 120}
-        </span>
       </div>
 
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -159,18 +119,5 @@ export function TopBar({ onOpenPalette, onToggleTheme, onToggleLanguage }: TopBa
         </Button>
       </div>
     </header>
-  )
-}
-
-function TransportButton({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      className="grid h-7 w-7 place-items-center rounded text-muted transition-colors hover:bg-surface-2 hover:text-fg"
-    >
-      {children}
-    </button>
   )
 }

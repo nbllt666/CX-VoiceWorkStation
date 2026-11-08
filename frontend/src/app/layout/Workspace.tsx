@@ -1,13 +1,18 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FunctionComponent } from 'react'
 import { DockviewReact, themeDark, themeLight } from 'dockview'
 import type { DockviewApi, DockviewReadyEvent, IDockviewPanelProps } from 'dockview'
+import { PanelTop } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import { useUiStore } from '@/stores/uiStore'
+import { useToastStore } from '@/stores/toastStore'
+import { cn } from '@/lib/cn'
 import { InspectorPanel, ScorePanel, TaskPanel, TracksPanel } from '../panels'
 import { AudioTimelinePanel } from '@/features/timeline'
-import { applyDefaultPreset, PANEL_IDS } from './preset'
-import { loadLayout, saveLayout } from './layoutStorage'
+import { ComposeToolbar } from '@/features/compose/ComposeToolbar'
+import { applyDefaultPreset, hasAllPanels, PANEL_IDS, PANEL_KEYS } from './preset'
+import type { PanelKey } from './preset'
+import { loadLayoutWithStatus, saveLayout } from './layoutStorage'
 
 const TimelinePanelAdapter: FunctionComponent<IDockviewPanelProps> = () => <AudioTimelinePanel />
 
@@ -21,13 +26,49 @@ const COMPONENTS: Record<string, FunctionComponent<IDockviewPanelProps>> = {
 
 const SAVE_DEBOUNCE_MS = 600
 
+const PANEL_COMPONENTS: Record<PanelKey, string> = {
+  tracks: 'tracks',
+  score: 'score',
+  inspector: 'inspector',
+  timeline: 'timeline',
+  tasks: 'tasks',
+}
+
+/** 重新显示面板时的默认停靠参考（参考面板不存在时退化为当前活动组）。 */
+function positionFor(api: DockviewApi, key: PanelKey) {
+  const positions: Record<PanelKey, { reference: PanelKey; direction: 'left' | 'right' | 'below' }> = {
+    tracks: { reference: 'score', direction: 'left' },
+    score: { reference: 'tracks', direction: 'right' },
+    inspector: { reference: 'score', direction: 'right' },
+    timeline: { reference: 'score', direction: 'below' },
+    tasks: { reference: 'timeline', direction: 'below' },
+  }
+  const preferred = positions[key]
+  const order: PanelKey[] = [preferred.reference, ...PANEL_KEYS]
+  const reference = order.find((item) => item !== key && api.getPanel(PANEL_IDS[item]))
+  if (!reference) return undefined
+  return { referencePanel: PANEL_IDS[reference], direction: preferred.direction }
+}
+
+const EMPTY_HIDDEN: Record<PanelKey, boolean> = {
+  tracks: false,
+  score: false,
+  inspector: false,
+  timeline: false,
+  tasks: false,
+}
+
 export function Workspace() {
   const { t } = useI18n()
   const theme = useUiStore((state) => state.theme)
   const layoutResetToken = useUiStore((state) => state.layoutResetToken)
+  const notify = useToastStore((state) => state.notify)
   const apiRef = useRef<DockviewApi | null>(null)
   const disposableRef = useRef<{ dispose: () => void } | null>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const saveWarnedRef = useRef(false)
+
+  const [hidden, setHidden] = useState<Record<PanelKey, boolean>>(EMPTY_HIDDEN)
 
   const titles = useMemo(
     () => ({
@@ -44,26 +85,45 @@ export function Workspace() {
 
   const handleReady = (event: DockviewReadyEvent) => {
     apiRef.current = event.api
-    const saved = loadLayout()
+    const loaded = loadLayoutWithStatus()
     let restored = false
-    if (saved) {
+    if (loaded.layout) {
       try {
-        event.api.fromJSON(saved)
-        restored = true
+        event.api.fromJSON(loaded.layout)
+        restored = hasAllPanels(event.api)
       } catch {
         restored = false
       }
     }
     if (!restored) {
       applyDefaultPreset(event.api, titlesRef.current)
+      if (loaded.error) {
+        notify('warning', t('compose.layoutRestoreFailed'))
+      } else if (loaded.layout) {
+        notify('warning', t('compose.layoutMissingPanels'))
+      }
     }
 
     disposableRef.current = event.api.onDidLayoutChange(() => {
+      const apiNow = apiRef.current
+      if (apiNow) {
+        // 手动关闭/恢复标签后同步工具栏勾选状态
+        setHidden(
+          Object.fromEntries(
+            PANEL_KEYS.map((key) => [key, !apiNow.getPanel(PANEL_IDS[key])]),
+          ) as Record<PanelKey, boolean>,
+        )
+      }
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
       const api = apiRef.current
       if (!api) return
       saveTimerRef.current = setTimeout(() => {
-        if (apiRef.current) saveLayout(apiRef.current.toJSON())
+        if (!apiRef.current) return
+        const ok = saveLayout(apiRef.current.toJSON())
+        if (!ok && !saveWarnedRef.current) {
+          saveWarnedRef.current = true
+          notify('warning', t('compose.layoutSaveFailed'))
+        }
       }, SAVE_DEBOUNCE_MS)
     })
   }
@@ -88,6 +148,7 @@ export function Workspace() {
     const api = apiRef.current
     if (!api) return
     applyDefaultPreset(api, titlesRef.current)
+    setHidden(EMPTY_HIDDEN)
   }, [layoutResetToken])
 
   useEffect(
@@ -99,19 +160,91 @@ export function Workspace() {
     [],
   )
 
+  const togglePanel = (key: PanelKey) => {
+    const api = apiRef.current
+    if (!api) return
+    const panel = api.getPanel(PANEL_IDS[key])
+    if (panel) {
+      // 至少保留一个可见面板，避免空白工作区
+      if (api.panels.length <= 1) return
+      panel.api.close()
+      setHidden((prev) => ({ ...prev, [key]: true }))
+      return
+    }
+    api.addPanel({
+      id: PANEL_IDS[key],
+      component: PANEL_COMPONENTS[key],
+      title: titlesRef.current[key],
+      position: positionFor(api, key),
+    })
+    setHidden((prev) => ({ ...prev, [key]: false }))
+  }
+
+  const resetPreset = () => {
+    const api = apiRef.current
+    if (!api) return
+    applyDefaultPreset(api, titlesRef.current)
+    setHidden(EMPTY_HIDDEN)
+  }
+
+  const panelLabels: Record<PanelKey, string> = {
+    tracks: t('workspace.tracks'),
+    score: t('workspace.score'),
+    inspector: t('workspace.inspector'),
+    timeline: t('workspace.timeline'),
+    tasks: t('workspace.tasks'),
+  }
+
   return (
-    <div
-      className="vws-dockview"
-      aria-label={t('a11y.workspace')}
-      data-testid="workspace-dockview"
-    >
-      <DockviewReact
-        components={COMPONENTS}
-        onReady={handleReady}
-        theme={theme === 'dark' ? themeDark : themeLight}
-        disableFloatingGroups
-        singleTabMode="default"
-      />
+    <div className="flex h-full min-h-0 flex-col" data-testid="compose-workspace">
+      <ComposeToolbar />
+      <div className="relative min-h-0 flex-1">
+        <div
+          className="absolute right-2 top-2 z-20 flex items-center gap-1 rounded-md border border-border bg-surface/90 px-1.5 py-1 shadow-sm backdrop-blur"
+          aria-label={t('compose.panelVisibility')}
+        >
+          <PanelTop className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+          {PANEL_KEYS.map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={!hidden[key]}
+              data-testid={`toggle-panel-${key}`}
+              onClick={() => togglePanel(key)}
+              className={cn(
+                'rounded px-1.5 py-0.5 text-[10px] transition-colors',
+                hidden[key]
+                  ? 'text-muted/60 line-through hover:bg-surface-3'
+                  : 'bg-accent/15 text-accent hover:bg-accent/25',
+              )}
+            >
+              {panelLabels[key]}
+            </button>
+          ))}
+          <button
+            type="button"
+            data-testid="workspace-reset-layout"
+            onClick={resetPreset}
+            className="ml-1 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted hover:bg-surface-3 hover:text-fg"
+          >
+            {t('workspace.reset')}
+          </button>
+        </div>
+
+        <div
+          className="vws-dockview h-full"
+          aria-label={t('a11y.workspace')}
+          data-testid="workspace-dockview"
+        >
+          <DockviewReact
+            components={COMPONENTS}
+            onReady={handleReady}
+            theme={theme === 'dark' ? themeDark : themeLight}
+            disableFloatingGroups
+            singleTabMode="default"
+          />
+        </div>
+      </div>
     </div>
   )
 }

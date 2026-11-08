@@ -9,6 +9,13 @@ export interface LayoutEnvelope {
   layout: SerializedDockview
 }
 
+export type LayoutLoadError = 'version' | 'invalid' | 'parse'
+
+export interface LayoutLoadResult {
+  layout: SerializedDockview | null
+  error: LayoutLoadError | null
+}
+
 function isSerializedDockview(value: unknown): value is SerializedDockview {
   if (!value || typeof value !== 'object') return false
   const record = value as Record<string, unknown>
@@ -25,20 +32,29 @@ function isSerializedDockview(value: unknown): value is SerializedDockview {
   )
 }
 
-export function loadLayout(): SerializedDockview | null {
+export function loadLayoutWithStatus(): LayoutLoadResult {
   try {
     const raw = localStorage.getItem(LAYOUT_STORAGE_KEY)
-    if (!raw) return null
+    if (!raw) return { layout: null, error: null }
     const parsed = JSON.parse(raw) as Partial<LayoutEnvelope>
-    if (parsed.schemaVersion !== LAYOUT_SCHEMA_VERSION) return null
-    if (!isSerializedDockview(parsed.layout)) return null
-    return parsed.layout
+    if (parsed.schemaVersion !== LAYOUT_SCHEMA_VERSION) {
+      return { layout: null, error: 'version' }
+    }
+    if (!isSerializedDockview(parsed.layout)) {
+      return { layout: null, error: 'invalid' }
+    }
+    return { layout: parsed.layout, error: null }
   } catch {
-    return null
+    return { layout: null, error: 'parse' }
   }
 }
 
-export function saveLayout(layout: SerializedDockview): void {
+export function loadLayout(): SerializedDockview | null {
+  return loadLayoutWithStatus().layout
+}
+
+/** @returns true 表示已写入本地；false 表示配额满/隐私模式等原因失败（调用方应提示）。 */
+export function saveLayout(layout: SerializedDockview): boolean {
   try {
     const envelope: LayoutEnvelope = {
       schemaVersion: LAYOUT_SCHEMA_VERSION,
@@ -46,8 +62,10 @@ export function saveLayout(layout: SerializedDockview): void {
       layout,
     }
     localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(envelope))
+    return true
   } catch {
     /* 配额满/隐私模式：布局持久化失败不阻断使用 */
+    return false
   }
 }
 

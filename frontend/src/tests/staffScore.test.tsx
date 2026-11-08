@@ -88,12 +88,12 @@ describe('StaffScore', () => {
     const { props } = renderStaff()
     const hit = screen.getByTestId('staff-row-hit-0')
     mockRect(hit)
-    // 1 拍 = 480/8=60px；x=224 → 3 拍空白
+    // 1 拍 = 480/8=60px；x=224 → 3 拍空白；音高由纵向位置决定（y=28 → C#5）
     firePointer(hit, 'pointerdown', 224, 28)
     expect(props.onAddNote).toHaveBeenCalledWith({
       trackId: 'melody',
       beat: 3,
-      pitch: 'C4',
+      pitch: 'C#5',
       beats: 1,
     })
     // x=164 → 2 拍命中第 2 个音符（E4，notes=2 拍一格）
@@ -138,5 +138,38 @@ describe('StaffScore', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '放大' }))
     expect(screen.getByTestId('staff-zoom')).toHaveTextContent('110%')
+  })
+
+  it('播放中禁用新增/拖动，只允许选择与定位', () => {
+    const onSeek = vi.fn()
+    const { props } = renderStaff({ disabled: true, onSeek })
+    const hit = screen.getByTestId('staff-row-hit-0')
+    mockRect(hit)
+
+    // 空白点击 → 只定位，不新增
+    firePointer(hit, 'pointerdown', 224, 28)
+    expect(props.onAddNote).not.toHaveBeenCalled()
+    expect(onSeek).toHaveBeenCalledWith(3)
+
+    // 点击已有音符 → 仍可选中，但不会进入拖动
+    firePointer(hit, 'pointerdown', 164, 28)
+    expect(props.onSelectNote).toHaveBeenCalledWith('melody', 1)
+    firePointer(hit, 'pointermove', 284, 52)
+    firePointer(hit, 'pointerup', 284, 52)
+    expect(props.onMoveNote).not.toHaveBeenCalled()
+  })
+
+  it('选中音符可调整时值（1/16–全音符）', () => {
+    const onSetDuration = vi.fn()
+    renderStaff({
+      selection: { trackId: 'melody', noteIndex: 0, chordIndex: null },
+      onSetDuration,
+    })
+    const select = screen.getByTestId('staff-duration-select')
+    expect(select).toHaveValue('2')
+    fireEvent.change(select, { target: { value: '0.25' } })
+    expect(onSetDuration).toHaveBeenCalledWith({ trackId: 'melody', noteIndex: 0, beats: 0.25 })
+    fireEvent.change(select, { target: { value: '4' } })
+    expect(onSetDuration).toHaveBeenCalledWith({ trackId: 'melody', noteIndex: 0, beats: 4 })
   })
 })

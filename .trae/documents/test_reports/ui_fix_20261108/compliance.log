@@ -1,0 +1,84 @@
+[1] git status --porcelain
+ M .trae/documents/test_reports/desktop_e2e_extended_20261107.log
+ M current-note.md
+ M desktop/e2e/desktop.spec.ts
+ M desktop/lib/backend.js
+ M desktop/lib/ports.js
+ M desktop/main.js
+ D frontend/dist/assets/index-B2p9jfiS.css
+ D frontend/dist/assets/index-DmmqmwvU.js
+ M frontend/dist/index.html
+ M frontend/e2e/workspace.spec.ts
+ M frontend/src/api/mock/data.ts
+ M frontend/src/api/mock/handler.ts
+ M frontend/src/api/queries.ts
+ M frontend/src/api/svc.ts
+ M frontend/src/api/types.ts
+ M frontend/src/app/App.tsx
+ M frontend/src/app/TopBar.tsx
+ M frontend/src/app/layout/Workspace.tsx
+ M frontend/src/app/layout/layoutStorage.ts
+ M frontend/src/app/layout/preset.ts
+ M frontend/src/app/panels/InspectorPanel.tsx
+ M frontend/src/app/panels/ScorePanel.tsx
+ M frontend/src/app/panels/TracksPanel.tsx
+ M frontend/src/features/compose/StaffScore.tsx
+ M frontend/src/features/compose/TrackEditor.tsx
+ M frontend/src/features/compose/TransportBar.tsx
+ M frontend/src/features/compose/music/playback.ts
+ M frontend/src/features/compose/useComposerCommands.ts
+ M frontend/src/features/library/SongLibrary.tsx
+ M frontend/src/features/timeline/AudioTimelinePanel.tsx
+ M frontend/src/features/timeline/TimelineEditor.tsx
+ M frontend/src/i18n/en-US.ts
+ M frontend/src/i18n/zh-CN.ts
+ M frontend/src/pages/ComposePage.tsx
+ M frontend/src/pages/ModelsPage.tsx
+ M frontend/src/stores/composerStore.ts
+ M frontend/src/tests/app.test.tsx
+ M frontend/src/tests/layout.test.ts
+ M frontend/src/tests/modelsPage.test.tsx
+ M frontend/src/tests/staffScore.test.tsx
+ M tests/__pycache__/test_music_api.cpython-313-pytest-9.2.0.pyc
+ M tests/__pycache__/test_song_pipeline.cpython-313-pytest-9.2.0.pyc
+ M tests/test_music_api.py
+ M tests/test_song_pipeline.py
+ M tools/verify_migration.py
+ M workstation/__pycache__/main.cpython-313.pyc
+ M workstation/api/svc.py
+ M workstation/main.py
+ M workstation/music/__pycache__/musicxml_import.cpython-313.pyc
+ M workstation/music/musicxml_import.py
+ M workstation/services/__pycache__/cxfc_registration.cpython-313.pyc
+ M workstation/services/__pycache__/song_pipeline.cpython-313.pyc
+ M workstation/services/cxfc_registration.py
+ M workstation/services/song_pipeline.py
+?? ".trae/documents/20261108_\346\250\241\345\235\2270_\345\233\236\345\275\222\350\257\201\346\215\256.md"
+?? ".trae/documents/20261108_\346\250\241\345\235\2272_\345\274\225\346\223\216\345\256\211\350\243\205API.md"
+?? ".trae/documents/20261108_\346\250\241\345\235\2272_\346\233\262\345\272\223409\344\277\256\345\244\215.md"
+?? ".trae/documents/20261108_\346\250\241\345\235\2274_\344\275\234\346\233\262\345\267\245\344\275\234\345\214\272\351\207\215\345\201\232.md"
+?? ".trae/documents/20261108_\346\250\241\345\235\2274_\346\250\241\345\236\213\351\241\265\345\256\211\350\243\205UI.md"
+?? ".trae/documents/20261108_\346\250\241\345\235\2275_\346\241\214\351\235\242\347\247\222\345\274\200.md"
+?? .trae/documents/test_reports/perf_20261108/
+?? .trae/documents/test_reports/ui_fix_20261108/
+?? .trae/specs/fix-engine-install-library-conflict-compose-ui/
+?? frontend/dist/assets/index-BmVhfnji.js
+?? frontend/dist/assets/index-NHuqnX0v.css
+?? frontend/e2e/compose-editing.spec.ts
+?? frontend/src/features/compose/ComposeToolbar.tsx
+?? frontend/src/features/compose/ConflictDialog.tsx
+?? frontend/src/features/compose/music/TransportProvider.tsx
+?? frontend/src/features/svc/
+?? frontend/src/tests/composeToolbar.test.tsx
+?? frontend/src/tests/modelsInstall.test.tsx
+?? frontend/src/tests/topBar.test.tsx
+?? frontend/src/tests/tracksPanel.test.tsx
+?? frontend/src/tests/transportBar.test.tsx
+?? tests/test_svc_install_api.py
+?? workstation/services/svc/install_manager.py
+[2] git status engines
+[3] engine.json exists
+[4] contracts diff
+[5] data/songs
+dirs=86
+[6] desktop/dist status

@@ -5,7 +5,7 @@
  * 独奏/静音仅影响本地预览与面板状态，不写入歌谱契约（score v2 无该字段）。
  */
 import { useEffect, useState } from 'react'
-import { Plus, Trash2, Volume2, VolumeX, Wand2 } from 'lucide-react'
+import { Pencil, Plus, Trash2, Volume2, VolumeX, Wand2 } from 'lucide-react'
 import { Button, Empty, Input, Slider } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/cn'
@@ -290,6 +290,16 @@ function TrackRow({
         </button>
         <button
           type="button"
+          aria-label={t('compose.rename')}
+          title={t('compose.renameUnavailable')}
+          data-testid={`rename-${track.id}`}
+          disabled
+          className="grid h-6 w-6 place-items-center rounded text-muted disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Pencil className="h-3 w-3" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
           aria-label={t('compose.solo')}
           aria-pressed={solo}
           title={t('compose.solo')}
@@ -372,6 +382,12 @@ function TrackRow({
           </select>
         </label>
 
+        {track.mode === 'manual' ? (
+          <p className="col-span-2 rounded border border-border bg-surface-2/40 px-1.5 py-1 text-[10px] leading-4 text-muted">
+            {t('compose.manualArrangeDisabled')}
+          </p>
+        ) : null}
+
         {isPercussion ? (
           <label className="col-span-2 flex flex-col gap-1 text-[10px] text-muted">
             {t('compose.drumKey')}
@@ -415,7 +431,7 @@ function TrackRow({
             variant="ghost"
             className="h-6 px-1.5 text-[10px]"
             disabled={disabled || track.mode !== 'auto'}
-            title={t('compose.arrange')}
+            title={track.mode === 'auto' ? t('compose.arrange') : t('compose.manualArrangeDisabled')}
             onClick={() => onArrange(styleValue)}
           >
             <Wand2 className="mr-1 h-3 w-3" aria-hidden="true" />

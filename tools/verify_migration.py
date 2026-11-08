@@ -47,6 +47,9 @@ FORBIDDEN_PATTERNS = [
 # T5（SVC API/流水线/工具面接入，spec add-seedvc-yingmusic-engines-and-desktop-distribution）追加：
 # - workstation/api/{sovits_svc,duet}.py、workstation/services/{song_pipeline,duet_pipeline}.py
 # - tests/{test_contract_alignment,test_song_pipeline,test_duet_pipeline}.py 随统一注册表接线更新
+# T5（桌面秒开，spec fix-engine-install-library-conflict-compose-ui）追加：
+# - workstation/music/musicxml_import.py：music21 改为惰性导入，避免冷启动阻塞 HTTP 就绪
+# - workstation/services/cxfc_registration.py：CXFC 注册/心跳改为后台任务（见上方同名条目）
 MODIFIED_ALLOWLIST = {
     "start.bat",
     "tests/test_config.py",
@@ -67,6 +70,7 @@ MODIFIED_ALLOWLIST = {
     "workstation/services/cxfc_registration.py",
     "workstation/music/draft_registry.py",
     "workstation/music/inventory.py",
+    "workstation/music/musicxml_import.py",
     "workstation/main.py",
     "workstation/music/score.py",
     "tools/verify_migration.py",

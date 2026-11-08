@@ -1,0 +1,123 @@
+# Checklist — 引擎在线安装、桌面秒开、曲库 409 与作曲工作区重做
+
+> 逐项验证后勾选；失败回对应 Task 修复并复验。证据落盘 `.trae/documents/`。
+
+## 0. 三段交接
+
+- (1) 工程过程：S0 已完成现状核实——模型页只读、桌面先显示状态页、`data/songs` 86 条（84 running + 2 pending）导致删除全 409、全局 TopBar 含无行为 transport；人类裁决「直接重做作曲工作区」，三件套已按四项改动拆分（T4 扩展为 4.1–4.9）。
+- (2) 交接状态：T1–T3、T6 已完成；T4 进行中（4.7 重命名阻塞、D1 时间线显式偏差）；T5 部分闭合（开发态达标，打包态未实跑）；交付前 GN-004 已完成（警示放行 + SOFT_BLOCK SB-A），人类 [V] 未开始。spec 审查：GN-004 六轮（最近两轮警示放行，无硬阻断/无 SOFT_BLOCK），观察项已处置。
+- (3) 最终结果：T6 全量回归 PASS（后端 766 passed/2 skipped、前端 typecheck 0 错/单测与 Mock 167、build 成功、E2E 17、桌面 E2E 7 passed/1 skipped、更新器 48/48）；证据 `.trae/documents/test_reports/ui_fix_20261108/summary.json`。
+
+## A. 引擎安装 API（Task 1）
+
+- [x] `POST /api/svc/engines/{id}/install` 对 `seedvc`/`yingmusic` 启动安装并返回 task_id
+- [x] 重复触发同引擎安装返回 200 + 同一 task_id，不并发启动第二个子进程
+- [x] `sovits_svc` 与未知引擎返回 400，不启动子进程
+- [x] `GET /api/svc/engines/{id}/install` 返回 status/events/log_tail/exit_code
+- [x] 失败/成功后再次 POST 返回新 task_id（重新安装）；仅 running 复用
+- [x] 成功路径调用 `registry.invalidate_readiness()`；失败不写 `engine.json`
+- [x] 子进程通过 `--json-events` 逐行解析，事件数量有上限（≤200）
+- [x] 进程退出/服务启动时清理残留 running 任务，不留假运行态
+- [x] 真实 `--dry-run` 不会被 API 误触发（无副作用）
+- [x] `tests/test_svc_install_api.py` 覆盖成功/失败/重复/内置/未知/轮询
+
+## B. 模型页安装 UI（Task 2）
+
+- [x] 零样本引擎显示「下载/安装」按钮；`sovits_svc` 不显示
+- [x] 运行中显示步骤进度与禁用态；完成后自动刷新 engines 与 models
+- [x] 轮询在任务结束后停止（不持续空转；`refetchInterval` 仅 running 返回 1000ms）
+- [x] 失败显示可读原因与 exit_code；可重试
+- [x] `install_hint` 保留为手动安装兜底，可复制
+- [x] 中英文 i18n 键齐备（zh-CN / en-US 同集合）
+- [x] vitest 覆盖触发/成功刷新/失败/重复点击；typecheck 0 错（27 文件 / 151 用例 PASS）
+- [x] `frontend/` 未引入 Electron API
+
+## C. 曲库 409（Task 3）
+
+- [x] 读取/列表时磁盘历史 `pending/running` 且无进程内任务 → 对外 `failed`（error 可读，不写盘）
+- [x] 临时 fixture 中历史歌曲删除返回 200，目录与元数据移除（真实 86 条只读验证，不删除）
+- [x] 真实运行任务删除仍返回 409（行为不变）
+- [x] 前端 failed 行允许删除；409 文案只在真实运行任务出现
+- [x] 真实 86 条历史任务（84 running + 2 pending）只读验证读时归一为 failed（记录计数/日志，不删真实数据）
+- [x] 既有 `test_delete_running_song_409` 已改写：磁盘伪造 running → 归一 failed → DELETE 200；注入内存任务表 running → DELETE 409（真实运行语义保留）
+- [x] `workers>1`（`--workers`/`WEB_CONCURRENCY`）时跳过归一并告警（单 worker 防护）；旧 docstring 同步
+
+## D. 作曲工作区重做（Task 4）
+
+### D1. 状态与选择（4.1/4.4）
+
+- [x] transport 状态上提为共享 provider/store，全站仅一个实例；ComposeToolbar、ScorePanel、StaffScore、Timeline 共用，播放光标同步
+- [ ] 统一选择模型 `{trackId, noteIndex|chordIndex}` 存于 composer store；轨道/谱面/检查器/时间线高亮同一选择；Esc 清空
+  - 已实现：轨道/谱面/检查器共用同一 selection，Esc 清空；时间线播放头与谱面拍位同步
+  - **显式偏差（判定：不可安全映射）**：作曲轨 id 为 `trk_0/trk_1/trk_2`，时间线轨 id 为 `track_audio_0/track_score_0`（`nextTrackId`），且时间线绑定独立 `AudioProject`（`{trackId, clipId}`）生命周期；按 id/index 强行映射会导致误高亮/误删，故不混用 selection，仅保留播放头同步
+- [x] 编辑命令统一经 `useComposerCommands`；成功以服务端快照/version 为准，失败保留原状态并显示可读错误
+
+### D2. 工具栏与布局（4.2/4.3/4.8）
+
+- [x] 全局 `TopBar` 仅保留品牌/健康/主题/语言/命令，不再出现工程名与 transport
+- [x] `ComposeToolbar`（工程名/草稿、走带、撤销重做、提交/导出）在 dockview 与 `ComposePage` 紧凑布局顶部常驻
+- [x] `ScorePanel` 不再内嵌第二个 `TransportBar`
+- [x] 默认预设：左轨道、中谱面+时间线、右检查器、下任务/校验；面板显示/隐藏与一键重置可用
+- [x] 紧凑布局用 Tab 切换轨道/谱面/时间线/检查器/任务，工具栏与走带始终可见
+- [x] 布局持久化失败回退默认预设并提示，不出现空白工作区
+
+### D3. 谱面编辑（4.5）
+
+- [x] 谱面空白处点击按当前节拍吸附新增音符，音高由纵向位置决定
+- [x] 选中音符可拖动改变时间/音高
+- [x] 时值调整覆盖 1/16–全音符；歌词编辑可用
+- [x] Delete/Backspace 删除选中项；Ctrl+Z / Ctrl+Shift+Z（或 Ctrl+Y）撤销重做
+- [x] 播放中禁用破坏性编辑（新增/删除/拖动/时值），允许选择与定位；停止后恢复
+- [x] 编辑冲突（409）提示「草稿已被更新」并提供刷新/放弃本地两种选择，不静默丢失
+
+### D4. 播放与光标（4.6）
+
+- [x] Space 播放/暂停；停止回到循环起点（无循环则 0）
+- [x] 循环开关与区间可设；点击标尺/时间线定位播放头
+- [x] ComposeToolbar、StaffScore 光标、时间线播放头同步
+- [x] BPM 停止态立即生效；播放中提示停止后生效
+- [x] 播放错误可读并自动停止；谱面跟随播放可关闭
+
+### D5. 轨道与编排（4.7）
+
+- [ ] 轨道选择/新增/删除（需确认）/重命名可用
+  - 已实现：选择/新增/删除（确认）；重命名未实现——**阻塞：20 命令无 `rename_track`，待人类裁决**（按 spec 不改 contracts/后端）
+- [x] 至少保留 1 条旋律轨；删除后选择回退到最近有效项
+- [x] 每轨可设乐器、音量、声像、静音/独奏
+- [x] auto 轨可执行 arrange 生成 events；manual 轨禁用并说明原因
+- [x] 轨道选择与谱面/检查器联动
+
+### D6. 测试证据（4.9）
+
+- [x] vitest 覆盖：TopBar 无工程/播放、ComposeToolbar 控制状态机、选择联动、编辑闭环
+- [ ] Playwright E2E 覆盖：核心编辑闭环（增/拖/时值/歌词/撤销/重做/删除）、播放同步、轨道联动、布局重置/紧凑
+  - 已实跑 `e2e/compose-editing.spec.ts`：新建草稿（Mock 预置音符）→选中→时值→歌词→撤销→重做→删除 PASS；T6 全量 `npm run e2e` 复验 17 passed
+  - 未覆盖：VexFlow 内部坐标拖动、播放同步逐拍断言、轨道联动（分别由 vitest `staffScore`/`tracksPanel`/`transportBar` 覆盖）
+- [x] typecheck 0 错；`frontend/` 未引入 Electron API；证据落盘 `.trae/documents/`
+
+## E. 桌面 3 秒直达主界面（Task 5）
+
+- [x] 后端 HTTP 就绪不被 CXFC 注册/心跳阻塞（后台任务）
+- [x] 端口探测事件语义明确（TCP connect + `GET /ui/` 200 可导航）；窗口在该事件立即 `loadURL(/ui/)`，不等完整 READY
+- [ ] 首次导航失败时自动重试，不白屏
+  - 代码已实现首帧失败重试，但未构造导航失败场景实跑（不记 PASS）
+- [ ] 启动到 `/ui/`：`did-finish-load` + `isVisible()=true`，连续 3 次冷启动中位数 ≤3.0s、单次 ≤3.3s（跳过首启向导，开发态/打包态各记录基线/优化后）
+  - 开发态已实跑两轮：3 次 `[2922, 2642, 2918]`ms（T6 全量回归同轮），中位数 2918ms、最大 2922ms；另一轮中位数 2748ms、最大 2923ms。两轮均 ≤3.0s。**打包态未实跑**（dist 为旧构建、需注入约 800MB 运行时且未授权）
+- [ ] 后端 >3s 时显示可读启动态，就绪后自动切换，不长期停留状态页
+  - 未单独实跑慢启动场景（需注入 >3s 后端），不记 PASS
+- [x] Playwright-Electron 计时断言 PASS；原有单实例/端口自愈/崩溃重启/熔断用例不回归
+  - T6 实跑 7 passed / 1 skipped（托盘需桌面交互），单实例、端口自愈、崩溃重启、熔断均 PASS
+
+## F. 回归与文档（Task 6）
+
+- [x] 后端全量 pytest PASS（`766 passed, 2 skipped`）
+- [x] 前端 typecheck / vitest / build / E2E / Mock 回归 PASS（s0402 顺序：typecheck 0 错 → 167 → build → 17 → Mock 167）
+- [x] 桌面 Electron E2E PASS（含新计时断言；7 passed / 1 skipped）
+- [x] 变更文档齐备（命名/元数据/结果），README/AGENTS 同步
+- [x] `.trae/documents/test_reports/ui_fix_20261108/summary.json` 齐备，未实跑项显式标注
+- [x] `git status` 无引擎/权重/临时安装产物；`contracts/` 未改
+
+## G. 交付前
+
+- [x] GN-004 独立审查（警示放行 + SOFT_BLOCK SB-A：轨道重命名/时间线偏差未获事前授权；无硬阻断）
+- [x] 交付 [V] 人类裁决：AskUserQuestion 被用户跳过，按既有约定视为采用推荐口径——接受重命名限制、接受时间线偏差、放行 T5 未实跑项、批准交付（ASK-20261108-04）

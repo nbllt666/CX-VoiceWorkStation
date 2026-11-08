@@ -12,8 +12,11 @@ describe('模型页（按引擎分区 + 诊断）', () => {
   it('展示三引擎分区、模型/权重、参考音色与最近诊断', async () => {
     renderWithQueryClient(<ModelsPage />)
 
+    // 三个引擎的 models 查询各自异步完成，需一并等待，避免全量并行跑测时的时序竞争。
     await waitFor(() => {
       expect(screen.getByText('mock-svc-model')).toBeInTheDocument()
+      expect(screen.getByText('seedvc.ckpt')).toBeInTheDocument()
+      expect(screen.getByText('yingmusic.safetensors')).toBeInTheDocument()
     })
 
     // 引擎分区

@@ -243,9 +243,18 @@ class CXFCRegistrationService:
         return host
 
     async def _get_client(self) -> httpx.AsyncClient:
-        """惰性创建 httpx 异步客户端（单例模式）"""
+        """惰性创建 httpx 异步客户端（单例模式）。
+
+        构造 httpx.AsyncClient 时会同步加载 SSL 上下文（读取 certifi CA 包），
+        该同步调用在某些 Windows 环境（杀毒扫描 / 冷读磁盘）可能耗时数十秒。
+        若在事件循环内直接构造，会阻塞 uvicorn 完成启动并开始监听，
+        导致桌面端「3 秒内直达主界面」目标失效。因此放到线程池执行。
+        """
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=_REQUEST_TIMEOUT)
+            self._client = await asyncio.to_thread(
+                httpx.AsyncClient,
+                timeout=_REQUEST_TIMEOUT,
+            )
         return self._client
 
 

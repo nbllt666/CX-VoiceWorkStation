@@ -1,0 +1,414 @@
+
+> cx-voiceworkstation-frontend@0.1.0 test
+> vitest run --run
+
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mC:/CX-VoiceWorkStation/frontend[39m
+
+ [32m✓[39m src/tests/timelineRecorder.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 24[2mms[22m[39m
+ [32m✓[39m src/tests/timelineModel.test.ts [2m([22m[2m18 tests[22m[2m)[22m[32m 31[2mms[22m[39m
+ [32m✓[39m src/tests/layout.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 26[2mms[22m[39m
+ [32m✓[39m src/tests/sseEvents.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m src/tests/http.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 192[2mms[22m[39m
+ [32m✓[39m src/tests/timelineProject.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 53[2mms[22m[39m
+ [32m✓[39m src/tests/composeMusic.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 34[2mms[22m[39m
+ [32m✓[39m src/tests/composerCommands.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[32m 76[2mms[22m[39m
+ [32m✓[39m src/tests/perf.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 125[2mms[22m[39m
+ [32m✓[39m src/tests/stores.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 215[2mms[22m[39m
+ [32m✓[39m src/tests/transportBar.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 337[2mms[22m[39m
+ [32m✓[39m src/tests/staffScore.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[33m 767[2mms[22m[39m
+   [33m[2m✓[22m[39m StaffScore[2m > [22m渲染行、和弦标记与歌词输入 [33m 325[2mms[22m[39m
+ [32m✓[39m src/tests/taskCenter.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 522[2mms[22m[39m
+ [32m✓[39m src/tests/topBar.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 148[2mms[22m[39m
+ [32m✓[39m src/tests/audioUploader.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 481[2mms[22m[39m
+ [32m✓[39m src/tests/engineSelect.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 619[2mms[22m[39m
+ [31m❯[39m src/tests/modelsPage.test.tsx [2m([22m[2m1 test[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 536[2mms[22m[39m
+[31m   [31m×[31m 模型页（按引擎分区 + 诊断）[2m > [22m展示三引擎分区、模型/权重、参考音色与最近诊断[39m[33m 532[2mms[22m[39m
+[31m     → Unable to find an element with the text: yingmusic.safetensors. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div>[31m
+    [36m<div[31m
+      [33mclass[31m=[32m"mx-auto flex w-full max-w-[1400px] flex-col gap-4"[31m
+    [36m>[31m
+      [36m<header[31m
+        [33mclass[31m=[32m"flex flex-wrap items-end justify-between gap-2"[31m
+      [36m>[31m
+        [36m<div[31m
+          [33mclass[31m=[32m"min-w-0"[31m
+        [36m>[31m
+          [36m<h1[31m
+            [33mclass[31m=[32m"text-lg font-semibold text-fg"[31m
+          [36m>[31m
+            [0m模型[0m
+          [36m</h1>[31m
+          [36m<p[31m
+            [33mclass[31m=[32m"mt-1 max-w-3xl text-xs leading-5 text-muted"[31m
+          [36m>[31m
+            [0mSo-VITS-SVC 模型（只读，来源于 ModelStation 模型目录）[0m
+          [36m</p>[31m
+        [36m</div>[31m
+        [36m<div[31m
+          [33mclass[31m=[32m"flex items-center gap-2"[31m
+        [36m>[31m
+          [36m<button[31m
+            [33mclass[31m=[32m"inline-flex select-none items-center justify-center rounded-md font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 bg-surface-2 text-fg border border-border hover:bg-surface-3 active:brightness-95 h-8 px-3 text-xs gap-1.5"[31m
+            [33mtype[31m=[32m"button"[31m
+          [36m>[31m
+            [36m<svg[31m
+              [33maria-hidden[31m=[32m"true"[31m
+              [33mclass[31m=[32m"lucide lucide-refresh-cw h-3.5 w-3.5"[31m
+              [33mfill[31m=[32m"none"[31m
+              [33mheight[31m=[32m"24"[31m
+              [33mstroke[31m=[32m"currentColor"[31m
+              [33mstroke-linecap[31m=[32m"round"[31m
+              [33mstroke-linejoin[31m=[32m"round"[31m
+              [33mstroke-width[31m=[32m"2"[31m
+              [33mviewBox[31m=[32m"0 0 24 24"[31m
+              [33mwidth[31m=[32m"24"[31m
+              [33mxmlns[31m=[32m"http://www.w3.org/2000/svg"[31m
+            [36m>[31m
+              [36m<path[31m
+                [33md[31m=[32m"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"[31m
+              [36m/>[31m
+              [36m<path[31m
+                [33md[31m=[32m"M21 3v5h-5"[31m
+              [36m/>[31m
+              [36m<path[31m
+                [33md[31m=[32m"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"[31m
+              [36m/>[31m
+              [36m<path[31m
+                [33md[31m=[32m"M8 16H3v5"[31m
+              [36m/>[31m
+            [36m</svg>[31m
+            [36m<span>[31m
+              [0m刷新[0m
+            [36m</span>[31m
+          [36m</button>[31m
+        [36m</div>[31m
+      [36m</header>[31m
+      [36m<div[31m
+        [33mclass[31m=[32m"grid gap-3 xl:grid-cols-2"[31m
+      [36m>[31m
+        [36m<section[31m
+          [33maria-label[31m=[32m"So-VITS-SVC"[31m
+          [33mclass[31m=[32m"flex h-full min-h-0 w-full flex-col bg-surface text-fg"[31m
+        [36m>[31m
+          [36m<header[31m
+            [33mclass[31m=[32m"flex min-h-10 shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-1.5"[31m
+          [36m>[31m
+            [36m<div[31m
+              [33mclass[31m=[32m"min-w-0"[31m
+            [36m>[31m
+              [36m<h2[31m
+                [33mclass[31m=[32m"truncate text-xs font-semibold uppercase tracking-wide text-muted"[31m
+              [36m>[31m
+                [0mSo-VITS-SVC[0m
+              [36m</h2>[31m
+              [36m<p[31m
+                [33mclass[31m=[32m"truncate text-[11px] text-muted/80"[31m
+              [36m>[31m
+                [0msovits_svc · 1 项[0m
+              [36m</p>[31m
+            [36m</div>[31m
+            [36m<div[31m
+              [33mclass[31m=[32m"flex shrink-0 items-center gap-1.5"[31m
+            [36m>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium border-success/40 bg-success/10 text-success"[31m
+                [33mdata-testid[31m=[32m"models-ready-sovits_svc"[31m
+              [36m>[31m
+                [36m<svg[31m
+                  [33maria-hidden[31m=[32m"true"[31m
+                  [33mclass[31m=[32m"lucide lucide-circle-check h-3 w-3"[31m
+                  [33mfill[31m=[32m"none"[31m
+                  [33mheight[31m=[32m"24"[31m
+                  [33mstroke[31m=[32m"currentColor"[31m
+                  [33mstroke-linecap[31m=[32m"round"[31m
+                  [33mstroke-linejoin[31m=[32m"round"[31m
+                  [33mstroke-width[31m=[32m"2"[31m
+                  [33mviewBox[31m=[32m"0 0 24 24"[31m
+                  [33mwidth[31m=[32m"24"[31m
+                  [33mxmlns[31m=[32m"http://www.w3.org/2000/svg"[31m
+                [36m>[31m
+                  [36m<circle[31m
+                    [33mcx[31m=[32m"12"[31m
+                    [33mcy[31m=[32m"12"[31m
+                    [33mr[31m=[32m"10"[31m
+                  [36m/>[31m
+                  [36m<path[31m
+                    [33md[31m=[32m"m9 12 2 2 4-4"[31m
+                  [36m/>[31m
+                [36m</svg>[31m
+                [0m已就绪[0m
+              [36m</span>[31m
+            [36m</div>[31m
+          [36m</header>[31m
+          [36m<div[31m
+            [33mclass[31m=[32m"min-h-0 flex-1 overflow-auto p-3"[31m
+          [36m>[31m
+            [36m<div[31m
+              [33mclass[31m=[32m"flex flex-col gap-2"[31m
+            [36m>[31m
+              [36m<div[31m
+                [33mclass[31m=[32m"flex flex-col gap-1"[31m
+              [36m>[31m
+                [36m<div[31m
+                  [33mclass[31m=[32m"flex flex-wrap items-center gap-2 text-[10px] text-muted"[31m
+                [36m>[31m
+                  [36m<span[31m
+                    [33mclass[31m=[32m"font-mono"[31m
+                  [36m>[31m
+                    [0msovits_svc[0m
+                  [36m</span>[31m
+                  [36m<span>[31m
+                    [0m类型[0m
+                    [0m: [0m
+                    [0mtrained[0m
+                  [36m</span>[31m
+                  [36m<span[31m
+                    [33mclass[31m=[32m"font-mono"[31m
+                  [36m>[31m
+                    [0m4.1[0m
+                  [36m</span>[31m
+                  [36m<span>[31m
+                    [0m1 个模型[0m
+                  [36m</span>[31m
+                [36m</div>[31m
+              [36m</div>[31m
+              [36m<ul[31m
+                [33maria-label[31m=[32m"So-VITS-SVC"[31m
+                [33mclass[31m=[32m"flex flex-col gap-1"[31m
+              [36m>[31m
+                [36m<li[31m
+                  [33mclass[31m=[32m"rounded border border-border bg-surface-2/40 px-2 py-1.5"[31m
+                [36m>[31m
+                  [36m<div[31m
+                    [33mclass[31m=[32m"flex flex-wrap items-center ...[39m
+ [32m✓[39m src/tests/settingsPage.test.tsx [2m([22m[2m1 test[22m[2m)[22m[33m 529[2mms[22m[39m
+   [33m[2m✓[22m[39m 设置页运行信息（只读）[2m > [22m展示 host/port、单 worker、CORS、外部路径、能力开关与离线资源 [33m 525[2mms[22m[39m
+ [32m✓[39m src/tests/draftLibrary.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 561[2mms[22m[39m
+ [32m✓[39m src/tests/voiceLibrary.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1099[2mms[22m[39m
+   [33m[2m✓[22m[39m 音色库页面[2m > [22m列表展示标签/质量分/音域与试听入口 [33m 479[2mms[22m[39m
+   [33m[2m✓[22m[39m 音色库页面[2m > [22mA/B 上传输入音频、评分并提交 [33m 570[2mms[22m[39m
+ [32m✓[39m src/tests/composeToolbar.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 823[2mms[22m[39m
+   [33m[2m✓[22m[39m ComposeToolbar[2m > [22m展示工程名/草稿标识与唯一走带条，撤销/重做可用 [33m 398[2mms[22m[39m
+ [32m✓[39m src/tests/libraryPanels.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[33m 1057[2mms[22m[39m
+   [33m[2m✓[22m[39m SongLibrary[2m > [22m列表展示状态与进度；运行中歌曲禁用删除并展示 409 文案 [33m 401[2mms[22m[39m
+ [32m✓[39m src/tests/trackEditor.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 1591[2mms[22m[39m
+   [33m[2m✓[22m[39m TrackEditor 轨道操作[2m > [22mGM 128 分组选择：16 个 optgroup，切换音色发命令 [33m 358[2mms[22m[39m
+   [33m[2m✓[22m[39m TrackEditor 轨道操作[2m > [22mauto/manual 切换、编排、独奏/静音、删除 [33m 619[2mms[22m[39m
+ [32m✓[39m src/tests/audioLibrary.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1556[2mms[22m[39m
+   [33m[2m✓[22m[39m 音频库[2m > [22m浏览歌曲音频并加载波形/试听 [33m 783[2mms[22m[39m
+   [33m[2m✓[22m[39m 音频库[2m > [22m仅歌曲可删除（二次确认后经歌曲端点删除） [33m 532[2mms[22m[39m
+ [32m✓[39m src/tests/modelsInstall.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 1614[2mms[22m[39m
+   [33m[2m✓[22m[39m 模型页在线安装[2m > [22mrunning 状态 1s 轮询，成功后刷新 engines/models 查询 [33m 1172[2mms[22m[39m
+ [32m✓[39m src/tests/duetPage.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1411[2mms[22m[39m
+   [33m[2m✓[22m[39m 合唱页[2m > [22m分离未就绪时展示 503 指引并禁用提交 [33m 521[2mms[22m[39m
+   [33m[2m✓[22m[39m 合唱页[2m > [22m提交后轮询显示阶段/实际 transpose 与成品播放 [33m 568[2mms[22m[39m
+   [33m[2m✓[22m[39m 合唱页[2m > [22m提交返回 503 时展示分离引擎指引 [33m 319[2mms[22m[39m
+ [32m✓[39m src/tests/timelineEditor.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 655[2mms[22m[39m
+   [33m[2m✓[22m[39m TimelineEditor 渲染[2m > [22m渲染标尺、轨道头、片段与混音导出区 [33m 312[2mms[22m[39m
+ [32m✓[39m src/tests/tracksPanel.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1324[2mms[22m[39m
+   [33m[2m✓[22m[39m TracksPanel 轨道选择联动[2m > [22m点击轨道行切换统一选择 [33m 561[2mms[22m[39m
+   [33m[2m✓[22m[39m TracksPanel 轨道选择联动[2m > [22m新增轨道后选中新轨 [33m 560[2mms[22m[39m
+ [32m✓[39m src/tests/protocolPage.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 1923[2mms[22m[39m
+   [33m[2m✓[22m[39m 协议控制台[2m > [22m展示 CXFC 注册状态、工具/技能清单与 MCP 信息 [33m 402[2mms[22m[39m
+   [33m[2m✓[22m[39m 协议控制台[2m > [22m手动调用成功并写入最近 20 条记录（localStorage） [33m 624[2mms[22m[39m
+   [33m[2m✓[22m[39m 协议控制台[2m > [22mMCP initialize / tools/list 联调写入响应与记录 [33m 533[2mms[22m[39m
+   [33m[2m✓[22m[39m 协议控制台[2m > [22m清空调用记录 [33m 362[2mms[22m[39m
+ [32m✓[39m src/tests/coverPage.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 2000[2mms[22m[39m
+   [33m[2m✓[22m[39m 翻唱页[2m > [22m上传 → 音域分析（分离标记/推荐转调/音域警告）→ SVC 推理播放与下载 [33m 1338[2mms[22m[39m
+   [33m[2m✓[22m[39m 翻唱页[2m > [22m零样本引擎缺音色时禁用推理并在选卡后恢复 [33m 440[2mms[22m[39m
+ [32m✓[39m src/tests/app.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 927[2mms[22m[39m
+   [33m[2m✓[22m[39m App 壳[2m > [22m渲染品牌、8 个 Tab 与健康状态 [33m 309[2mms[22m[39m
+   [33m[2m✓[22m[39m App 壳[2m > [22m8 页壳均可进入（Mock 模式离线渲染） [33m 505[2mms[22m[39m
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/tests/modelsPage.test.tsx > 模型页（按引擎分区 + 诊断） > 展示三引擎分区、模型/权重、参考音色与最近诊断
+TestingLibraryElementError: Unable to find an element with the text: yingmusic.safetensors. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+<body>
+  <div>
+    <div
+      class="mx-auto flex w-full max-w-[1400px] flex-col gap-4"
+    >
+      <header
+        class="flex flex-wrap items-end justify-between gap-2"
+      >
+        <div
+          class="min-w-0"
+        >
+          <h1
+            class="text-lg font-semibold text-fg"
+          >
+            模型
+          </h1>
+          <p
+            class="mt-1 max-w-3xl text-xs leading-5 text-muted"
+          >
+            So-VITS-SVC 模型（只读，来源于 ModelStation 模型目录）
+          </p>
+        </div>
+        <div
+          class="flex items-center gap-2"
+        >
+          <button
+            class="inline-flex select-none items-center justify-center rounded-md font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 bg-surface-2 text-fg border border-border hover:bg-surface-3 active:brightness-95 h-8 px-3 text-xs gap-1.5"
+            type="button"
+          >
+            <svg
+              aria-hidden="true"
+              class="lucide lucide-refresh-cw h-3.5 w-3.5"
+              fill="none"
+              height="24"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+              width="24"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+              />
+              <path
+                d="M21 3v5h-5"
+              />
+              <path
+                d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"
+              />
+              <path
+                d="M8 16H3v5"
+              />
+            </svg>
+            <span>
+              刷新
+            </span>
+          </button>
+        </div>
+      </header>
+      <div
+        class="grid gap-3 xl:grid-cols-2"
+      >
+        <section
+          aria-label="So-VITS-SVC"
+          class="flex h-full min-h-0 w-full flex-col bg-surface text-fg"
+        >
+          <header
+            class="flex min-h-10 shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-1.5"
+          >
+            <div
+              class="min-w-0"
+            >
+              <h2
+                class="truncate text-xs font-semibold uppercase tracking-wide text-muted"
+              >
+                So-VITS-SVC
+              </h2>
+              <p
+                class="truncate text-[11px] text-muted/80"
+              >
+                sovits_svc · 1 项
+              </p>
+            </div>
+            <div
+              class="flex shrink-0 items-center gap-1.5"
+            >
+              <span
+                class="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium border-success/40 bg-success/10 text-success"
+                data-testid="models-ready-sovits_svc"
+              >
+                <svg
+                  aria-hidden="true"
+                  class="lucide lucide-circle-check h-3 w-3"
+                  fill="none"
+                  height="24"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                  width="24"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="10"
+                  />
+                  <path
+                    d="m9 12 2 2 4-4"
+                  />
+                </svg>
+                已就绪
+              </span>
+            </div>
+          </header>
+          <div
+            class="min-h-0 flex-1 overflow-auto p-3"
+          >
+            <div
+              class="flex flex-col gap-2"
+            >
+              <div
+                class="flex flex-col gap-1"
+              >
+                <div
+                  class="flex flex-wrap items-center gap-2 text-[10px] text-muted"
+                >
+                  <span
+                    class="font-mono"
+                  >
+                    sovits_svc
+                  </span>
+                  <span>
+                    类型
+                    : 
+                    trained
+                  </span>
+                  <span
+                    class="font-mono"
+                  >
+                    4.1
+                  </span>
+                  <span>
+                    1 个模型
+                  </span>
+                </div>
+              </div>
+              <ul
+                aria-label="So-VITS-SVC"
+                class="flex flex-col gap-1"
+              >
+                <li
+                  class="rounded border border-border bg-surface-2/40 px-2 py-1.5"
+                >
+                  <div
+                    class="flex flex-wrap items-center ...
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/tests/modelsPage.test.tsx:24:19
+     22|     expect(screen.getByText('YingMusic-SVC')).toBeInTheDocument()
+     23|     expect(screen.getByText('seedvc.ckpt')).toBeInTheDocument()
+     24|     expect(screen.getByText('yingmusic.safetensors')).toBeInTheDocumen…
+       |                   ^
+     25| 
+     26|     // 就绪徽标与未就绪原因/安装提示
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m30 passed[39m[22m[90m (31)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m166 passed[39m[22m[90m (167)[39m
+[2m   Start at [22m 13:31:44
+[2m   Duration [22m 12.35s[2m (transform 20.59s, setup 22.55s, collect 81.21s, tests 21.28s, environment 71.68s, prepare 11.20s)[22m
+
+
+EXIT=1

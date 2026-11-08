@@ -23,6 +23,7 @@ import type {
 } from '../types'
 import {
   MOCK_SCORE,
+  getMockInstallStatus,
   mockDiagnostics,
   mockDrafts,
   mockDuetTasks,
@@ -37,7 +38,9 @@ import {
   mockVoiceRefCards,
   mockVoiceRefs,
   seedTask,
+  startMockInstall,
 } from './data'
+import type { MockDraftRecord } from './data'
 
 const MOCK_DEVICE_PATH = 'data/input/mock_audio.wav'
 
@@ -139,6 +142,106 @@ function syncSongFromTask(task: TaskInfo): void {
   song.audio_url = task.audio_url ?? null
 }
 
+interface MutableNote {
+  pitch: string
+  beats: number
+  lyric?: string
+  offset?: number
+}
+
+/** 最小命令语义：让 Mock 下的编辑闭环（时值/歌词/删除/撤销/重做）可被 E2E 验证。 */
+const EDIT_COMMANDS = new Set([
+  'add_note',
+  'update_note',
+  'move_note',
+  'delete_note',
+  'set_lyric',
+  'add_chord',
+  'update_chord',
+  'delete_chord',
+  'add_track',
+  'remove_track',
+  'set_track_instrument',
+  'set_track_mode',
+  'arrange_track',
+  'set_track_mix',
+])
+
+function noteAt(record: MockDraftRecord, trackId: string, noteId: number): MutableNote | undefined {
+  if (!Number.isInteger(noteId) || noteId < 0) return undefined
+  if (trackId === 'melody') return record.score.melody[noteId]
+  const track = record.score.accompaniment_tracks?.find((item) => item.id === trackId)
+  return track?.events?.[noteId]
+}
+
+function applyEdit(record: MockDraftRecord, command: string, args: Record<string, unknown>): void {
+  const score = record.score
+  const trackId = typeof args.track === 'string' ? args.track : 'melody'
+  const noteId = Number(args.note_id)
+
+  if (command === 'add_note') {
+    if (trackId === 'melody') {
+      score.melody.push({
+        pitch: String(args.pitch ?? 'C4'),
+        beats: Number(args.beats ?? 1),
+        lyric: typeof args.lyric === 'string' ? args.lyric : '',
+      })
+      return
+    }
+    const track = score.accompaniment_tracks?.find((item) => item.id === trackId)
+    if (track) {
+      track.events = track.events ?? []
+      track.events.push({
+        pitch: String(args.pitch ?? 'C4'),
+        beats: Number(args.beats ?? 1),
+        offset: Number(args.offset ?? 0),
+      })
+    }
+    return
+  }
+
+  if (command === 'update_note') {
+    const note = noteAt(record, trackId, noteId)
+    const patch = args.patch
+    if (note && patch && typeof patch === 'object') {
+      Object.assign(note, patch as Partial<MutableNote>)
+    }
+    return
+  }
+
+  if (command === 'set_lyric') {
+    const note = noteAt(record, 'melody', noteId)
+    if (note) note.lyric = typeof args.lyric === 'string' ? args.lyric : ''
+    return
+  }
+
+  if (command === 'move_note') {
+    if (trackId === 'melody') {
+      const [moved] = score.melody.splice(noteId, 1)
+      if (!moved) return
+      if (typeof args.new_pitch === 'string') moved.pitch = args.new_pitch
+      const target = Math.max(0, Math.min(Number(args.new_offset ?? noteId), score.melody.length))
+      score.melody.splice(target, 0, moved)
+      return
+    }
+    const note = noteAt(record, trackId, noteId)
+    if (note) {
+      note.offset = Number(args.new_offset ?? note.offset ?? 0)
+      if (typeof args.new_pitch === 'string') note.pitch = args.new_pitch
+    }
+    return
+  }
+
+  if (command === 'delete_note') {
+    if (trackId === 'melody') {
+      score.melody.splice(noteId, 1)
+      return
+    }
+    const track = score.accompaniment_tracks?.find((item) => item.id === trackId)
+    track?.events?.splice(noteId, 1)
+  }
+}
+
 function mockCommandResult(draftId: string, command: string, args: Record<string, unknown>): CommandResult {
   const record = mockDrafts[draftId]
   if (!record) {
@@ -146,6 +249,23 @@ function mockCommandResult(draftId: string, command: string, args: Record<string
   }
   const isRead =
     command === 'get_draft' || command === 'validate_draft' || command === 'undo' || command === 'redo'
+  if (command === 'undo') {
+    const previous = record.undoStack.pop()
+    if (previous) {
+      record.redoStack.push(clone(record.score))
+      record.score = previous
+    }
+  } else if (command === 'redo') {
+    const next = record.redoStack.pop()
+    if (next) {
+      record.undoStack.push(clone(record.score))
+      record.score = next
+    }
+  } else if (EDIT_COMMANDS.has(command)) {
+    record.undoStack.push(clone(record.score))
+    record.redoStack = []
+    applyEdit(record, command, args)
+  }
   if (!isRead) {
     record.summary.version += 1
     record.summary.updated_at = NOW
@@ -178,17 +298,6 @@ function mockCommandResult(draftId: string, command: string, args: Record<string
   }
   if (command === 'add_track') {
     result.result = { track_id: `trk_${(args.name as string) ?? 'new'}` }
-  }
-  if (command === 'add_note' && args.pitch && args.beats) {
-    const track = (args.track as string) ?? 'melody'
-    if (track === 'melody') {
-      record.score.melody.push({
-        pitch: String(args.pitch),
-        beats: Number(args.beats),
-        lyric: typeof args.lyric === 'string' ? args.lyric : '',
-      })
-    }
-    result.snapshot = clone(record.score)
   }
   return result
 }
@@ -293,6 +402,10 @@ async function routeGet(pathname: string, query: URLSearchParams): Promise<unkno
       default_engine: 'sovits_svc',
       engines: clone(mockEngines),
     }
+  }
+  const engineInstallMatch = pathname.match(/^\/api\/svc\/engines\/([^/]+)\/install$/)
+  if (engineInstallMatch) {
+    return getMockInstallStatus(decodeURIComponent(engineInstallMatch[1]))
   }
   const engineModelsMatch = pathname.match(/^\/api\/svc\/engines\/([^/]+)\/models$/)
   if (engineModelsMatch) {
@@ -427,6 +540,15 @@ async function routeGet(pathname: string, query: URLSearchParams): Promise<unkno
 async function routePost(pathname: string, body: unknown): Promise<unknown> {
   const payload = (body ?? {}) as Record<string, unknown>
 
+  const engineInstallMatch = pathname.match(/^\/api\/svc\/engines\/([^/]+)\/install$/)
+  if (engineInstallMatch) {
+    const engineId = decodeURIComponent(engineInstallMatch[1])
+    if (engineId === 'sovits_svc' || !mockEngineModels[engineId]) {
+      throw new MockHttpError(400, `${engineId} 为内置引擎或未知引擎，不提供在线安装`)
+    }
+    return startMockInstall(engineId)
+  }
+
   if (pathname === '/api/music/score/validate') {
     const valid = Boolean(payload.title && payload.melody)
     return { valid, errors: valid ? [] : ['缺少 title 或 melody'], score: valid ? clone(payload) : undefined }
@@ -458,6 +580,8 @@ async function routePost(pathname: string, body: unknown): Promise<unknown> {
     mockDrafts[draftId] = {
       summary: { draft_id: draftId, title: score.title ?? '未命名', version: 1, updated_at: NOW },
       score: { ...score, title: score.title ?? '未命名' },
+      undoStack: [],
+      redoStack: [],
     }
     return {
       success: true,

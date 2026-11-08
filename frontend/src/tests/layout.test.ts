@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SerializedDockview } from 'dockview'
 import {
   LAYOUT_SCHEMA_VERSION,
   LAYOUT_STORAGE_KEY,
   clearLayout,
   loadLayout,
+  loadLayoutWithStatus,
   saveLayout,
 } from '@/app/layout/layoutStorage'
 import { comboFromKeyboardEvent, matchesCombo, resolveBindings } from '@/app/shortcuts/registry'
@@ -45,6 +46,25 @@ describe('布局持久化（带 schema 版本）', () => {
   it('损坏 JSON 回退为默认预设（null）', () => {
     localStorage.setItem(LAYOUT_STORAGE_KEY, '{not-json')
     expect(loadLayout()).toBeNull()
+  })
+
+  it('loadLayoutWithStatus 暴露失败原因，供 Workspace 回退并提示', () => {
+    localStorage.setItem(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({ schemaVersion: 99, savedAt: 'x', layout: LAYOUT }),
+    )
+    expect(loadLayoutWithStatus()).toEqual({ layout: null, error: 'version' })
+
+    localStorage.setItem(LAYOUT_STORAGE_KEY, '{not-json')
+    expect(loadLayoutWithStatus()).toEqual({ layout: null, error: 'parse' })
+  })
+
+  it('saveLayout 在存储不可用时返回 false', () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota exceeded')
+    })
+    expect(saveLayout(LAYOUT)).toBe(false)
+    setItem.mockRestore()
   })
 })
 

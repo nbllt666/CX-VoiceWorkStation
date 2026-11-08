@@ -16,6 +16,8 @@ interface ComposerState {
   selection: Selection
   loading: boolean
   error: string | null
+  /** 编辑冲突（HTTP 409）：由工具栏统一弹窗处理，避免静默丢失 */
+  conflict: boolean
   /** 应用服务端 CommandResult（成功后同步快照与 version） */
   applyCommandResult: (result: CommandResult) => void
   setDraft: (draftId: string, score: Score, version: number) => void
@@ -23,8 +25,10 @@ interface ComposerState {
   selectTrack: (trackId: string) => void
   selectNote: (trackId: string, noteIndex: number | null) => void
   selectChord: (chordIndex: number | null) => void
+  clearSelection: () => void
   setLoading: (loading: boolean) => void
   setError: (error: string | null) => void
+  setConflict: (conflict: boolean) => void
   clear: () => void
 }
 
@@ -43,11 +47,15 @@ export const useComposerStore = create<ComposerState>((set) => ({
   selection: EMPTY_SELECTION,
   loading: false,
   error: null,
+  conflict: false,
 
   applyCommandResult: (result) =>
     set((state) => {
       if (!result.success) {
-        return { error: result.error?.message ?? '命令执行失败' }
+        return {
+          error: result.error?.message ?? '命令执行失败',
+          conflict: state.conflict || result.error?.code === 'CONFLICT',
+        }
       }
       // version 守卫：过期响应整包丢弃，避免旧快照覆盖新编辑
       if (isStaleVersion(state.version, result.version)) {
@@ -59,11 +67,19 @@ export const useComposerStore = create<ComposerState>((set) => ({
         version: result.version ?? state.version,
         updatedAt: new Date().toISOString(),
         error: null,
+        conflict: false,
       }
     }),
 
   setDraft: (draftId, score, version) =>
-    set({ draftId, score, version, updatedAt: new Date().toISOString(), error: null }),
+    set({
+      draftId,
+      score,
+      version,
+      updatedAt: new Date().toISOString(),
+      error: null,
+      conflict: false,
+    }),
 
   setScore: (score) => set({ score, updatedAt: new Date().toISOString() }),
 
@@ -87,11 +103,27 @@ export const useComposerStore = create<ComposerState>((set) => ({
     })
   },
 
+  clearSelection: () => {
+    set({ selection: EMPTY_SELECTION })
+    broadcastUi({ type: 'selection', value: EMPTY_SELECTION })
+  },
+
   setLoading: (loading) => set({ loading }),
 
   setError: (error) => set({ error }),
 
-  clear: () => set({ draftId: null, score: null, version: 0, updatedAt: null, selection: EMPTY_SELECTION, error: null }),
+  setConflict: (conflict) => set({ conflict }),
+
+  clear: () =>
+    set({
+      draftId: null,
+      score: null,
+      version: 0,
+      updatedAt: null,
+      selection: EMPTY_SELECTION,
+      error: null,
+      conflict: false,
+    }),
 }))
 
 // 接收其他标签的选中状态（仅 UI 同步，不广播回去）

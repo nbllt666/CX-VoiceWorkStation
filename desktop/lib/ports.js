@@ -68,6 +68,35 @@ function httpHealth(port, timeoutMs = 1200, host = '127.0.0.1') {
   });
 }
 
+/** GET 任意路径；ok 仅代表 HTTP 200。用于「端口可导航」探测（如 /ui/ 首帧可达）。 */
+function httpProbe(port, probePath = '/', timeoutMs = 1000, host = '127.0.0.1') {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (payload) => {
+      if (settled) return;
+      settled = true;
+      resolve(payload);
+    };
+    const request = http.get(
+      { host, port, path: probePath, timeout: timeoutMs, headers: { Accept: 'text/html' } },
+      (response) => {
+        // 只关心状态码；丢弃响应体避免内存占用
+        response.resume();
+        response.on('end', () => {
+          finish({ ok: response.statusCode === 200, status: response.statusCode || 0 });
+        });
+      },
+    );
+    request.on('timeout', () => {
+      request.destroy();
+      finish({ ok: false, status: 0, error: 'timeout' });
+    });
+    request.on('error', (error) => {
+      finish({ ok: false, status: 0, error: error.code || error.message });
+    });
+  });
+}
+
 function portSequence(range) {
   const ports = [];
   for (let port = range.start; port <= range.end; port += 1) ports.push(port);
@@ -85,4 +114,4 @@ async function inspectPorts(range) {
   return result;
 }
 
-module.exports = { probeTcp, httpHealth, portSequence, inspectPorts };
+module.exports = { probeTcp, httpHealth, httpProbe, portSequence, inspectPorts };

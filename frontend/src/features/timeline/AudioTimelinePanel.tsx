@@ -7,6 +7,8 @@ import { useEffect, useState } from 'react'
 import { Plus, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { cn } from '@/lib/cn'
+import { useI18n } from '@/i18n'
+import { useSharedTransportOptional } from '@/features/compose/music/TransportProvider'
 import type { TimelineApi } from './api'
 import { TimelineEditor } from './TimelineEditor'
 import { useProjectStore } from './useProjectStore'
@@ -17,17 +19,30 @@ export interface AudioTimelinePanelProps {
 }
 
 export function AudioTimelinePanel({ api, className }: AudioTimelinePanelProps) {
+  const { t } = useI18n()
   const project = useProjectStore((state) => state.project)
   const projects = useProjectStore((state) => state.projects)
   const loading = useProjectStore((state) => state.loading)
   const loadProjects = useProjectStore((state) => state.loadProjects)
   const openProject = useProjectStore((state) => state.openProject)
   const createProject = useProjectStore((state) => state.createProject)
+  const setPlayhead = useProjectStore((state) => state.setPlayhead)
+  const transport = useSharedTransportOptional()
   const [title, setTitle] = useState('')
 
   useEffect(() => {
     void loadProjects(api)
   }, [api, loadProjects])
+
+  const beat = transport?.beat ?? 0
+  const bpm = transport?.bpm ?? 120
+  const scorePlayheadSeconds = transport ? (beat * 60) / Math.max(1, bpm) : null
+
+  // 共享 transport 播放时，把谱面拍位换算为秒驱动时间线播放头（4.6 同步）
+  useEffect(() => {
+    if (!transport?.playing) return
+    setPlayhead((beat * 60) / Math.max(1, bpm))
+  }, [transport?.playing, beat, bpm, setPlayhead])
 
   const currentInList = project ? projects.some((item) => item.id === project.id) : true
 
@@ -43,6 +58,14 @@ export function AudioTimelinePanel({ api, className }: AudioTimelinePanelProps) 
           <p className="mt-0.5 text-[11px] leading-4 text-muted">
             多轨导入/录制 · 切割修剪 · 淡入淡出/增益 · 静音独奏 · 本地监听 · 服务端混音导出
           </p>
+          {transport ? (
+            <p
+              className="mt-0.5 font-mono text-[10px] text-accent"
+              data-testid="timeline-score-playhead"
+            >
+              {t('compose.timelineSync', { beat: Math.round(beat * 100) / 100 })}
+            </p>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -98,7 +121,12 @@ export function AudioTimelinePanel({ api, className }: AudioTimelinePanelProps) 
         </p>
       ) : null}
 
-      <TimelineEditor api={api} className="min-h-0 flex-1 rounded-lg border border-border" />
+      <TimelineEditor
+        api={api}
+        className="min-h-0 flex-1 rounded-lg border border-border"
+        scorePlayheadSeconds={scorePlayheadSeconds}
+        onSeekSeconds={(seconds) => transport?.seek((seconds * Math.max(1, bpm)) / 60)}
+      />
     </div>
   )
 }

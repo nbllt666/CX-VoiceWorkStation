@@ -3,6 +3,7 @@ import { Panel } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { useComposerStore } from '@/stores/composerStore'
 import { useComposerCommands } from '@/features/compose/useComposerCommands'
+import { useSharedTransportOptional } from '@/features/compose/music/TransportProvider'
 import { InspectorEditor } from '@/features/compose/InspectorEditor'
 import type { ValidationState } from '@/features/compose/ValidationPanel'
 import type { CommandCall } from '@/features/compose/music/commands'
@@ -24,6 +25,7 @@ export function InspectorPanel() {
   const selection = useComposerStore((state) => state.selection)
   const selectNote = useComposerStore((state) => state.selectNote)
   const commands = useComposerCommands()
+  const transport = useSharedTransportOptional()
   const [validation, setValidation] = useState<ValidationState>(EMPTY_VALIDATION)
 
   useEffect(() => {
@@ -63,7 +65,7 @@ export function InspectorPanel() {
       <InspectorEditor
         score={score}
         selection={selection}
-        disabled={commands.busy}
+        disabled={commands.busy || Boolean(transport?.playing)}
         validation={validation}
         onValidate={() => void handleValidate()}
         onUpdateNote={(trackId, noteIndex, patch) =>

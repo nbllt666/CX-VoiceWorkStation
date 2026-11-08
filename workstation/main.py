@@ -71,6 +71,13 @@ async def _shutdown_resources():
     except Exception as e:
         logger.warning(f"Shutdown: failed to stop CXFC registration: {e}")
 
+    # 终止残留的引擎安装子进程并清空任务表（尽力清理，不阻塞关闭）
+    try:
+        from workstation.services.svc import install_manager
+        await install_manager.shutdown_install_manager()
+    except Exception as e:
+        logger.warning(f"Shutdown: failed to stop SVC install tasks: {e}")
+
 
 def create_app() -> FastAPI:
     settings = get_settings()

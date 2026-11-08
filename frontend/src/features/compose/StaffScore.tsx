@@ -32,7 +32,7 @@ import {
   xForBeat,
 } from './music/scoreLayout'
 import type { ScoreRow } from './music/scoreLayout'
-import { drumPitchToPitchName, durationFromBeats, midiToPitch, parsePitch, toVexKey } from './music/pitch'
+import { drumPitchToPitchName, durationFromBeats, parsePitch, toVexKey } from './music/pitch'
 
 const NOTE_LEFT = 44
 const NOTE_RIGHT_PAD = 36
@@ -47,13 +47,12 @@ const TRACK_CLICK_TOP_OFFSET = 12
 const TRACK_CLICK_HEIGHT = 56
 const BEAT_PX = 56
 
-const INSERT_PITCHES: string[] = Array.from({ length: 37 }, (_, index) => midiToPitch(48 + index))
-const INSERT_BEATS: Array<{ value: number; label: string }> = [
-  { value: 4, label: '4' },
-  { value: 2, label: '2' },
-  { value: 1, label: '1' },
-  { value: 0.5, label: '1/2' },
-  { value: 0.25, label: '1/4' },
+const INSERT_BEATS: Array<{ value: number; key: 'compose.durationWhole' | 'compose.durationHalf' | 'compose.durationQuarter' | 'compose.durationEighth' | 'compose.durationSixteenth' }> = [
+  { value: 4, key: 'compose.durationWhole' },
+  { value: 2, key: 'compose.durationHalf' },
+  { value: 1, key: 'compose.durationQuarter' },
+  { value: 0.5, key: 'compose.durationEighth' },
+  { value: 0.25, key: 'compose.durationSixteenth' },
 ]
 
 export interface AddNoteInput {
@@ -70,15 +69,27 @@ export interface MoveNoteInput {
   pitch?: string
 }
 
+export interface SetDurationInput {
+  trackId: string
+  noteIndex: number
+  beats: number
+}
+
 export interface StaffScoreProps {
   score: Score
   selection: Selection
   beat?: number
   beatsPerRow?: number
+  /** 播放中：禁止新增/拖动/改时值，但仍允许选择与定位 */
+  disabled?: boolean
+  /** 播放时谱面自动跟随 */
+  follow?: boolean
+  onSeek?: (beat: number) => void
   onSelectNote: (trackId: string, noteIndex: number) => void
   onSelectChord: (index: number) => void
   onAddNote: (input: AddNoteInput) => void
   onMoveNote: (input: MoveNoteInput) => void
+  onSetDuration?: (input: SetDurationInput) => void
   onEditLyric: (noteIndex: number, lyric: string) => void
 }
 
@@ -87,21 +98,46 @@ export function StaffScore({
   selection,
   beat = 0,
   beatsPerRow = DEFAULT_BEATS_PER_ROW,
+  disabled = false,
+  follow = true,
+  onSeek,
   onSelectNote,
   onSelectChord,
   onAddNote,
   onMoveNote,
+  onSetDuration,
   onEditLyric,
 }: StaffScoreProps) {
   const { t } = useI18n()
   const [zoom, setZoom] = useState(1)
-  const [insertPitch, setInsertPitch] = useState('C4')
   const [insertBeats, setInsertBeats] = useState(1)
   const rows = useMemo(() => buildScoreRows(score, beatsPerRow), [score, beatsPerRow])
+  const rowRefs = useRef<Record<number, HTMLDivElement | null>>({})
+  const lastFollowRowRef = useRef<number | null>(null)
 
   const changeZoom = (delta: number) => {
     setZoom((value) => Math.min(1.8, Math.max(0.7, Math.round((value + delta) * 10) / 10)))
   }
+
+  const activeRow = rows.find((row) => beat >= row.start && beat < row.end) ?? rows[rows.length - 1]
+
+  useEffect(() => {
+    if (!follow || !activeRow) return
+    if (lastFollowRowRef.current === activeRow.index) return
+    lastFollowRowRef.current = activeRow.index
+    const element = rowRefs.current[activeRow.index]
+    if (element && typeof element.scrollIntoView === 'function') {
+      element.scrollIntoView({ block: 'nearest' })
+    }
+  }, [follow, activeRow])
+
+  const selectedNote = selection.noteIndex === null
+    ? undefined
+    : selection.trackId === 'melody'
+      ? score.melody[selection.noteIndex]
+      : score.accompaniment_tracks?.find((track) => track.id === selection.trackId)?.events?.[
+          selection.noteIndex
+        ]
 
   return (
     <div className="flex min-h-0 flex-col gap-2" aria-label={t('compose.score')}>
@@ -129,38 +165,52 @@ export function StaffScore({
         </span>
 
         <label className="flex items-center gap-1 text-muted">
-          {t('compose.insertPitch')}
+          {t('compose.insertDuration')}
           <select
-            aria-label={t('compose.insertPitch')}
+            aria-label={t('compose.insertDuration')}
             className="h-6 rounded border border-border bg-surface px-1 font-mono text-[11px] text-fg"
-            value={insertPitch}
-            onChange={(event) => setInsertPitch(event.target.value)}
+            value={insertBeats}
+            onChange={(event) => setInsertBeats(Number(event.target.value))}
           >
-            {INSERT_PITCHES.map((pitch) => (
-              <option key={pitch} value={pitch}>
-                {pitch}
+            {INSERT_BEATS.map((item) => (
+              <option key={item.key} value={item.value}>
+                {t(item.key)}
               </option>
             ))}
           </select>
         </label>
 
         <label className="flex items-center gap-1 text-muted">
-          {t('compose.insertBeats')}
+          {t('compose.duration')}
           <select
-            aria-label={t('compose.insertBeats')}
-            className="h-6 rounded border border-border bg-surface px-1 font-mono text-[11px] text-fg"
-            value={insertBeats}
-            onChange={(event) => setInsertBeats(Number(event.target.value))}
+            aria-label={t('compose.duration')}
+            data-testid="staff-duration-select"
+            className="h-6 rounded border border-border bg-surface px-1 font-mono text-[11px] text-fg disabled:opacity-50"
+            value={selectedNote?.beats ?? ''}
+            disabled={!selectedNote || disabled || !onSetDuration}
+            onChange={(event) => {
+              if (selection.noteIndex === null) return
+              onSetDuration?.({
+                trackId: selection.trackId,
+                noteIndex: selection.noteIndex,
+                beats: Number(event.target.value),
+              })
+            }}
           >
+            <option value="" disabled>
+              {t('compose.duration')}
+            </option>
             {INSERT_BEATS.map((item) => (
-              <option key={item.label} value={item.value}>
-                {item.label}
+              <option key={item.key} value={item.value}>
+                {t(item.key)}
               </option>
             ))}
           </select>
         </label>
 
-        <span className="ml-auto text-[10px] text-muted/80">{t('compose.staffHint')}</span>
+        <span className="ml-auto text-[10px] text-muted/80">
+          {disabled ? t('compose.playingLocked') : t('compose.staffHint')}
+        </span>
       </div>
 
       <div
@@ -178,8 +228,12 @@ export function StaffScore({
               timeSignature={score.time_signature ?? '4/4'}
               selection={selection}
               beat={beat}
-              insertPitch={insertPitch}
               insertBeats={insertBeats}
+              disabled={disabled}
+              onSeek={onSeek}
+              registerRef={(element) => {
+                rowRefs.current[row.index] = element
+              }}
               onSelectNote={onSelectNote}
               onSelectChord={onSelectChord}
               onAddNote={onAddNote}
@@ -200,8 +254,10 @@ interface ScoreRowViewProps {
   timeSignature: string
   selection: Selection
   beat: number
-  insertPitch: string
   insertBeats: number
+  disabled: boolean
+  registerRef: (element: HTMLDivElement | null) => void
+  onSeek?: (beat: number) => void
   onSelectNote: (trackId: string, noteIndex: number) => void
   onSelectChord: (index: number) => void
   onAddNote: (input: AddNoteInput) => void
@@ -232,8 +288,10 @@ function ScoreRowView({
   timeSignature,
   selection,
   beat,
-  insertPitch,
   insertBeats,
+  disabled,
+  registerRef,
+  onSeek,
   onSelectNote,
   onSelectChord,
   onAddNote,
@@ -280,14 +338,21 @@ function ScoreRowView({
       const noteIndex = findNoteIndexAtBeat(row.melody, targetBeat)
       if (noteIndex !== null) {
         onSelectNote('melody', noteIndex)
-        dragRef.current = { trackId: 'melody', noteIndex, startX: x, startY: y, moved: false }
-        event.currentTarget.setPointerCapture?.(event.pointerId)
+        if (!disabled) {
+          dragRef.current = { trackId: 'melody', noteIndex, startX: x, startY: y, moved: false }
+          event.currentTarget.setPointerCapture?.(event.pointerId)
+        }
+        return
+      }
+      // 播放中：空白点击只定位，不新增
+      if (disabled) {
+        onSeek?.(targetBeat)
         return
       }
       onAddNote({
         trackId: 'melody',
         beat: targetBeat,
-        pitch: insertPitch,
+        pitch: pitchFromY(y, MELODY_CLICK_TOP, MELODY_CLICK_HEIGHT),
         beats: insertBeats,
       })
       return
@@ -302,8 +367,14 @@ function ScoreRowView({
     )
     if (noteIndex !== null) {
       onSelectNote(track.id, noteIndex)
-      dragRef.current = { trackId: track.id, noteIndex, startX: x, startY: y, moved: false }
-      event.currentTarget.setPointerCapture?.(event.pointerId)
+      if (!disabled) {
+        dragRef.current = { trackId: track.id, noteIndex, startX: x, startY: y, moved: false }
+        event.currentTarget.setPointerCapture?.(event.pointerId)
+      }
+      return
+    }
+    if (disabled) {
+      onSeek?.(targetBeat)
       return
     }
     onAddNote({
@@ -342,9 +413,11 @@ function ScoreRowView({
 
   return (
     <div
+      ref={registerRef}
       className="relative border-b border-border/60 last:border-b-0"
       style={{ width, minHeight: height }}
       data-testid={`score-row-${row.index}`}
+      data-disabled={disabled || undefined}
     >
       <div className="absolute left-1 top-1 text-[10px] font-mono text-muted/70">
         {row.index + 1}
@@ -406,6 +479,7 @@ function ScoreRowView({
                 type="text"
                 maxLength={8}
                 defaultValue={note.lyric}
+                disabled={disabled}
                 aria-label={t('compose.lyricInput', { index: note.index })}
                 placeholder={t('compose.lyricPlaceholder')}
                 className="h-5 w-7 rounded border border-border bg-surface px-1 text-center text-[10px] text-fg"

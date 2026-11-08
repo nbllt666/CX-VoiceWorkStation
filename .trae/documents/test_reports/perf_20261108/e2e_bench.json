@@ -1,0 +1,161 @@
+{
+  "task": "T14 性能预算与优化证据",
+  "requirement": "R22",
+  "generated_at": "2026-11-08T05:48:45.502Z",
+  "environment": {
+    "browser": "C:\\Users\\NBLLT666\\AppData\\Local\\ms-playwright\\chromium-1248\\chrome-win64\\chrome.exe",
+    "browser_source": "playwright-matching",
+    "server": "vite dev server（非生产 /ui/ 构建）",
+    "base_url": "http://127.0.0.1:5173",
+    "playwright_config": "frontend/playwright.config.ts"
+  },
+  "budgets": {
+    "firstScreen500_8Ms": 800,
+    "firstScreen2000_16Ms": 2500,
+    "scrollFps": 45,
+    "dragFps": 55,
+    "heapMb": 400
+  },
+  "results": {
+    "real_app": {
+      "first_screen_tti_ms": 694.2,
+      "navigation_timing": {
+        "name": "http://127.0.0.1:5173/",
+        "entryType": "navigation",
+        "startTime": 0,
+        "duration": 399.40000000596046,
+        "navigationId": 5256,
+        "initiatorType": "navigation",
+        "deliveryType": "",
+        "nextHopProtocol": "http/1.1",
+        "renderBlockingStatus": "non-blocking",
+        "contentType": "text/html",
+        "contentEncoding": "",
+        "workerStart": 0,
+        "workerRouterEvaluationStart": 0,
+        "workerCacheLookupStart": 0,
+        "workerMatchedSourceType": "",
+        "workerFinalSourceType": "",
+        "redirectStart": 0,
+        "redirectEnd": 0,
+        "fetchStart": 0.5999999940395355,
+        "domainLookupStart": 0.5999999940395355,
+        "domainLookupEnd": 0.5999999940395355,
+        "connectStart": 0.5999999940395355,
+        "secureConnectionStart": 0,
+        "connectEnd": 0.5999999940395355,
+        "requestStart": 1.5,
+        "responseStart": 5.0999999940395355,
+        "firstInterimResponseStart": 0,
+        "finalResponseHeadersStart": 5.0999999940395355,
+        "responseEnd": 5.4000000059604645,
+        "transferSize": 1006,
+        "encodedBodySize": 706,
+        "decodedBodySize": 706,
+        "responseStatus": 200,
+        "serverTiming": [],
+        "unloadEventStart": 0,
+        "unloadEventEnd": 0,
+        "domInteractive": 19.599999994039536,
+        "domContentLoadedEventStart": 351.90000000596046,
+        "domContentLoadedEventEnd": 354.79999999701977,
+        "domComplete": 399.29999999701977,
+        "loadEventStart": 399.29999999701977,
+        "loadEventEnd": 399.40000000596046,
+        "type": "navigate",
+        "redirectCount": 0,
+        "activationStart": 0,
+        "criticalCHRestart": 0,
+        "notRestoredReasons": null,
+        "confidence": {
+          "randomizedTriggerRate": 0.4994798,
+          "value": "low"
+        }
+      },
+      "keyboard_interaction_ms": 48.2,
+      "note": "dev server 口径，含 Vite 模块加载；生产 /ui/ 构建门禁在 T15 复测"
+    },
+    "harness_500x8": {
+      "fixture": "500x8",
+      "ready": true,
+      "interactiveMs": 300.5,
+      "layoutMs": 1.5999999940395355,
+      "rows": 8,
+      "noteEvents": 500,
+      "heapUsedMb": 13.3,
+      "scroll": {
+        "fps": 104.9,
+        "frames": 40,
+        "durationMs": 381.2,
+        "maxFrameMs": 10.6
+      },
+      "drag": {
+        "fps": 106,
+        "frames": 15,
+        "durationMs": 141.5,
+        "maxFrameMs": 11.7
+      },
+      "interaction": {
+        "moveCalls": 1,
+        "dragGestureMs": 127,
+        "heapUsedMbAfter": 14.6
+      },
+      "heap_samples_mb": [
+        14.6,
+        14.7,
+        14.7
+      ],
+      "heap_peak_mb": 14.7,
+      "checks": {
+        "first_screen_pass": true,
+        "first_screen_budget_ms": 800,
+        "first_screen_scope": "dev server 口径（含 Vite 模块加载），生产 /ui/ 构建待 T15 复测",
+        "scroll_fps_pass": true,
+        "drag_fps_pass": true,
+        "js_heap_pass": true,
+        "memory_scope": "Performance.memory JS 堆（采样 3 次峰值）；浏览器进程 RSS 未测"
+      }
+    },
+    "harness_2000x16": {
+      "fixture": "2000x16",
+      "ready": true,
+      "interactiveMs": 360.6,
+      "layoutMs": 7.899999991059303,
+      "rows": 32,
+      "noteEvents": 2000,
+      "heapUsedMb": 16.6,
+      "scroll": {
+        "fps": 100.5,
+        "frames": 40,
+        "durationMs": 398.2,
+        "maxFrameMs": 10.6
+      },
+      "drag": {
+        "fps": 106.5,
+        "frames": 15,
+        "durationMs": 140.8,
+        "maxFrameMs": 12.8
+      },
+      "interaction": {
+        "moveCalls": 1,
+        "dragGestureMs": 127.4,
+        "heapUsedMbAfter": 19.9
+      },
+      "heap_samples_mb": [
+        19.9,
+        19.9,
+        19.9
+      ],
+      "heap_peak_mb": 19.9,
+      "checks": {
+        "first_screen_pass": true,
+        "first_screen_budget_ms": 2500,
+        "first_screen_scope": "dev server 口径（含 Vite 模块加载），生产 /ui/ 构建待 T15 复测",
+        "scroll_fps_pass": true,
+        "drag_fps_pass": true,
+        "js_heap_pass": true,
+        "memory_scope": "Performance.memory JS 堆（采样 3 次峰值）；浏览器进程 RSS 未测"
+      }
+    }
+  }
+}

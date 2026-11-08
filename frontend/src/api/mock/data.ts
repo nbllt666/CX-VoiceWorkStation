@@ -16,6 +16,7 @@ import type {
   SvcDiagnostic,
   SvcEngine,
   SvcEngineModel,
+  SvcInstallTask,
   TaskInfo,
   VoiceRefCard,
   VoiceRefSummary,
@@ -78,6 +79,9 @@ export const MOCK_SCORE: Score = {
 export interface MockDraftRecord {
   summary: DraftSummary
   score: Score
+  /** 最小 undo/redo 栈：供 E2E 验证编辑闭环，不参与生产逻辑 */
+  undoStack: Score[]
+  redoStack: Score[]
 }
 
 export interface MockTaskRecord {
@@ -96,6 +100,8 @@ function seedDraft(id: string, title: string, version: number, updatedAt: string
   mockDrafts[id] = {
     summary: { draft_id: id, title, version, updated_at: updatedAt },
     score,
+    undoStack: [],
+    redoStack: [],
   }
 }
 
@@ -376,6 +382,105 @@ export const mockEngineModels: Record<string, SvcEngineModel[]> = {
       exists: false,
     },
   ],
+}
+
+/** 安装步骤脚本：每次 GET 推进一步，全部完成即 succeeded。 */
+export const MOCK_INSTALL_STEPS: readonly string[] = [
+  'clone',
+  'venv',
+  'pip',
+  'weights',
+  'manifest',
+]
+
+const mockInstallTasks: Record<string, SvcInstallTask> = {}
+
+let mockInstallSeq = 0
+
+function copyInstallTask(task: SvcInstallTask): SvcInstallTask {
+  return JSON.parse(JSON.stringify(task)) as SvcInstallTask
+}
+
+function markMockEngineReady(engineId: string): void {
+  const engine = mockEngines.find((item) => item.id === engineId)
+  if (!engine) return
+  engine.ready = true
+  engine.reasons = []
+  engine.models_count = Math.max(1, engine.models_count)
+}
+
+function latestStepStatus(task: SvcInstallTask, step: string): string | undefined {
+  for (let index = task.events.length - 1; index >= 0; index -= 1) {
+    const event = task.events[index]
+    if (event.event === 'step' && event.step === step) return event.status
+  }
+  return undefined
+}
+
+/** 每次 GET 推进一步：当前 running 步骤转 ok，下一个转 running；末尾转 succeeded。 */
+function advanceMockInstall(task: SvcInstallTask): void {
+  const runningStep = MOCK_INSTALL_STEPS.find((step) => latestStepStatus(task, step) === 'running')
+  if (!runningStep) {
+    task.events.push({ event: 'step', step: MOCK_INSTALL_STEPS[0], status: 'running' })
+    return
+  }
+  for (let index = task.events.length - 1; index >= 0; index -= 1) {
+    const event = task.events[index]
+    if (event.event === 'step' && event.step === runningStep) {
+      event.status = 'ok'
+      break
+    }
+  }
+  const next = MOCK_INSTALL_STEPS[MOCK_INSTALL_STEPS.indexOf(runningStep) + 1]
+  if (next) {
+    task.events.push({ event: 'step', step: next, status: 'running' })
+    return
+  }
+  task.status = 'succeeded'
+  task.exit_code = 0
+  task.finished_at = '2026-11-08T12:05:00+08:00'
+  task.log_tail.push('[INFO] mock install finished')
+  markMockEngineReady(task.engine)
+}
+
+/** 触发 Mock 安装：运行中复用同一 task_id，结束态重新安装。 */
+export function startMockInstall(engineId: string): SvcInstallTask {
+  const current = mockInstallTasks[engineId]
+  if (current && current.status === 'running') return copyInstallTask(current)
+  mockInstallSeq += 1
+  const task: SvcInstallTask = {
+    engine: engineId,
+    task_id: `mock-install-${engineId}-${mockInstallSeq}`,
+    status: 'running',
+    events: [{ event: 'plan', plan: { engine: engineId, steps: [...MOCK_INSTALL_STEPS] } }],
+    log_tail: [`[INFO] mock install started: ${engineId}`],
+    exit_code: null,
+    error: null,
+    started_at: '2026-11-08T12:00:00+08:00',
+    finished_at: null,
+  }
+  mockInstallTasks[engineId] = task
+  return copyInstallTask(task)
+}
+
+/** Mock 安装状态：无任务为 idle；running 时每次查询推进一步。 */
+export function getMockInstallStatus(engineId: string): SvcInstallTask {
+  const task = mockInstallTasks[engineId]
+  if (!task) {
+    return {
+      engine: engineId,
+      task_id: null,
+      status: 'idle',
+      events: [],
+      log_tail: [],
+      exit_code: null,
+      error: null,
+      started_at: null,
+      finished_at: null,
+    }
+  }
+  if (task.status === 'running') advanceMockInstall(task)
+  return copyInstallTask(task)
 }
 
 export const mockDiagnostics: SvcDiagnostic[] = [

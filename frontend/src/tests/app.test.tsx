@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { App } from '@/app/App'
 
 describe('App 壳', () => {
-  it('渲染顶部走带条、8 个 Tab 与健康状态', async () => {
+  it('渲染品牌、8 个 Tab 与健康状态', async () => {
     render(<App />)
 
     expect(screen.getByRole('tablist')).toBeInTheDocument()

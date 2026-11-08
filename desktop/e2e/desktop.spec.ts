@@ -721,3 +721,101 @@ test('托盘图标点击与右键菜单（SKIP：无桌面交互会话）', asyn
       + '关窗隐藏到托盘的行为已由「桌面壳启动后端、关窗入托盘、退出无残留」用例断言',
   );
 });
+
+/**
+ * 用例 8：冷启动 3 秒内直达主界面（spec: 桌面启动 3 秒内显示主界面）。
+ * 起点 = Electron spawn 时间戳（主进程内 `Date.now() - process.uptime()`，不含 Playwright 握手）；
+ * 终点 = 主窗口 /ui/ did-finish-load 且 isVisible()=true。
+ */
+const RANGE_TIMING: PortRange = [8481, 8489];
+
+interface StartupTiming {
+  processStartMs: number;
+  navigableAt: number | null;
+  uiLoadedAt: number | null;
+  totalMs: number | null;
+  backendNavigableMs: number | null;
+}
+
+async function readTiming(app: ElectronApplication): Promise<StartupTiming | null> {
+  try {
+    return await app.evaluate(
+      () => (globalThis as any).__CX_DESKTOP__?.getState()?.timing || null,
+    );
+  } catch (_error) {
+    return null;
+  }
+}
+
+/** 等待主进程记录 /ui/ 首帧完成（totalMs 非空）。 */
+async function waitUiTiming(app: ElectronApplication, timeoutMs = 90000): Promise<StartupTiming | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const timing = await readTiming(app);
+    if (timing && timing.totalMs !== null) return timing;
+    await sleep(100);
+  }
+  return readTiming(app);
+}
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+}
+
+/** 主窗口是否已显示且 URL 为 /ui/。 */
+async function uiWindowVisible(app: ElectronApplication): Promise<boolean> {
+  return app.evaluate(
+    ({ BrowserWindow }) => BrowserWindow.getAllWindows()
+      .some((win) => win.isVisible() && /\/ui\//.test(win.webContents.getURL())),
+  );
+}
+
+test('冷启动 3 秒内直达主界面（3 次冷启动计时）', async () => {
+  test.setTimeout(600000);
+  const samples: Array<{ total: number; navigable: number | null; ui: number }> = [];
+  try {
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const launched = await launchDesktop(RANGE_TIMING, { CXO_VWS_DESKTOP_SKIP_SETUP: '1' });
+      const { app } = launched;
+      try {
+        const timing = await waitUiTiming(app, 90000);
+        expect(timing, `第 ${attempt} 次冷启动应完成 /ui/ 首帧`).not.toBeNull();
+        const mark = timing as StartupTiming;
+        expect(mark.totalMs, '主进程应记录启动总耗时').not.toBeNull();
+
+        // 终点复核：主窗口 URL 为 /ui/ 且可见
+        const page = await app.firstWindow();
+        await expect
+          .poll(() => page.url(), { timeout: 20000 })
+          .toContain('/ui/');
+        await expect
+          .poll(() => uiWindowVisible(app), { timeout: 20000 })
+          .toBe(true);
+
+        const total = Number(mark.totalMs);
+        const ui = mark.uiLoadedAt !== null ? mark.uiLoadedAt - mark.processStartMs : total;
+        samples.push({ total, navigable: mark.backendNavigableMs, ui });
+        evidence(
+          `case8 attempt=${attempt} spawnToUi=${total}ms `
+            + `backendNavigable=${mark.backendNavigableMs === null ? '未记录' : `${mark.backendNavigableMs}ms`} `
+            + `uiFirstFrame=${ui}ms url=${page.url()}`,
+        );
+      } finally {
+        await closeDesktop(launched);
+        for (const pid of findBackendPidsInRange(RANGE_TIMING)) killProcessTree(pid);
+      }
+    }
+
+    const totals = samples.map((item) => item.total);
+    const mid = median(totals);
+    const max = Math.max(...totals);
+    evidence(`case8 SUMMARY totals=[${totals.join(',')}]ms median=${mid}ms max=${max}ms`);
+    expect(mid, `3 次冷启动中位数=${mid}ms 应 ≤3000ms`).toBeLessThanOrEqual(3000);
+    expect(max, `单次冷启动最大值=${max}ms 应 ≤3300ms`).toBeLessThanOrEqual(3300);
+    evidence('case8 PASS 冷启动 3 秒内直达主界面');
+  } finally {
+    for (const pid of findBackendPidsInRange(RANGE_TIMING)) killProcessTree(pid);
+  }
+});

@@ -12,7 +12,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { EventEmitter } = require('events');
 
-const { httpHealth, probeTcp, portSequence } = require('./ports');
+const { httpHealth, httpProbe, probeTcp, portSequence } = require('./ports');
 const { resolveInterpreter } = require('./python');
 
 const STATES = Object.freeze({
@@ -27,6 +27,12 @@ const READY_POLL_MS = 800;
 const MONITOR_INTERVAL_MS = 5000;
 const MONITOR_TIMEOUT_MS = 2000;
 const MONITOR_FAILURES = 3;
+/**
+ * 「可导航」探测间隔：TCP/HTTP 一旦可访问即通知窗口导航，不等 /health READY。
+ * 短间隔仅为尽快发现，单个探测有超时上限，不会拖慢状态机。
+ */
+const NAVIGABLE_POLL_MS = 120;
+const NAVIGABLE_PROBE_TIMEOUT_MS = 800;
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -77,6 +83,9 @@ class BackendManager extends EventEmitter {
     this.reused = false;
     this.lastError = null;
     this.python = null;
+    // 「端口可导航」（GET /ui/ 返回 200）——早于 /health READY，供窗口抢先导航
+    this.navigable = false;
+    this.navigableAt = null;
 
     this.generation = 0;
     this.stopping = false;
@@ -87,6 +96,7 @@ class BackendManager extends EventEmitter {
     this.monitorTimer = null;
     this.restartTimer = null;
     this.startupTimer = null;
+    this.navigableTimer = null;
   }
 
   snapshot() {
@@ -97,6 +107,8 @@ class BackendManager extends EventEmitter {
       pid: this.pid,
       owned: this.owned,
       reused: this.reused,
+      navigable: this.navigable,
+      navigableAt: this.navigableAt,
       url: this.port ? `http://127.0.0.1:${this.port}/ui/` : null,
       healthUrl: this.port ? `http://127.0.0.1:${this.port}/health` : null,
       lastError: this.lastError,
@@ -153,6 +165,8 @@ class BackendManager extends EventEmitter {
     if (this.stopping) return;
     const generation = ++this.generation;
     this._clearTimers();
+    this.navigable = false;
+    this.navigableAt = null;
     this.setState(STATES.STARTING, '正在启动后端');
 
     if (!this.python || !this.python.exe) {
@@ -187,6 +201,8 @@ class BackendManager extends EventEmitter {
         this.reused = true;
         this.lastError = null;
         this.logger.info(`复用已有实例：端口 ${port}（pid=${this.pid || '未知'}）`, 'desktop');
+        this.navigable = true;
+        this.navigableAt = Date.now();
         this.setState(STATES.READY, '复用已有后端实例');
         this._startMonitor(generation);
         return;
@@ -283,6 +299,42 @@ class BackendManager extends EventEmitter {
     });
 
     this._pollReady(generation);
+    this._pollNavigable(generation);
+  }
+
+  /**
+   * 端口可导航探测：TCP 可连且 GET /ui/ 返回 200 即 emit('navigable')，
+   * 不必等 /health 判定 READY。失败按 NAVIGABLE_POLL_MS 短间隔重试，
+   * 与 _pollReady 的状态机并行，不改变 READY/DEGRADED/DEAD 语义。
+   */
+  _pollNavigable(generation) {
+    const startedAt = Date.now();
+    const tick = async () => {
+      this.navigableTimer = null;
+      if (generation !== this.generation || this.stopping || this.navigable) return;
+      // 子进程退出后由 exit 处理器接管重启，避免对已死端口继续探测
+      if (!this.owned || !this.port) return;
+      const probe = await httpProbe(this.port, '/ui/', NAVIGABLE_PROBE_TIMEOUT_MS);
+      if (generation !== this.generation || this.stopping || this.navigable) return;
+      if (probe.ok) {
+        this.navigable = true;
+        this.navigableAt = Date.now();
+        const url = `http://127.0.0.1:${this.port}/ui/`;
+        this.logger.info(`后端端口可导航（${this.navigableAt - startedAt}ms）：${url}`, 'desktop');
+        this.emit('navigable', {
+          port: this.port,
+          url,
+          elapsedMs: this.navigableAt - startedAt,
+        });
+        return;
+      }
+      this.navigableTimer = setTimeout(() => {
+        tick().catch(() => {});
+      }, NAVIGABLE_POLL_MS);
+    };
+    this.navigableTimer = setTimeout(() => {
+      tick().catch(() => {});
+    }, 0);
   }
 
   _pollReady(generation) {
@@ -387,6 +439,10 @@ class BackendManager extends EventEmitter {
 
   _clearTimers() {
     this._stopMonitor();
+    if (this.navigableTimer) {
+      clearTimeout(this.navigableTimer);
+      this.navigableTimer = null;
+    }
     if (this.restartTimer) {
       clearTimeout(this.restartTimer);
       this.restartTimer = null;
@@ -401,6 +457,7 @@ class BackendManager extends EventEmitter {
     this.stopping = true;
     this.generation += 1;
     this._clearTimers();
+    this.navigable = false;
     const pid = this.pid;
     this.owned = false;
     this.reused = false;

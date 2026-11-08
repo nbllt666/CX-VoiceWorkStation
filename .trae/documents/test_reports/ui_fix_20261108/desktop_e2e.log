@@ -1,0 +1,55 @@
+
+> cx-voiceworkstation-desktop@0.1.0 test:e2e
+> playwright test --config playwright.config.ts
+
+
+Running 8 tests using 1 worker
+
+[2026-11-08T05:49:34.696Z] launch electron ports=8390-8400 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-oCVMse
+[2026-11-08T05:49:36.938Z] case1 READY port=8390 pid=20184 instanceId=3974d1ae-1701-485a-8925-9966ebaa74ae
+[2026-11-08T05:49:37.266Z] case1 PASS 关窗后窗口隐藏、应用与后端均存活
+[2026-11-08T05:49:39.013Z] case1 PASS 退出后端口不可达且无残留 uvicorn
+  ✓  1 e2e\desktop.spec.ts:330:1 › 桌面壳启动后端、关窗入托盘、退出无残留 (7.1s)
+[2026-11-08T05:49:42.035Z] launch electron ports=8410-8420 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-1uZVAi
+[2026-11-08T05:49:44.099Z] case2 第一实例持锁 hasSingleInstanceLock=true
+[2026-11-08T05:49:45.469Z] case2 第二实例退出 secondError=yes secondClosed=false
+[2026-11-08T05:49:45.475Z] case2 已有窗口重新显示 visible=true isFocused=true（无人值守会话 focus 不作硬断言）
+[2026-11-08T05:49:46.848Z] case2 PASS 后端唯一 pid=31216 port=8410，进程数=1
+  ✓  2 e2e\desktop.spec.ts:388:1 › 单实例：第二个实例退出并聚焦已有窗口，不新建后端 (8.1s)
+[2026-11-08T05:49:49.883Z] launch electron ports=8200-8205 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-CRtZvL
+[2026-11-08T05:49:52.789Z] case3 PASS 选中端口 8201（8200 已被外部占用），pid=25104，instance_id=89e5c10a-0d0e-4bc4-bf10-3cc3111f44c2 与桌面壳一致
+  ✓  3 e2e\desktop.spec.ts:482:1 › 端口占用自愈：8200 被外部服务占用时选择 8201+ (5.9s)
+[2026-11-08T05:49:55.790Z] launch electron ports=8430-8440 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-afVe94
+[2026-11-08T05:49:57.326Z] case4 kill backend pid=30440 port=8430
+[2026-11-08T05:50:03.157Z] case4 PASS 崩溃后新 pid=44864 port=8430，DEGRADED→READY 已记录
+  ✓  4 e2e\desktop.spec.ts:534:1 › 崩溃重启：杀掉后端子进程后 DEGRADED 恢复 READY (10.3s)
+[2026-11-08T05:50:06.172Z] launch electron ports=8450-8460 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-ci3w2K
+[2026-11-08T05:50:07.715Z] case5 attempt=1 kill pid=27028
+[2026-11-08T05:50:10.358Z] case5 attempt=2 kill pid=36544
+[2026-11-08T05:50:12.987Z] case5 attempt=3 kill pid=44764
+[2026-11-08T05:50:15.621Z] case5 attempt=4 kill pid=2672
+[2026-11-08T05:50:16.427Z] case5 PASS 熔断 state=DEAD detail=熔断 kills=27028,36544,44764,2672
+[2026-11-08T05:50:27.691Z] case5 PASS 10s 内未再次拉起后端（进程数=0）
+[2026-11-08T05:50:27.694Z] case5 PASS 诊断页已展示且日志含「触发熔断」
+  ✓  5 e2e\desktop.spec.ts:586:1 › 熔断：连续崩溃达到上限后进入 DEAD 且不再重启 (24.5s)
+[2026-11-08T05:50:30.711Z] launch electron ports=8470-8480 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-LZiwNB
+[2026-11-08T05:50:32.258Z] case6 日志存在 C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-LZiwNB\logs\app.log（1757 bytes，含后端 stdout/stderr）
+[2026-11-08T05:50:32.599Z] case6 PASS 诊断包写出 C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-LZiwNB\diagnostics\CX-VWS-diagnostics-20261108-135032.json（4153 bytes，密钥字段已脱敏）
+  ✓  6 e2e\desktop.spec.ts:656:1 › 日志与诊断：日志文件存在且诊断导出返回路径 (4.8s)
+[2026-11-08T05:50:34.138Z] case7 SKIP 托盘图标需人工/桌面交互，无法在无人值守会话稳定自动化；关窗入托盘已由 case1 覆盖
+  -  7 e2e\desktop.spec.ts:716:1 › 托盘图标点击与右键菜单（SKIP：无桌面交互会话）
+[2026-11-08T05:50:35.492Z] launch electron ports=8481-8489 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-6tDIIm
+[2026-11-08T05:50:37.370Z] case8 attempt=1 spawnToUi=2922ms backendNavigable=2523ms uiFirstFrame=2922ms url=http://127.0.0.1:8481/ui/
+[2026-11-08T05:50:40.449Z] launch electron ports=8481-8489 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-vdpZco
+[2026-11-08T05:50:41.971Z] case8 attempt=2 spawnToUi=2642ms backendNavigable=2533ms uiFirstFrame=2642ms url=http://127.0.0.1:8481/ui/
+[2026-11-08T05:50:44.818Z] launch electron ports=8481-8489 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-sfMiCm
+[2026-11-08T05:50:46.607Z] case8 attempt=3 spawnToUi=2918ms backendNavigable=2535ms uiFirstFrame=2918ms url=http://127.0.0.1:8481/ui/
+[2026-11-08T05:50:48.193Z] case8 SUMMARY totals=[2922,2642,2918]ms median=2918ms max=2922ms
+[2026-11-08T05:50:48.197Z] case8 PASS 冷启动 3 秒内直达主界面
+[2026-11-08T05:51:04.620Z] afterAll leftover uvicorn in test ranges: none
+  ✓  8 e2e\desktop.spec.ts:775:1 › 冷启动 3 秒内直达主界面（3 次冷启动计时） (15.3s)
+
+  1 skipped
+  7 passed (1.5m)
+
+EXIT=0

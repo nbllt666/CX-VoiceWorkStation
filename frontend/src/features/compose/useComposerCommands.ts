@@ -32,6 +32,7 @@ export function useComposerCommands(): ComposerCommandApi {
   const { t } = useI18n()
   const applyCommandResult = useComposerStore((state) => state.applyCommandResult)
   const setStoreError = useComposerStore((state) => state.setError)
+  const setConflict = useComposerStore((state) => state.setConflict)
   const notify = useToastStore((state) => state.notify)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -60,6 +61,7 @@ export function useComposerCommands(): ComposerCommandApi {
             })
             if (!result.success) {
               applyCommandResult(result)
+              if (result.error?.code === 'CONFLICT') setConflict(true)
               const message = commandErrorText(
                 t,
                 result.error?.code,
@@ -81,6 +83,7 @@ export function useComposerCommands(): ComposerCommandApi {
             last = result
           } catch (cause) {
             const message = resolveHttpError(t, cause)
+            if (isApiError(cause) && cause.status === 409) setConflict(true)
             setError(message)
             setStoreError(message)
             notify(

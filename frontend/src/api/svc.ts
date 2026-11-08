@@ -5,6 +5,8 @@ import type {
   SvcEnginesResponse,
   SvcInferRequest,
   SvcInferResult,
+  SvcInstallRequest,
+  SvcInstallTask,
   SvcModelsResponse,
 } from './types'
 
@@ -18,6 +20,26 @@ export const svcApi = {
   engineModels(engineId: string): Promise<SvcEngineModelsResponse> {
     return http.get<SvcEngineModelsResponse>(
       `/api/svc/engines/${encodeURIComponent(engineId)}/models`,
+    )
+  },
+
+  /**
+   * 触发零样本引擎在线安装。
+   *
+   * - 内置引擎（sovits_svc）/未知引擎由后端返回 400；
+   * - 运行中重复触发返回 200 + 同一 task_id（不会并发启动第二个子进程）。
+   */
+  installEngine(engineId: string, params?: SvcInstallRequest): Promise<SvcInstallTask> {
+    return http.post<SvcInstallTask>(
+      `/api/svc/engines/${encodeURIComponent(engineId)}/install`,
+      params ?? {},
+    )
+  },
+
+  /** 指定引擎的安装任务状态（无任务时 status=idle）。 */
+  getInstallStatus(engineId: string): Promise<SvcInstallTask> {
+    return http.get<SvcInstallTask>(
+      `/api/svc/engines/${encodeURIComponent(engineId)}/install`,
     )
   },
 

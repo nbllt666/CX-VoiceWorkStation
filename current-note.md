@@ -149,6 +149,56 @@
 6. **证据**：`final_backend_pytest.log`（系统 3.14：748 passed / 1 skipped）、`final_backend_pytest_venv313.log`（交付 venv 3.13：747 passed / 2 skipped）、`final_frontend_{typecheck,unit,e2e,mock}.log`、`final_desktop_e2e.log`（6 passed / 1 skipped）、`final_{windows_dir,windows_installers,windows_packaged_boot,windows_uninstall,windows_updater,linux_packaging,linux_static_validation,artifacts}.log/txt`、`final_verify_migration.log`、`final_verify_offline.log`、`final_enginepack_pytest.log`；blockmap 差分见 `20261108_模块5_blockmap差分更新.md`。
 7. **裁决追踪**：契约 config 1.2.0 / pyi 1.1.0 / 3 份新契约已由交付 [V] 确认（ASK-20261107-03）；blockmap 裁决「要求补实现」已闭合（48/48 PASS）；交付 [V] 2026-11-08 批准（ASK-20261108-01）。
 
+## 作曲工作区重做 spec 交接（2026-11-08，spec `fix-engine-install-library-conflict-compose-ui`）
+
+1. **做到哪了**：T1–T6 已实现；T1 安装 API、T2 模型页安装 UI、T3 曲库读时归一、T5 桌面导航提前（开发态冷启动中位 2.7–2.9s）已完成；T4 已完成 4.1–4.6、4.8、4.9，4.7 轨道重命名因 20 命令无 `rename_track` 阻塞（按推荐口径接受限制）；T6 全量回归 PASS。
+2. **为什么**：首版 spec 被人类拒绝并追加「作曲界面操作逻辑也有大问题」；AskUserQuestion 中人类选择「播放与光标, 谱面编辑, 轨道与编排, 布局与面板, 直接重做这个部分」。实测 TopBar 的 transport 按钮无 onClick、真实 TransportBar 仅在 ScorePanel、`useTransport` 在组件内 useState，故上提共享 transport 并重做交互；T5 实测 CXFC `httpx.AsyncClient` 同步构造阻塞约 25s、music21 顶层导入约 1s，已分别改 `asyncio.to_thread` 与惰性导入。
+3. **未闭合项**：轨道重命名（契约无 rename_track；按推荐口径接受限制）；时间线片段选择与作曲域为显式偏差（仅播放头同步）；T5 打包态冷启动/慢启动/导航失败重试未实跑；真实联网引擎安装未实跑。
+4. **接续入口**：`.trae/specs/fix-engine-install-library-conflict-compose-ui/{spec,tasks,checklist}.md`；`.trae/documents/test_reports/ui_fix_20261108/summary.json`；后续如做重命名，走 s0601 新增 `rename_track` 命令。
+5. **状态**：S0 已闭合；spec 审查六轮（警示放行）；人类批准已闭合；T1–T6 已完成（T4/T5 部分闭合）；交付 [V] 已闭合（跳过 → 推荐口径）。
+6. **证据**：后端 `766 passed, 2 skipped`；前端 typecheck 0 / 单测与 Mock 167 / build 成功 / E2E 17；桌面 E2E 7 passed + 1 skipped、更新器 48/48；`contracts/` 无 diff、`data/songs` 86 条未变。GN-004 交付前 agent `7789e8c5-5e24-41bc-a092-f512df72aac6`（警示放行 + SOFT_BLOCK SB-A，无硬阻断）。
+7. **裁决追踪**：见「请示闭环」ASK-20261108-02 / 03 / 04。
+
+## 引擎安装 API T1 交接（2026-11-08，spec `fix-engine-install-library-conflict-compose-ui`）
+
+1. **做到哪了**：Task 1 已实现并自测闭合——新增 `workstation/services/svc/install_manager.py`（按 engine 去重任务表、子进程 `--json-events` 逐行解析、事件 200/日志 100 上限、退出码与错误摘要、成功 `invalidate_readiness`、`shutdown()`）；`workstation/api/svc.py` 新增 POST/GET `/engines/{id}/install`；`workstation/main.py` 关闭段尽力清理；新增 `tests/test_svc_install_api.py`（9 用例）。
+2. **为什么**：模型页只能看不能装，安装能力仅在 CLI；本任务把 CLI 封装为进程内任务 API，供 T2 前端轮询，且不触碰 `contracts/` 与安装器行为。
+3. **未闭合项**：真实联网安装未实跑（测试全量 mock 子进程）；T2 前端按钮/轮询未开始；GN-004 检查点审查需主线程拉起。
+4. **接续入口**：`.trae/documents/20261108_模块2_引擎安装API.md`；`.trae/specs/fix-engine-install-library-conflict-compose-ui/tasks.md` Task 2；`workstation/api/svc.py` 的 install 端点。
+5. **状态**：T1 已闭合（自测）；T2–T6 未闭合。
+6. **证据**：`pytest tests/test_svc_install_api.py -q` → `9 passed in 2.44s`；`pytest tests/test_svc_api.py -q` → `9 passed in 2.33s`；附加 `test_svc_registry + test_install_svc_engine` → `29 passed`。
+7. **裁决追踪**：本任务无新增 [V]；`SVC_ENGINE_BUILTIN` 为 API 层显式 400 错误码，未改契约/全局错误码表。
+
+## 曲库 stale running 收敛 T3 交接（2026-11-08，spec `fix-engine-install-library-conflict-compose-ui`）
+
+1. **做到哪了**：Task 3 已实现并自测闭合——`SongPipelineService.get_task` / `list_songs` 接入读时归一（磁盘 pending/running 且进程内无任务 → failed + error「服务重启，任务已中断」，不写盘）；新增 `_detect_worker_count`（`--workers`/`WEB_CONCURRENCY`/默认 1）与 `workers` 注入，>1 跳过归一并 warning；前端 failed 行补错误文案（删除按钮原本已可用）。
+2. **为什么**：`data/songs` 86 条迁移基线（84 running + 2 pending）无进程内任务，DELETE 经 `get_task` 判定 409；只改列表无效，必须覆盖两个读路径。归一若写盘会破坏迁移基线只读约束与 `verify_migration`。
+3. **未闭合项**：GN-004 检查点审查需主线程拉起；frontend vitest 只跑了 `libraryPanels.test.tsx`，未跑全量前端/E2E（属 T6）；T2/T4–T6 未开始。
+4. **接续入口**：`.trae/documents/20261108_模块2_曲库409修复.md`；`workstation/services/song_pipeline.py` 的 `_normalize_stale_metadata` / `_detect_worker_count`；tasks.md Task 4。
+5. **状态**：T3 已闭合（自测）；T1 已闭合；T2/T4–T6 未闭合。
+6. **证据**：`pytest tests/test_music_api.py tests/test_song_pipeline.py -q` → 53 passed；单文件 30 passed；真实 86 条只读 `listed={'failed':86}`、`metadata_unchanged=True`；`verify_migration --contracts PASS`；`npm run typecheck` PASS；vitest libraryPanels 8 passed。
+7. **裁决追踪**：本任务无新增 [V]；未改 `contracts/`、未改桌面启动路径、未写 `data/songs` 文件。
+
+## 作曲工作区重做 T4 交接（2026-11-08，spec `fix-engine-install-library-conflict-compose-ui`）
+
+1. **做到哪了**：4.1–4.6、4.8、4.9 已实现并闭合；4.7 除「重命名」外闭合；4.4 判定时间线选择不可安全映射（作曲轨 `trk_*` vs 时间线 `track_audio_*/track_score_*`，独立 AudioProject 生命周期），保留播放头同步并登记显式偏差。收尾轮新增 `e2e/compose-editing.spec.ts` 覆盖编辑闭环，并给 Mock 增加最小 update_note/set_lyric/delete_note/undo/redo 语义。
+2. **为什么**：原 TopBar transport 无行为、真实走带藏在 ScorePanel 且 `useTransport` 组件内 useState，导致多实例与交互分裂；按 spec 4.1–4.9 统一为单一 transport + 统一选择 + 工具栏常驻。时间线若按 id/index 强行映射会误高亮/误删，故不混用。
+3. **未闭合项**：轨道重命名（冻结 20 命令无 `rename_track`，按约束不改后端/`contracts/`）；E2E 未覆盖 VexFlow 坐标拖动与轨道联动（由 vitest 覆盖）；GN-004 需主线程拉起；人类批准仍待 ASK-20261108-03。
+4. **接续入口**：`.trae/documents/20261108_模块4_作曲工作区重做.md`；`frontend/e2e/compose-editing.spec.ts`；`frontend/src/features/compose/ComposeToolbar.tsx`；tasks.md Task 4。
+5. **状态**：T4 进行中（4.1–4.6/4.8/4.9 已闭合；4.7 部分闭合；4.4 显式偏差）；T5/T6 状态见 tasks.md。
+6. **证据**：`npm run typecheck` 0 错；`npm run test -- --run` 31 文件 / 167 用例 PASS；`npm run e2e -- compose-editing.spec.ts` 1 passed；`npm run e2e` 17 passed；全仓 `useTransport(` 仅 Provider 一处。
+7. **裁决追踪**：本任务无新增 [V]；重命名未实现属能力边界（契约限制），未以本地假实现替代；时间线选择不混用为显式偏差，非遗漏。
+
+## 全量回归 T6 交接（2026-11-08，spec `fix-engine-install-library-conflict-compose-ui`）
+
+1. **做到哪了**：Task 6 已完成——后端全量（venv 3.13）`766 passed, 2 skipped`；`verify_migration` PASS；前端 typecheck 0 错、单测 167、build 成功、E2E 17、Mock 167；桌面 Electron E2E 7 passed/1 skipped（冷启动中位数 2918ms）、更新器 48/48；合规检查通过（`contracts/` 无 diff、`data/songs` 86 条未变、无引擎产物、frontend 无 Electron API）；README/AGENTS/tasks/checklist 已同步。
+2. **为什么**：T1–T5 仅各自局部验证，需在最终代码上跑统一闸门并落盘可验证证据；未实跑项必须显式标注而非记 PASS（rules-0 §四-2）。
+3. **未闭合项**：T4 轨道重命名（20 命令无 `rename_track`，待人类裁决）；交付前 GN-004 审查与人类 [V] 未开始；打包态冷启动、真实联网引擎安装、Linux GUI 等未实跑（见 summary.json `not_executed`）。
+4. **接续入口**：`.trae/documents/test_reports/ui_fix_20261108/summary.json`；`.trae/documents/20261108_模块0_回归证据.md`；`.trae/specs/fix-engine-install-library-conflict-compose-ui/{tasks,checklist}.md`。
+5. **状态**：T1–T3、T5、T6 已闭合；T4 进行中（4.7 重命名）；S6 交付前闸门未闭合。
+6. **证据**：`ui_fix_20261108/` 下 `backend_pytest.log`、`verify_migration.log`（含 `_pre_fix`）、`frontend_{typecheck,unit,build,e2e,mock}.log`（单测含 `_pre_fix`）、`desktop_e2e.log`、`desktop_updater.log`、`compliance.log`、`summary.json`。
+7. **裁决追踪**：本轮最小修复两项——`tools/verify_migration.py` 允许清单补 `workstation/music/musicxml_import.py`（T5 有意修改）、`frontend/src/tests/modelsPage.test.tsx` 初始等待补齐三引擎模型（消除时序竞争，断言未改）；无新增 [V] 人类裁决。
+
 ## 请示闭环
 
 | 标识 | 问题 | 人类裁决 | 落点 | 状态 |
@@ -157,6 +207,9 @@
 | ASK-20261107-02 | blockmap 差分如何处理 | 「要求补实现」 | `20261108_模块5_blockmap差分更新.md` | 已闭合（48/48 PASS） |
 | ASK-20261107-03 | Task 1.3 契约 [V] 授权 | 「确认授权」 | tasks 1.3 / checklist A / 本节 | 已闭合 |
 | ASK-20261108-01 | blockmap 完成后的交付裁决 | 「批准交付」 | spec S6 / tasks §0 / checklist §0 | 已闭合 |
+| ASK-20261108-02 | 首版 spec 被拒后的作曲页方向 | 「播放与光标, 谱面编辑, 轨道与编排, 布局与面板, 直接重做这个部分」 | 本 note / spec §Requirement / tasks T4 | 已闭合（T4 扩展为 4.1–4.9） |
+| ASK-20261108-03 | 本届 spec 批准 | 已批准（NotifyUser） | spec 三件套 / checklist G | 已闭合 |
+| ASK-20261108-04 | 交付 [V]（重命名/时间线/未实跑项） | AskUserQuestion 被用户跳过 → 按推荐口径：接受限制与偏差、放行未实跑项、批准交付 | tasks §0 / checklist G / 本 note | 已闭合 |
 
 ## 终态处理
 
