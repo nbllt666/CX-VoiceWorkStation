@@ -309,30 +309,34 @@ class TestPipelineFailures:
 # ---------------------------------------------------------------------------
 
 
-class _FakeSVCInferer:
-    """假 SoVITSSVCInferer：记录构造参数，infer 按真实命名规则落盘 converted_<stem>.wav"""
+class _SvcRequestCapture:
+    """记录 pipeline 传给 registry.infer 的 SvcRequest（T5：统一注册表接线）。"""
 
-    captured_init: list[dict] = []
+    def __init__(self) -> None:
+        self.requests: list = []
 
-    def __init__(self, **kwargs):
-        type(self).captured_init.append(kwargs)
-        self._output_dir = Path(kwargs["output_dir"])
 
-    async def infer(self, audio_path, speaker_id=0, transpose=0, model_path=None, cluster_model_path=None):
-        src = Path(audio_path)
-        assert src.is_file(), "SVC 输入歌声应存在"
-        out = self._output_dir / f"converted_{src.stem}.wav"
+def _patch_registry_infer(monkeypatch, capture: _SvcRequestCapture, *, fail: Exception | None = None):
+    """桩替 registry.infer：记录请求并按真实命名规则落盘 converted_<stem>.wav。"""
+    from workstation.services.svc.base import SvcResult
+
+    async def fake_infer(request, *, settings=None):
+        capture.requests.append(request)
+        if fail is not None:
+            raise fail
+        effective = settings or get_settings()
+        output_dir = Path(effective.sovits_svc.infer_output_dir)
+        out = output_dir / f"converted_{Path(request.audio_path).stem}.wav"
         out.parent.mkdir(parents=True, exist_ok=True)
         _write_tone(out, seconds=1.0, freq=220.0)
-        return out
+        return SvcResult(
+            status="success",
+            output_filename=out.name,
+            audio_url=f"/api/audio-files/svc-results/{out.name}",
+            engine=request.engine,
+        )
 
-
-class _FailingSVCInferer:
-    def __init__(self, **kwargs):
-        pass
-
-    async def infer(self, **kwargs):
-        raise RuntimeError("svc boom: 模型加载失败")
+    monkeypatch.setattr(pipeline_module.registry, "infer", fake_infer)
 
 
 class TestSvcStep:
@@ -348,11 +352,9 @@ class TestSvcStep:
 
     @pytest.mark.asyncio
     async def test_svc_success_converts_vocal(self, tmp_path, monkeypatch):
-        """指定模型 + 推理成功：产出 vocal_svc.wav 参与混音；构造参数钉住目录约束"""
-        import workstation.services.sovits_svc_infer as infer_module
-
-        _FakeSVCInferer.captured_init = []
-        monkeypatch.setattr(infer_module, "SoVITSSVCInferer", _FakeSVCInferer)
+        """指定模型 + 推理成功：产出 vocal_svc.wav 参与混音；请求参数钉住引擎/白名单"""
+        capture = _SvcRequestCapture()
+        _patch_registry_infer(monkeypatch, capture)
 
         settings = _make_settings(tmp_path)
         service = SongPipelineService(settings)
@@ -368,27 +370,29 @@ class TestSvcStep:
         assert (song_dir / "final.wav").is_file()
         assert info["files"]["vocal_svc"] == "vocal_svc.wav"
 
-        # SVC 推理输出落在 svc-results 受控目录，文件名带 song_id（并发不互覆）
+        # 推理产物落在 svc-results 受控目录，文件名带 song_id（并发不互覆）
         converted = Path(settings.sovits_svc.infer_output_dir) / f"converted_svc_input_{song_id}.wav"
         assert converted.is_file()
         # 临时输入文件已清理
         assert not (song_dir / f"svc_input_{song_id}.wav").exists()
 
-        # 构造参数：output_dir 与 svc-results 映射目录一致；models_dir 来自 config；allowed_audio_root 为 songs_dir
-        init_kwargs = _FakeSVCInferer.captured_init[-1]
-        assert init_kwargs["output_dir"] == settings.sovits_svc.infer_output_dir
-        assert init_kwargs["models_dir"] == settings.sovits_svc.models_dir
-        assert init_kwargs["allowed_audio_root"] == str(
-            Path(settings.music.songs_dir).resolve()
-        )
-        assert init_kwargs["model_path"] == "fake_model.pth"
+        # 注册表请求：引擎/模型/变调/说话人/输入白名单全部透传
+        request = capture.requests[-1]
+        assert request.engine == settings.svc.default_engine
+        assert request.model_path == "fake_model.pth"
+        assert request.transpose == 2
+        assert request.speaker_id == 1
+        assert request.allowed_audio_root == str(Path(settings.music.songs_dir).resolve())
+        assert info["params"]["svc_engine"] == settings.svc.default_engine
+        assert _step(info, "svc")["engine"] == settings.svc.default_engine
 
     @pytest.mark.asyncio
     async def test_svc_failure_marks_task_failed(self, tmp_path, monkeypatch):
         """指定模型但推理失败 → svc 阶段 failed，错误信息可读"""
-        import workstation.services.sovits_svc_infer as infer_module
-
-        monkeypatch.setattr(infer_module, "SoVITSSVCInferer", _FailingSVCInferer)
+        capture = _SvcRequestCapture()
+        _patch_registry_infer(
+            monkeypatch, capture, fail=RuntimeError("svc boom: 模型加载失败")
+        )
 
         service = SongPipelineService(_make_settings(tmp_path))
         song_id = await service.submit(_valid_score(chords=[]), svc_model="broken.pth")

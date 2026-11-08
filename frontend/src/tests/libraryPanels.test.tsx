@@ -5,6 +5,7 @@ import { SongLibrary } from '@/features/library/SongLibrary'
 import { SynthesizeDialog } from '@/features/library/SynthesizeDialog'
 import { ExportMenu } from '@/features/compose/ExportMenu'
 import { useUiStore } from '@/stores/uiStore'
+import { renderWithQueryClient } from './testUtils'
 
 const SONGS: SongSummary[] = [
   {
@@ -130,10 +131,10 @@ describe('ExportMenu', () => {
 })
 
 describe('SynthesizeDialog', () => {
-  it('提交 SVC/transpose/增益参数', () => {
+  it('提交引擎/SVC/transpose/增益参数', async () => {
     const onSubmit = vi.fn()
     const onClose = vi.fn()
-    render(
+    renderWithQueryClient(
       <SynthesizeDialog
         open
         title="完成的歌"
@@ -145,23 +146,27 @@ describe('SynthesizeDialog', () => {
       />,
     )
     expect(screen.getByRole('dialog', { name: '歌曲合成' })).toBeInTheDocument()
+    await screen.findByRole('option', { name: /So-VITS-SVC/ })
     fireEvent.change(screen.getByLabelText('SVC 模型'), { target: { value: 'data/models/voice-a' } })
     fireEvent.change(screen.getByLabelText('变调（半音）'), { target: { value: '3' } })
     fireEvent.change(screen.getByLabelText('歌声增益'), { target: { value: '1.2' } })
     fireEvent.click(screen.getByRole('button', { name: '提交合成' }))
     expect(onSubmit).toHaveBeenCalledWith({
+      engine: 'sovits_svc',
       svc_model: 'data/models/voice-a',
       speaker_id: 0,
       transpose: 3,
       vocal_gain: 1.2,
       accompaniment_gain: 0.8,
+      voice_ref_id: '',
+      reference_audio_path: '',
     })
     fireEvent.click(screen.getByRole('button', { name: '关闭' }))
     expect(onClose).toHaveBeenCalled()
   })
 
   it('open=false 时不渲染', () => {
-    render(
+    renderWithQueryClient(
       <SynthesizeDialog open={false} models={[]} onClose={vi.fn()} onSubmit={vi.fn()} />,
     )
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

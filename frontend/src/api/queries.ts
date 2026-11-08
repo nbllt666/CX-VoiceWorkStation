@@ -9,6 +9,7 @@ import { protocolsApi } from './protocols'
 import { settingsApi } from './settings'
 import { songsApi } from './songs'
 import { svcApi } from './svc'
+import { voiceRefsApi } from './voiceRefs'
 import type { TaskInfo } from './types'
 
 export function getPollIntervalMs(): number {
@@ -37,6 +38,10 @@ export const queryKeys = {
   song: (songId: string) => ['vws', 'song', songId] as const,
   task: (songId: string) => ['vws', 'task', songId] as const,
   svcModels: () => ['vws', 'svc-models'] as const,
+  svcEngines: () => ['vws', 'svc-engines'] as const,
+  svcEngineModels: (engineId: string) => ['vws', 'svc-engine-models', engineId] as const,
+  svcDiagnostics: () => ['vws', 'svc-diagnostics'] as const,
+  voiceRefs: () => ['vws', 'voice-refs'] as const,
   coverStatus: () => ['vws', 'cover-status'] as const,
   coverProfiles: () => ['vws', 'cover-profiles'] as const,
   duetCapability: () => ['vws', 'duet-capability'] as const,
@@ -61,6 +66,35 @@ export function useSongsQuery() {
 
 export function useSvcModelsQuery() {
   return useQuery({ queryKey: queryKeys.svcModels(), queryFn: svcApi.models })
+}
+
+export function useSvcEnginesQuery(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.svcEngines(),
+    queryFn: svcApi.engines,
+    staleTime: 30_000,
+    enabled,
+  })
+}
+
+export function useEngineModelsQuery(engineId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.svcEngineModels(engineId),
+    queryFn: () => svcApi.engineModels(engineId),
+    enabled,
+  })
+}
+
+export function useSvcDiagnosticsQuery() {
+  return useQuery({
+    queryKey: queryKeys.svcDiagnostics(),
+    queryFn: svcApi.diagnostics,
+    staleTime: 15_000,
+  })
+}
+
+export function useVoiceRefsQuery() {
+  return useQuery({ queryKey: queryKeys.voiceRefs(), queryFn: voiceRefsApi.list })
 }
 
 export function useCoverStatusQuery() {

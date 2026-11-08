@@ -276,6 +276,13 @@ export interface DuetCreateRequest {
   gain_a?: number
   gain_b?: number
   accompaniment_gain?: number
+  /** 引擎与音色卡选择（后端未消费时忽略，前端保持选择态） */
+  engine_a?: string | null
+  engine_b?: string | null
+  voice_ref_a?: string | null
+  voice_ref_b?: string | null
+  reference_audio_a?: string | null
+  reference_audio_b?: string | null
 }
 
 export interface DuetTransposes {
@@ -330,18 +337,169 @@ export interface SvcModelsResponse {
   models: SvcModel[]
 }
 
+/** 引擎类型：trained 需要 model/speaker；zero_shot 需要音色卡或参考音频。 */
+export type SvcEngineKind = 'trained' | 'zero_shot'
+
+export interface SvcEngine {
+  id: string
+  name: string
+  kind: SvcEngineKind | string
+  ready: boolean
+  reasons: string[]
+  models_count: number
+  install_hint: string
+  sdk_version: string
+}
+
+export interface SvcEnginesResponse {
+  status: string
+  default_engine: string
+  engines: SvcEngine[]
+}
+
+/** 引擎模型/权重条目（各引擎形状不同，仅约束公共字段）。 */
+export interface SvcEngineModel {
+  id?: string
+  name?: string
+  path?: string
+  type?: string
+  revision?: string
+  sha256?: string
+  exists?: boolean
+  created?: number
+  g_model?: string | null
+  d_model?: string | null
+  [key: string]: unknown
+}
+
+export interface SvcEngineModelsResponse {
+  status: string
+  engine: string
+  models: SvcEngineModel[]
+}
+
+export interface SvcDiagnostic {
+  engine: string
+  status: string
+  elapsed_ms: number
+  returncode: number | null
+  error_code: string
+  output_filename: string
+  finished_at: string
+}
+
+export interface SvcDiagnosticsResponse {
+  status: string
+  capacity: number
+  count: number
+  items: SvcDiagnostic[]
+}
+
 export interface SvcInferRequest {
+  engine?: string | null
   audio_path: string
   model_path?: string | null
   speaker_id?: number
   transpose?: number
+  reference_audio_path?: string | null
+  voice_ref_id?: string | null
+  engine_params?: Record<string, unknown>
   cluster_model_path?: string | null
 }
 
 export interface SvcInferResult {
-  status: 'success'
+  status: 'success' | string
   output_filename: string
   audio_url: string
+  engine?: string
+}
+
+// ---------------------------------------------------------------------------
+// 音色库（契约 contracts/voice-ref.schema.json 1.0.0）
+// ---------------------------------------------------------------------------
+
+export interface VoiceRefPitch {
+  median_hz: number
+  p10_hz: number
+  p90_hz: number
+  voiced_ratio: number
+}
+
+export interface VoiceRefQuality {
+  score: number
+  issues: string[]
+}
+
+export interface VoiceRefSummary {
+  id: string
+  name: string
+  tags: string[]
+  quality: VoiceRefQuality
+  pitch: VoiceRefPitch
+  engines: string[]
+  created_at: string
+  derived_from?: string
+}
+
+export interface VoiceRefSource {
+  kind: 'upload' | 'import' | 'derived'
+  filename?: string
+  origin_id?: string
+}
+
+export interface VoiceRefAudio {
+  path: string
+  preview_path: string
+  duration_seconds: number
+  sample_rate: number
+  channels: number
+  bit_depth: number
+}
+
+export interface VoiceRefCard extends VoiceRefSummary {
+  source: VoiceRefSource
+  audio: VoiceRefAudio
+  rating: number
+  compatible_engines: string[]
+  schema_version: string
+}
+
+export interface VoiceRefListResponse {
+  status: string
+  items: VoiceRefSummary[]
+}
+
+export interface VoiceRefCreateResponse {
+  status: string
+  card: VoiceRefCard
+}
+
+export interface VoiceRefImportResponse {
+  status: string
+  imported: VoiceRefCard[]
+}
+
+export interface VoiceRefAbRequest {
+  audio_path: string
+  engine_a: string
+  engine_b: string
+  ratings?: { A?: number; B?: number }
+}
+
+export interface VoiceRefAbJob {
+  id: string
+  status: string
+  voice_ref_id: string
+  audio_path: string
+  engines: { A: string; B: string }
+  files: Record<string, string>
+  ratings?: { A?: number; B?: number } | null
+  created_at: string
+}
+
+export interface VoiceRefAbResponse {
+  status: string
+  ab: VoiceRefAbJob
 }
 
 // ---------------------------------------------------------------------------

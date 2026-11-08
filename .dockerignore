@@ -1,8 +1,9 @@
 # CX-O VoiceWorkStation 构建上下文忽略清单
-# change-id: organize-per-service-docker-deploy（Task 3）
+# change-id: organize-per-service-docker-deploy（Task 3）/ 服务态分发（Task 7）
 #
-# 镜像只 COPY workstation/ 与 requirements.txt，本清单用于缩小构建上下文，
-# 避免把本机数据、第三方引擎与 Windows 专用工具链打进上下文/镜像。
+# 镜像 COPY 清单：requirements.txt、workstation/、contracts/、frontend/dist/。
+# 本清单用于缩小构建上下文，避免把本机数据、第三方引擎、桌面端依赖与 Windows
+# 专用工具链打进上下文/镜像。
 
 # 运行时数据与日志（由 compose 卷挂载覆盖）
 data/
@@ -19,13 +20,37 @@ htmlcov/
 # 本机日志（round*_vws_*.log 等一次性产物）
 *.log
 
-# 第三方分离引擎（demucs / AudioSep 仓库与权重，外部挂载，不进镜像）
+# 第三方分离引擎（sovits_svc / seed-vc / yingmusic-svc / demucs / AudioSep 仓库与权重，
+# 外部挂载到 /app/engines，不进镜像）
 engines/
 
 # Windows 专用自包含 FFmpeg（full-shared DLL，约 178MB）；Linux 镜像用 apt ffmpeg
 tools/ffmpeg/
 
-# 本地虚拟环境
+# 前端依赖与产物（只保留 frontend/dist 构建产物供 /ui/ 托管）
+frontend/node_modules/
+frontend/e2e/
+frontend/test-results/
+frontend/playwright-report/
+frontend/src/
+frontend/scripts/
+
+# 桌面壳与打包依赖（Task 8/9/10）
+desktop/node_modules/
+desktop/dist/
+
+# enginepack 离线包产物（运行时生成，不进镜像）
+dist/enginepacks/
+*.enginepack
+
+# 可移植运行时与本地虚拟环境
+vendor/
+.venv/
 .venv-*/
 
-# 保留：workstation/ 与 requirements.txt（Dockerfile 显式 COPY，不被本清单排除）
+# 版本库元数据
+.git/
+.github/
+.vscode/
+
+# 保留：workstation/、contracts/、frontend/dist/（Dockerfile 显式 COPY，不被本清单排除）

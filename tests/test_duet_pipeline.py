@@ -31,6 +31,7 @@ if _PROJECT_DIR not in sys.path:
     sys.path.insert(0, _PROJECT_DIR)
 
 import workstation.services.duet_pipeline as duet_mod  # noqa: E402
+from workstation.config import get_settings  # noqa: E402
 from workstation.services.duet_pipeline import (  # noqa: E402
     DUET_STAGES,
     create_duet_task,
@@ -100,29 +101,24 @@ def _make_stub_separator(out_dir: Path, calls: list, *, split_error=None, separa
     return _StubSeparator
 
 
-def _make_stub_inferer(constructor_kwargs: list, infer_calls: list):
-    """SoVITSSVCInferer 桩：记录构造参数与 infer 调用，产物写真实 WAV。"""
+def _patch_registry_infer(monkeypatch, requests: list):
+    """桩替 duet_pipeline.registry.infer：记录 SvcRequest 并落盘真实 WAV。"""
+    from workstation.services.svc.base import SvcResult
 
-    class _StubInferer:
-        def __init__(self, **kwargs):
-            self.kwargs = kwargs
-            constructor_kwargs.append(kwargs)
+    async def fake_infer(request, *, settings=None):
+        requests.append(request)
+        output_dir = Path(get_settings().sovits_svc.infer_output_dir)
+        out = output_dir / f"converted_{Path(request.audio_path).stem}_{len(requests)}.wav"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        _make_wav(out, 400, freq=261.0)
+        return SvcResult(
+            status="success",
+            output_filename=out.name,
+            audio_url=f"/api/audio-files/svc-results/{out.name}",
+            engine=request.engine,
+        )
 
-        async def infer(self, audio_path, speaker_id=0, transpose=0, model_path=None,
-                        cluster_model_path=None):
-            infer_calls.append(
-                {
-                    "audio_path": str(audio_path),
-                    "speaker_id": speaker_id,
-                    "transpose": transpose,
-                    "model_path": model_path,
-                }
-            )
-            out = Path(self.kwargs["output_dir"]) / f"converted_{Path(audio_path).stem}_stub.wav"
-            _make_wav(out, 400, freq=261.0)
-            return out
-
-    return _StubInferer
+    monkeypatch.setattr(duet_mod.registry, "infer", fake_infer)
 
 
 def _patch_analysis(monkeypatch, medians: dict[str, float], analyze_calls: list):
@@ -142,6 +138,9 @@ def duet_env(tmp_path, monkeypatch):
     monkeypatch.setattr(duet_mod, "DUET_DIR", duet_dir)
     monkeypatch.setattr(duet_mod, "_duet_tasks", {})
     monkeypatch.setattr(duet_mod, "_duet_bg_tasks", {})
+    monkeypatch.setattr(
+        get_settings().sovits_svc, "infer_output_dir", str(tmp_path / "svc_results")
+    )
     return duet_dir
 
 
@@ -172,15 +171,12 @@ class TestSuccessChain:
     async def test_full_chain_auto_transpose_with_profiles(self, duet_env, tmp_path, monkeypatch):
         """双模型 + auto_transpose：六阶段完成、transpose 对齐各自画像、final.wav 合法"""
         calls: list = []
-        constructor_kwargs: list = []
-        infer_calls: list = []
+        svc_requests: list = []
         analyze_calls: list = []
         monkeypatch.setattr(
             duet_mod, "VocalSeparator", _make_stub_separator(tmp_path, calls)
         )
-        monkeypatch.setattr(
-            duet_mod, "SoVITSSVCInferer", _make_stub_inferer(constructor_kwargs, infer_calls)
-        )
+        _patch_registry_infer(monkeypatch, svc_requests)
         _patch_analysis(monkeypatch, {"part_a": 62.0, "part_b": 55.0}, analyze_calls)
         monkeypatch.setattr(
             duet_mod,
@@ -224,15 +220,18 @@ class TestSuccessChain:
         assert info["analysis"]["b"]["f0_median_midi"] == 55.0
 
         # SVC：两路各推理一次，transpose 与画像对齐值一致
-        assert [c["transpose"] for c in infer_calls] == [2, -8]
-        assert [c["model_path"] for c in infer_calls] == ["modelA", "modelB"]
+        assert [r.transpose for r in svc_requests] == [2, -8]
+        assert [r.model_path for r in svc_requests] == ["modelA", "modelB"]
+        assert [r.engine for r in svc_requests] == [info["params"]["svc_engine"]] * 2
+        assert info["engines"] == {
+            "a": info["params"]["svc_engine"],
+            "b": info["params"]["svc_engine"],
+        }
 
-        # inferer 构造参数钉住目录映射约束：allowed_audio_root = data/ 公共祖先根，
-        # 生产语义上同时覆盖 duet 产物目录（data/duet/<task_id>）与 data/input 上传落盘点
-        assert len(constructor_kwargs) == 2
-        for kwargs in constructor_kwargs:
-            assert kwargs["output_dir"] == str(duet_env / task_id)
-            allowed = Path(kwargs["allowed_audio_root"]).resolve()
+        # 注册表请求钉住输入白名单：data/ 公共祖先根同时覆盖 duet 产物目录与 data/input
+        assert len(svc_requests) == 2
+        for request in svc_requests:
+            allowed = Path(request.allowed_audio_root).resolve()
             assert allowed == (duet_mod._VWS_ROOT / "data").resolve()
             assert (duet_mod._VWS_ROOT / "data" / "duet").resolve().is_relative_to(allowed)
             assert (duet_mod._VWS_ROOT / "data" / "input").resolve().is_relative_to(allowed)
@@ -258,9 +257,7 @@ class TestSuccessChain:
     async def test_transpose_clamped_to_12(self, duet_env, tmp_path, monkeypatch):
         """画像差超 ±12 → 钳制到 12"""
         monkeypatch.setattr(duet_mod, "VocalSeparator", _make_stub_separator(tmp_path, []))
-        monkeypatch.setattr(
-            duet_mod, "SoVITSSVCInferer", _make_stub_inferer([], infer_calls := [])
-        )
+        _patch_registry_infer(monkeypatch, infer_calls := [])
         _patch_analysis(monkeypatch, {"part_a": 70.0, "part_b": 60.0}, [])
         monkeypatch.setattr(
             duet_mod, "get_profile", lambda speaker: {"f0_median_midi": 40.0}
@@ -274,14 +271,14 @@ class TestSuccessChain:
         info = await _wait_done(task_id)
         assert info["status"] == "completed", f"任务失败: {info['error']}"
         assert info["transposes"]["a"] == 12  # raw=30 → clamp
-        assert infer_calls[0]["transpose"] == 12
+        assert infer_calls[0].transpose == 12
 
     @pytest.mark.asyncio
     async def test_custom_queries_passthrough(self, duet_env, tmp_path, monkeypatch):
         """query_a/query_b 显式给值透传 AudioSep 拆分阶段"""
         calls: list = []
         monkeypatch.setattr(duet_mod, "VocalSeparator", _make_stub_separator(tmp_path, calls))
-        monkeypatch.setattr(duet_mod, "SoVITSSVCInferer", _make_stub_inferer([], []))
+        _patch_registry_infer(monkeypatch, [])
         _patch_analysis(monkeypatch, {"part_a": 60.0, "part_b": 60.0}, [])
         monkeypatch.setattr(duet_mod, "get_profile", lambda speaker: {"f0_median_midi": 60.0})
         audio = tmp_path / "input.wav"
@@ -312,9 +309,7 @@ class TestTransposeDecision:
     async def test_profile_missing_falls_back_to_zero_with_note(self, duet_env, tmp_path, monkeypatch):
         """画像不可得（get_profile → None）→ transpose=0 + 注记「画像不可得，transpose=0」"""
         monkeypatch.setattr(duet_mod, "VocalSeparator", _make_stub_separator(tmp_path, []))
-        monkeypatch.setattr(
-            duet_mod, "SoVITSSVCInferer", _make_stub_inferer([], infer_calls := [])
-        )
+        _patch_registry_infer(monkeypatch, infer_calls := [])
         _patch_analysis(monkeypatch, {"part_a": 62.0, "part_b": 62.0}, [])
         monkeypatch.setattr(duet_mod, "get_profile", lambda speaker: None)
         audio = tmp_path / "input.wav"
@@ -329,15 +324,13 @@ class TestTransposeDecision:
         assert info["transposes"]["source"] == "fallback"
         notes_text = " ".join(info["transposes"]["notes"])
         assert "画像不可得，transpose=0" in notes_text
-        assert all(c["transpose"] == 0 for c in infer_calls)
+        assert all(c.transpose == 0 for c in infer_calls)
 
     @pytest.mark.asyncio
     async def test_explicit_transpose_overrides_auto(self, duet_env, tmp_path, monkeypatch):
         """显式 transpose_a/transpose_b 覆盖画像推荐（source=explicit）"""
         monkeypatch.setattr(duet_mod, "VocalSeparator", _make_stub_separator(tmp_path, []))
-        monkeypatch.setattr(
-            duet_mod, "SoVITSSVCInferer", _make_stub_inferer([], infer_calls := [])
-        )
+        _patch_registry_infer(monkeypatch, infer_calls := [])
         _patch_analysis(monkeypatch, {"part_a": 62.0, "part_b": 55.0}, [])
         monkeypatch.setattr(
             duet_mod, "get_profile", lambda speaker: {"f0_median_midi": 60.0}
@@ -358,13 +351,13 @@ class TestTransposeDecision:
         assert info["status"] == "completed"
         assert info["transposes"]["a"] == 3 and info["transposes"]["b"] == -2
         assert info["transposes"]["source"] == "explicit"
-        assert [c["transpose"] for c in infer_calls] == [3, -2]
+        assert [c.transpose for c in infer_calls] == [3, -2]
 
     @pytest.mark.asyncio
     async def test_auto_transpose_off_without_explicit_falls_back(self, duet_env, tmp_path, monkeypatch):
         """auto_transpose=false 且无显式值 → 回退 0，get_profile 不被调用"""
         monkeypatch.setattr(duet_mod, "VocalSeparator", _make_stub_separator(tmp_path, []))
-        monkeypatch.setattr(duet_mod, "SoVITSSVCInferer", _make_stub_inferer([], infer_calls := []))
+        _patch_registry_infer(monkeypatch, infer_calls := [])
         _patch_analysis(monkeypatch, {"part_a": 62.0, "part_b": 62.0}, [])
 
         def _unexpected(speaker):
@@ -381,7 +374,7 @@ class TestTransposeDecision:
         assert info["status"] == "completed"
         assert info["transposes"]["source"] == "fallback"
         assert info["transposes"]["a"] == 0
-        assert all(c["transpose"] == 0 for c in infer_calls)
+        assert all(c.transpose == 0 for c in infer_calls)
 
 
 # ---------------------------------------------------------------------------
@@ -394,9 +387,7 @@ class TestEmptyModel:
     async def test_no_models_skips_svc_and_keeps_original(self, duet_env, tmp_path, monkeypatch):
         """双模型空：svc_a/svc_b skipped、inferer 零构造、原声参与混音、注记保留原声"""
         monkeypatch.setattr(duet_mod, "VocalSeparator", _make_stub_separator(tmp_path, []))
-        monkeypatch.setattr(
-            duet_mod, "SoVITSSVCInferer", _make_stub_inferer(constructor_kwargs := [], [])
-        )
+        _patch_registry_infer(monkeypatch, constructor_kwargs := [])
         # analyze 阶段仍执行（全 mock，免 librosa/pyin 依赖真实产物形态）
         _patch_analysis(monkeypatch, {"part_a": 60.0, "part_b": 60.0}, [])
         audio = tmp_path / "input.wav"
@@ -407,7 +398,7 @@ class TestEmptyModel:
         assert info["status"] == "completed"
         assert _stage(info, "svc_a") == "skipped"
         assert _stage(info, "svc_b") == "skipped"
-        assert constructor_kwargs == []  # inferer 零构造
+        assert constructor_kwargs == []  # 零推理请求
         notes_text = " ".join(info["notes"])
         assert "A 声部未指定模型，保留原声" in notes_text
         assert "B 声部未指定模型，保留原声" in notes_text
@@ -424,9 +415,7 @@ class TestEmptyModel:
     async def test_single_side_model_keeps_other_original(self, duet_env, tmp_path, monkeypatch):
         """仅 model_a：A 变声（completed）、B 保留原声（skipped）——spec 单侧场景"""
         monkeypatch.setattr(duet_mod, "VocalSeparator", _make_stub_separator(tmp_path, []))
-        monkeypatch.setattr(
-            duet_mod, "SoVITSSVCInferer", _make_stub_inferer([], infer_calls := [])
-        )
+        _patch_registry_infer(monkeypatch, infer_calls := [])
         _patch_analysis(monkeypatch, {"part_a": 62.0, "part_b": 55.0}, [])
         monkeypatch.setattr(duet_mod, "get_profile", lambda speaker: {"f0_median_midi": 60.0})
         audio = tmp_path / "input.wav"
@@ -437,7 +426,7 @@ class TestEmptyModel:
         assert info["status"] == "completed"
         assert _stage(info, "svc_a") == "completed"
         assert _stage(info, "svc_b") == "skipped"
-        assert len(infer_calls) == 1 and infer_calls[0]["transpose"] == 2
+        assert len(infer_calls) == 1 and infer_calls[0].transpose == 2
         assert info["transposes"]["a"] == 2 and info["transposes"]["b"] == 0
         assert (duet_env / task_id / "part_b_converted.wav").is_file() is False
         assert info["files"]["part_b_converted"] == "part_b.wav"

@@ -1,0 +1,173 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://cxo.local/voiceworkstation/voice-ref.schema.json",
+  "$comment": "voice-ref.schema.json @version 1.0.0",
+  "title": "音色卡契约 v1",
+  "description": "参考音色资产（音色卡）的持久化结构：id/name/created_at/source/audio/pitch/quality/tags/rating/compatible_engines/schema_version。参考音频规范为 16-bit PCM mono 44.1k WAV、8–60s，由后端归一化后写入 audio.path。",
+  "x-version": "1.0.0",
+  "x-changelog": "1.0.0 初版：音色卡元数据、音频规格、音域画像、质量分、标签/评分与跨引擎兼容声明。",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "created_at",
+    "source",
+    "audio",
+    "pitch",
+    "quality",
+    "tags",
+    "rating",
+    "compatible_engines",
+    "schema_version"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "description": "音色卡 id（文件名安全，导入冲突时生成新 id）"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "展示名"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "创建时间（ISO 8601，含时区）"
+    },
+    "source": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["upload", "import", "derived"],
+          "description": "来源类型"
+        },
+        "filename": {
+          "type": "string",
+          "description": "原始文件名（upload 时记录）"
+        },
+        "origin_id": {
+          "type": "string",
+          "description": "导入来源 id（import 时记录，用于冲突标注）"
+        }
+      }
+    },
+    "audio": {
+      "type": "object",
+      "required": [
+        "path",
+        "preview_path",
+        "duration_seconds",
+        "sample_rate",
+        "channels",
+        "bit_depth"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "归一化参考音频（相对音色卡目录或绝对路径）"
+        },
+        "preview_path": {
+          "type": "string",
+          "description": "试听片段路径"
+        },
+        "duration_seconds": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 600,
+          "description": "时长（秒）"
+        },
+        "sample_rate": {
+          "type": "integer",
+          "enum": [44100],
+          "description": "采样率（固定 44.1kHz）"
+        },
+        "channels": {
+          "type": "integer",
+          "enum": [1],
+          "description": "声道数（固定 mono）"
+        },
+        "bit_depth": {
+          "type": "integer",
+          "enum": [16],
+          "description": "位深（固定 16-bit PCM）"
+        }
+      }
+    },
+    "pitch": {
+      "type": "object",
+      "required": ["median_hz", "p10_hz", "p90_hz", "voiced_ratio"],
+      "additionalProperties": false,
+      "properties": {
+        "median_hz": {
+          "type": "number",
+          "minimum": 1,
+          "description": "F0 中位数（Hz）"
+        },
+        "p10_hz": {
+          "type": "number",
+          "minimum": 1,
+          "description": "F0 P10（Hz）"
+        },
+        "p90_hz": {
+          "type": "number",
+          "minimum": 1,
+          "description": "F0 P90（Hz）"
+        },
+        "voiced_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "有声帧占比"
+        }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "required": ["score", "issues"],
+      "additionalProperties": false,
+      "properties": {
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "质量分（0–100）"
+        },
+        "issues": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "质量问题清单（可读原因）"
+        }
+      }
+    },
+    "tags": {
+      "type": "array",
+      "items": {"type": "string", "maxLength": 32},
+      "description": "标签"
+    },
+    "rating": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5,
+      "description": "人工评分（0–5）"
+    },
+    "compatible_engines": {
+      "type": "array",
+      "items": {"type": "string", "enum": ["sovits_svc", "seedvc", "yingmusic"]},
+      "uniqueItems": true,
+      "description": "可用于的引擎 id 列表"
+    },
+    "schema_version": {
+      "type": "string",
+      "enum": ["1.0.0"],
+      "description": "音色卡契约版本"
+    }
+  }
+}

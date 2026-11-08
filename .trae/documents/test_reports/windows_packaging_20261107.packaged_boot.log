@@ -1,0 +1,7 @@
+STATE=READY
+DATA_ROOT=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-packaged-data-RcTUHL
+EXPECTED=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-packaged-data-RcTUHL
+CONFIG_PATH=c:\CX-VoiceWorkStation\desktop\dist\win-unpacked\resources\config.json
+CONFIG_OK=true
+HEALTH_HTTP=200
+RESULT=PASS

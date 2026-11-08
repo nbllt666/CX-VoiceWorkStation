@@ -1,0 +1,375 @@
+{
+  "task": "T12 全量回归与证据（spec: add-seedvc-yingmusic-engines-and-desktop-distribution）",
+  "generated_at": "2026-11-07T20:56:01+08:00",
+  "environment": {
+    "os": "Windows (win32)",
+    "python": "3.13.9 (.venv)",
+    "node": "v24.14.1",
+    "npm": "11.11.0",
+    "docker": "29.7.2 (desktop-linux)",
+    "playwright_frontend": "1.64.1",
+    "playwright_desktop": "1.65.0",
+    "chromium": "151.0.7922.34（本机 ms-playwright/chromium-1234 回退可执行文件）"
+  },
+  "stages": [
+    {
+      "name": "backend_pytest",
+      "status": "PASS",
+      "detail": "733 passed, 2 skipped, 0 failed（117.05s，EXIT=0）；修复前基线 732 passed",
+      "evidence": "backend_pytest.log",
+      "superseded_evidence": "backend_pytest_pre_fix.log"
+    },
+    {
+      "name": "contracts_svc",
+      "status": "PASS",
+      "detail": "契约 rubric 子集 128 passed（34.17s，EXIT=0）；修复前 127 passed",
+      "evidence": "contracts_svc.log",
+      "superseded_evidence": "contracts_svc_pre_fix.log"
+    },
+    {
+      "name": "verify_migration",
+      "status": "PASS",
+      "detail": "[INFO] verify_migration PASS（EXIT=0）；T12 新增修改文件均在 MODIFIED_ALLOWLIST 或不在源比对范围",
+      "evidence": "verify_migration.log"
+    },
+    {
+      "name": "verify_offline",
+      "status": "PASS_WITH_WARN",
+      "detail": "PASS=8 WARN=1 FAIL=0 SKIP=1；WARN=enginepack 未交付（dist/enginepacks/INDEX.json 不存在），SKIP=--no-smoke。首轮因 MANIFEST 过期 FAIL（tools/verify_migration.py 哈希不一致），重建清单后复跑通过",
+      "evidence": "verify_offline.log",
+      "superseded_evidence": [
+        "verify_offline_pre_manifest_fix.log",
+        "manifest_rebuild_pre.log"
+      ]
+    },
+    {
+      "name": "frontend_typecheck",
+      "status": "PASS",
+      "detail": "tsc --noEmit 0 错误（EXIT=0）",
+      "evidence": "frontend_typecheck.log"
+    },
+    {
+      "name": "frontend_unit",
+      "status": "PASS",
+      "detail": "26 test files / 147 tests passed（10.46s，EXIT=0）",
+      "evidence": "frontend_unit.log"
+    },
+    {
+      "name": "frontend_build",
+      "status": "PASS",
+      "detail": "vite build 成功（12.78s，EXIT=0）；仅 chunk >1200kB 警告，非失败；产物指纹 b37076f53a107418…（与修复前一致，可复现）",
+      "evidence": "frontend_build.log"
+    },
+    {
+      "name": "frontend_mock",
+      "status": "PASS",
+      "detail": "VITE_MOCK=1 vitest run：26 files / 147 tests passed（EXIT=0）",
+      "evidence": "frontend_mock.log"
+    },
+    {
+      "name": "frontend_e2e",
+      "status": "PASS",
+      "detail": "Playwright 13 passed / 26.3s（EXIT=0），含性能预算、a11y、svc 引擎/音色库/模型页用例",
+      "evidence": "frontend_e2e.log"
+    },
+    {
+      "name": "backend_smoke",
+      "status": "PASS",
+      "detail": "uvicorn 127.0.0.1:8299；7/7 断言 PASS：/health（含 instance_id）、/ui/ 200、/tools 200、/mcp initialize 200 + Mcp-Session-Id、/api/svc/engines 三引擎顺序、/api/voice-refs 200、未知 id preview 404。首轮 preview 500（真实缺陷），修复后复跑通过",
+      "evidence": "backend_smoke.log",
+      "superseded_evidence": [
+        "backend_smoke_pre_fix.log",
+        "backend_smoke_server_err.log"
+      ]
+    },
+    {
+      "name": "docker_smoke",
+      "status": "PASS",
+      "detail": "docker build EXIT=0；docker run -p 8299:8200；7/7 断言 PASS（与后端冒烟同口径）；容器与镜像 cx-vws-svc-test:latest 已清理，无残留",
+      "evidence": "docker_smoke.log"
+    },
+    {
+      "name": "desktop_e2e",
+      "status": "PASS",
+      "detail": "Playwright-Electron 1 test（内含窗口/标题、READY 状态机与 /health、关窗入托盘、退出无残留、无残留 uvicorn 进程）/25.3s；运行后仓库根 config.json 已自动恢复（本轮新增清理逻辑）",
+      "evidence": "desktop_e2e.log",
+      "superseded_evidence": "desktop_e2e_run1.log",
+      "extended_evidence": "../desktop_e2e_extended_20261107.log"
+    },
+    {
+      "name": "desktop_e2e_extended",
+      "status": "PASS_WITH_SKIP",
+      "detail": "Playwright-Electron 6 passed / 1 skipped（4.9m，EXITCODE=0）：新增①单实例（hasSingleInstanceLock=true、第二实例退出、second-instance 唤回已有窗口、后端 pid/端口不变且根进程数=1）②端口占用自愈（测试内 net 占位服务占用 8200 并返回非本应用 /health → 应用选 8201；/health.pid 为本次 spawn pid 的后代；占位服务未被误杀）③崩溃重启（taskkill /T /F 杀后端 → 新 pid 由 DEGRADED 回到 READY，/health 恢复，日志含状态切换 DEGRADED/第 1 次重启）④熔断（连续 4 次崩溃=3 次重启后 DEAD detail=熔断，10s 内不再拉起后端，主窗口展示本地诊断页，日志含触发熔断）⑤日志/诊断（app.log 含启动/READY/[backend] 行；直接调用 lib/diagnostics 的 buildDiagnostics/redact/writeDiagnostics，返回路径存在且密钥字段脱敏）⑥托盘图标点击/右键菜单显式 SKIP（无人值守会话无法操作系统托盘，非 PASS）。用例经 CXO_VWS_DESKTOP_RESTART_BACKOFF/MAX/WINDOW 缩短退避，默认行为未改变",
+      "evidence": "../desktop_e2e_extended_20261107.log"
+    },
+    {
+      "name": "verify_offline_after_build",
+      "status": "PASS_WITH_WARN",
+      "detail": "重建 MANIFEST/checksums/build-info 后：PASS=8 WARN=1 FAIL=0 SKIP=1；WARN=enginepack 未交付，SKIP=后端未启动（8200 无服务）。desktop/dist 不在清单覆盖范围（MANIFEST=vendor+frontend/dist+关键脚本），vendor 未变更，故不产生 FAIL",
+      "evidence": "verify_offline_after_build.log",
+      "related_evidence": "manifest_rebuild_after_build.log"
+    },
+    {
+      "name": "enginepack_offline_install",
+      "status": "PASS_BY_T11_EVIDENCE",
+      "detail": "T11 已完成 synthetic enginepack 断网安装链路 PASS；本次 T12 未复跑（dist/enginepacks 未交付，verify_offline 记为 WARN）",
+      "evidence": ".trae/documents/20261107_模块5_离线引擎包.md（T11）"
+    }
+  ],
+  "fixes_in_t12": [
+    {
+      "id": "模块3-20261107-01",
+      "what": "GET /api/voice-refs/{id}/preview 调用不存在的 store.resolve，任意请求 500",
+      "fix": "改用 store.resolve_path(vr_id)，preview.wav 优先、回落 ref.wav；新增 API 回归用例（未知 id 404 / 已建卡 200 audio/wav）",
+      "files": [
+        "workstation/api/voice_refs.py",
+        "tests/test_voice_refs.py"
+      ],
+      "evidence": [
+        "backend_smoke_pre_fix.log",
+        "backend_smoke_server_err.log",
+        "fix_voice_preview_pytest.log"
+      ],
+      "change_doc": ".trae/documents/20261107_模块3_修复音色试听500.md"
+    },
+    {
+      "id": "evidence-manifest-stale",
+      "what": "MANIFEST.sha256 中 tools/verify_migration.py 哈希过期（T5 有意修改后未重建清单），verify_offline 首轮 FAIL",
+      "fix": "tools/build_offline_manifest.py --all 重建清单与元数据（未删除任何断言）",
+      "evidence": [
+        "verify_offline_pre_manifest_fix.log",
+        "manifest_rebuild_pre.log",
+        "verify_offline.log"
+      ]
+    },
+    {
+      "id": "desktop-e2e-config-pollution",
+      "what": "桌面 E2E 用临时数据根启动后，桌面壳把绝对临时路径写入仓库根 config.json（gitignored），导致后续 pytest 4 项路径断言失败",
+      "fix": "desktop/e2e/desktop.spec.ts 在 beforeAll 备份仓库 config.json、afterAll 恢复或删除；复跑确认运行后 config.json 不存在，pytest 全量恢复 733 passed",
+      "files": [
+        "desktop/e2e/desktop.spec.ts"
+      ],
+      "evidence": [
+        "polluted_config_before_desktop_rerun.json",
+        "desktop_e2e_run1.log",
+        "desktop_e2e.log",
+        "backend_pytest.log"
+      ]
+    }
+  ],
+  "final_regression_after_gn004_fixes": {
+    "generated_at": "2026-11-08T10:45:00+08:00",
+    "delivery_approval": {
+      "status": "APPROVED",
+      "at": "2026-11-08",
+      "ask": "ASK-20261108-01",
+      "note": "用户批准交付；未实跑项已知悉"
+    },
+    "exit_note": "final_* 日志由 PowerShell 管道落盘，EXIT 码由命令封装输出；summary 的 EXIT 声明与产物/断言结果一致",
+    "backend_pytest": {
+      "status": "PASS",
+      "detail": "交付 venv 3.13：747 passed / 2 skipped（119.29s，EXIT=0）；系统 3.14：748 passed / 1 skipped（141.45s，EXIT=0）；差异为 mcp SDK 环境条件跳过",
+      "evidence": [
+        "final_backend_pytest_venv313.log",
+        "final_backend_pytest.log"
+      ]
+    },
+    "frontend_gate": {
+      "status": "PASS",
+      "detail": "typecheck 0 错；单测 147 passed；E2E 13 passed；VITE_MOCK=1 147 passed（按 单测→E2E→Mock 顺序复跑）",
+      "evidence": [
+        "final_frontend_typecheck.log",
+        "final_frontend_unit.log",
+        "final_frontend_e2e.log",
+        "final_frontend_mock.log"
+      ]
+    },
+    "enginepack_pytest": {
+      "status": "PASS",
+      "detail": "8 passed（synthetic 构建/验签/篡改/断网安装/差分/T0-T3）",
+      "evidence": "final_enginepack_pytest.log"
+    },
+    "desktop_e2e": {
+      "status": "PASS_WITH_SKIP",
+      "detail": "6 passed / 1 skipped（4.9m，EXIT=0）；复跑前补强 case3：/health.instance_id === 桌面壳 instanceId（修复前证据见 ../desktop_e2e_extended_20261107.log）",
+      "evidence": "final_desktop_e2e.log",
+      "stdout": "final_desktop_e2e.stdout.log"
+    },
+    "delivery_packages": {
+      "status": "PASS",
+      "detail": "用最终代码重建 Windows/Linux 安装包；win-unpacked/resources 实体核对含 instance_id / YingMusic 收集 / resolve_path；打包态启动 READY + /health 200 + instance_id 相等；NSIS 静默安装/卸载 7/7；更新器 48/48（含 blockmap 差分）；Linux 静态校验 RESULT=PASS（GUI 未实跑，GUI 依赖装齐后 ldd 缺失=0）",
+      "artifacts": {
+        "nsis": "CX-VoiceWorkStation-Setup-0.1.0-x64.exe (382,563,640 B)",
+        "portable": "CX-VoiceWorkStation-0.1.0-portable-x64.exe (381,649,352 B)",
+        "blockmap": "CX-VoiceWorkStation-Setup-0.1.0-x64.exe.blockmap (395,348 B)",
+        "appimage": "CX-VoiceWorkStation-0.1.0-x86_64.AppImage (109,606,184 B)",
+        "deb": "CX-VoiceWorkStation-0.1.0-amd64.deb (99,955,062 B)"
+      },
+      "evidence": [
+        "final_windows_dir.log",
+        "final_windows_installers.log",
+        "final_windows_packaged_boot.log",
+        "final_windows_uninstall.log",
+        "final_windows_updater.log",
+        "final_linux_packaging.log",
+        "final_linux_static_validation.log",
+        "final_artifacts.txt"
+      ],
+      "change_doc": ".trae/documents/20261107_模块5_重建交付安装包.md",
+      "note": "T9 旧 summary 中的产物哈希为重建前历史值，已被 final_artifacts.txt 取代；blockmap 差分实现见 20261108_模块5_blockmap差分更新.md"
+    },
+    "blockmap_delta": {
+      "status": "PASS",
+      "detail": "blockmap 块级差分：只下载 descriptor+patch、不请求整包、旧块复用、重建后逐文件校验、patch/descriptor 篡改与源版本不符拒绝；npm run test:updater 48/48 PASS",
+      "evidence": "final_windows_updater.log",
+      "change_doc": ".trae/documents/20261108_模块5_blockmap差分更新.md"
+    },
+    "verify_migration": {
+      "status": "PASS",
+      "detail": "EXIT=0",
+      "evidence": "final_verify_migration.log"
+    },
+    "verify_offline": {
+      "status": "PASS_WITH_WARN",
+      "detail": "PASS=8 WARN=1 FAIL=0 SKIP=1；WARN=enginepack 未交付；SKIP=--no-smoke",
+      "evidence": "final_verify_offline.log"
+    },
+    "test_data_cleanup": {
+      "detail": "删除 42 个未跟踪的「测试歌」测试残留目录；86 个已跟踪目录经 git checkout 恢复以保持迁移基线（verify_migration 依赖），恢复后目录数 86、verify_migration PASS",
+      "change_doc": ".trae/documents/20261107_模块0_清理测试歌曲残留.md"
+    },
+    "additional_fixes": [
+      {
+        "what": "YingMusic 固定输出目录（真实 CLI 无 --output）收集与归一",
+        "files": [
+          "workstation/services/svc/yingmusic.py",
+          "tools/svc_engines/base.py",
+          "tools/svc_engines/yingmusic.py",
+          "tests/test_svc_yingmusic.py"
+        ],
+        "detail": "tests/test_svc_yingmusic.py 11→16 passed（含非 wav 归一）"
+      },
+      {
+        "what": "A/B 成功路径用例 + 100 卡列表 10ms 断言",
+        "files": [
+          "tests/test_voice_refs.py"
+        ],
+        "detail": "tests/test_voice_refs.py 24→25 passed；100 卡断言收紧至 <10ms 并连续 3 次复跑"
+      }
+    ]
+  },
+  "not_executed": [
+    {
+      "item": "Linux GUI 实跑（AppImage/deb 启动）",
+      "reason": "本机 Windows 且无 DISPLAY；仅完成 AppImage 解包/deb 内容静态校验（T10）"
+    },
+    {
+      "item": "真实 SVC 引擎安装与推理（Seed-VC / YingMusic-SVC 联网安装 + 权重下载）",
+      "reason": "需联网下载大体积权重与独立 venv；本机 engines/ 未安装，接口按 ready=false + reasons 返回（不影响服务态断言）"
+    },
+    {
+      "item": "Authenticode 代码签名",
+      "reason": "无代码签名证书；安装包/更新包为未签名产物"
+    },
+    {
+      "item": "卸载 --clean-data 分支实跑",
+      "reason": "会删除真实用户数据目录，未获授权实跑；仅脚本静态与隔离目录测试（T9）"
+    },
+    {
+      "item": "systemd unit 真实加载（Linux 服务态）",
+      "reason": "本机为 Windows，无 systemd；仅静态校验 unit 字段（T7）"
+    },
+    {
+      "item": "Windows 服务安装脚本真实安装（NSSM）",
+      "reason": "本机无 NSSM，安装系统服务需管理员授权；仅 PowerShell 语法与手动指引校验（T7）"
+    },
+    {
+      "item": "Windows 托盘图标点击与右键菜单自动化",
+      "reason": "无人值守会话无法定位并点击系统托盘图标（Tray 实例未对外暴露）；关窗隐藏到托盘的行为已由 desktop E2E 用例 1 断言 PASS，托盘交互本身为显式 SKIP（desktop_e2e_extended_20261107.log）"
+    },
+    {
+      "item": "开机自启注册表生效断言",
+      "reason": "桌面壳已实现 setLoginItemSettings 并回读 openAtLogin，但未在无人值守会话做注册表级运行时断言"
+    },
+    {
+      "item": "首启向导自动化（环境体检→选引擎→镜像/设备→流式安装）",
+      "reason": "renderer/setup.* 与安装器 IPC 已实现，未单独自动化；安装器 CLI 以 --dry-run/--json-events 单测覆盖"
+    },
+    {
+      "item": "无可用 Python 时的可读错误页",
+      "reason": "renderer/status.js 已渲染 lastError，未构造无 Python 环境实测"
+    },
+    {
+      "item": "干净机启动（内嵌裁剪运行时 + 离线 wheels）",
+      "reason": "打包态本机启动 PASS（win-unpacked + resources/python），无干净机环境"
+    },
+    {
+      "item": "真实（非 synthetic）enginepack 构建与 minisign 签名",
+      "reason": "本机无真实 wheelhouse/权重/minisign 私钥；synthetic 链路只证明形状"
+    },
+    {
+      "item": "deploy/compose.yml 实际 up",
+      "reason": "T12 以等价的 docker build + docker run -p 8299:8200 验证；compose 仅静态 config 校验"
+    },
+    {
+      "item": "Docker 镜像用最终源码重建复跑",
+      "reason": "docker_smoke.log 为 20:45 快照，早于 config 1.2.0（21:19）、main.py（21:48）、yingmusic.py（22:15）；镜像不作为交付物，未用最终源码重建"
+    }
+  ],
+  "notes": [
+    "无伪 PASS：所有 PASS 均有对应日志或断言输出落盘；修复前失败日志保留为 *_pre_fix.log / *_run1.log 以保持证据链完整。",
+    "Playwright chromium 采用本机回退可执行文件 151.0.7922.34（ms-playwright/chromium-1234），因官方 1.64/1.65 对应下载可能不可用；前端 e2e 与桌面 e2e 均实测通过。",
+    "Docker 镜像 tag：cx-vws-svc-test:latest（构建后用于冒烟，已删除；无残留容器）。",
+    "前端构建可复现：重建前后 dist 指纹均为 b37076f53a107418…，故重建清单后 verify_offline 仍全部一致。",
+    "desktop/dist 与 vendor 变更不会导致 verify_offline FAIL：MANIFEST 覆盖 vendor + frontend/dist + 关键脚本/配置；desktop/dist 不在覆盖范围，vendor 本轮未变更。",
+    "T12 期间修改的业务代码仅 1 处真实缺陷修复（voice_refs preview 500）；另修复测试隔离（desktop e2e 污染 config.json），未改变产品行为。",
+    "未实跑项已逐条登记于 not_executed，未以静态校验冒充运行时 PASS。"
+  ],
+  "evidence_files": [
+    "backend_pytest.log",
+    "backend_pytest_pre_fix.log",
+    "contracts_svc.log",
+    "contracts_svc_pre_fix.log",
+    "verify_migration.log",
+    "verify_offline.log",
+    "verify_offline_pre_manifest_fix.log",
+    "manifest_rebuild_pre.log",
+    "frontend_typecheck.log",
+    "frontend_unit.log",
+    "frontend_build.log",
+    "frontend_mock.log",
+    "frontend_e2e.log",
+    "backend_smoke.log",
+    "backend_smoke_pre_fix.log",
+    "backend_smoke_server_out.log",
+    "backend_smoke_server_err.log",
+    "docker_smoke.log",
+    "desktop_e2e.log",
+    "desktop_e2e_run1.log",
+    "../desktop_e2e_extended_20261107.log",
+    "final_desktop_e2e.log",
+    "final_desktop_e2e.stdout.log",
+    "manifest_rebuild_after_build.log",
+    "verify_offline_after_build.log",
+    "fix_voice_preview_pytest.log",
+    "polluted_config_before_desktop_rerun.json",
+    "final_backend_pytest.log",
+    "final_backend_pytest_venv313.log",
+    "final_frontend_typecheck.log",
+    "final_frontend_unit.log",
+    "final_frontend_e2e.log",
+    "final_frontend_mock.log",
+    "final_enginepack_pytest.log",
+    "final_verify_migration.log",
+    "final_verify_offline.log",
+    "final_windows_dir.log",
+    "final_windows_installers.log",
+    "final_windows_packaged_boot.log",
+    "final_windows_uninstall.log",
+    "final_windows_updater.log",
+    "final_linux_packaging.log",
+    "final_linux_static_validation.log",
+    "final_artifacts.txt",
+    "smoke_http.py"
+  ]
+}

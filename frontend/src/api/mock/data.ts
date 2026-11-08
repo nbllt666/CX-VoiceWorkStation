@@ -13,7 +13,12 @@ import type {
   ModelProfile,
   Score,
   SongSummary,
+  SvcDiagnostic,
+  SvcEngine,
+  SvcEngineModel,
   TaskInfo,
+  VoiceRefCard,
+  VoiceRefSummary,
 } from '../types'
 
 export const MOCK_SCORE: Score = {
@@ -294,3 +299,144 @@ export function seedDuetTask(taskId: string): DuetTask {
 }
 
 seedDuetTask('mock-duet-1')
+
+// ---------------------------------------------------------------------------
+// Task 6：多引擎 / 音色库 Mock 种子
+// ---------------------------------------------------------------------------
+
+/** 三引擎就绪场景：sovits 与 seedvc 就绪，yingmusic 未就绪（离线渲染未就绪分支）。 */
+export const mockEngines: SvcEngine[] = [
+  {
+    id: 'sovits_svc',
+    name: 'So-VITS-SVC',
+    kind: 'trained',
+    ready: true,
+    reasons: [],
+    models_count: 1,
+    install_hint: '',
+    sdk_version: '4.1',
+  },
+  {
+    id: 'seedvc',
+    name: 'Seed-VC',
+    kind: 'zero_shot',
+    ready: true,
+    reasons: [],
+    models_count: 1,
+    install_hint: '',
+    sdk_version: '1.0.0',
+  },
+  {
+    id: 'yingmusic',
+    name: 'YingMusic-SVC',
+    kind: 'zero_shot',
+    ready: false,
+    reasons: ['引擎目录缺失: engines/yingmusic', '清单缺少权重文件'],
+    models_count: 0,
+    install_hint: 'python tools/install_svc_engine.py --engine yingmusic',
+    sdk_version: '2.0.0',
+  },
+]
+
+export const mockEngineModels: Record<string, SvcEngineModel[]> = {
+  sovits_svc: [
+    {
+      name: 'mock-svc-model',
+      path: 'data/models/sovits_svc/mock-svc-model',
+      created: 1761000000,
+      g_model: 'G_mock.pth',
+      d_model: 'D_mock.pth',
+      exists: true,
+      type: 'sovits',
+    },
+  ],
+  seedvc: [
+    {
+      id: 'seedvc-ckpt',
+      name: 'seedvc.ckpt',
+      type: 'checkpoint',
+      path: 'engines/seedvc/checkpoints/seedvc.ckpt',
+      revision: 'r1',
+      exists: true,
+    },
+    {
+      id: 'vr_mock_a',
+      name: 'vr_mock_a',
+      type: 'voice_ref',
+      path: 'data/voice_refs/vr_mock_a/ref.wav',
+      exists: true,
+    },
+  ],
+  yingmusic: [
+    {
+      id: 'yingmusic-weights',
+      name: 'yingmusic.safetensors',
+      path: 'engines/yingmusic/weights/yingmusic.safetensors',
+      sha256: 'mock-sha256',
+      exists: false,
+    },
+  ],
+}
+
+export const mockDiagnostics: SvcDiagnostic[] = [
+  {
+    engine: 'sovits_svc',
+    status: 'success',
+    elapsed_ms: 1840.2,
+    returncode: 0,
+    error_code: '',
+    output_filename: 'converted_mock.wav',
+    finished_at: '2026-11-07T18:30:00+08:00',
+  },
+  {
+    engine: 'seedvc',
+    status: 'failed',
+    elapsed_ms: 640.7,
+    returncode: 2,
+    error_code: 'SVC_INFER_FAILED',
+    output_filename: '',
+    finished_at: '2026-11-07T18:31:00+08:00',
+  },
+]
+
+export const mockVoiceRefs: VoiceRefSummary[] = [
+  {
+    id: 'vr_mock_a',
+    name: '清亮女声',
+    tags: ['女声', '清亮'],
+    quality: { score: 86, issues: [] },
+    pitch: { median_hz: 210.5, p10_hz: 180.2, p90_hz: 264.8, voiced_ratio: 0.72 },
+    engines: ['sovits_svc', 'seedvc', 'yingmusic'],
+    created_at: '2026-11-05T10:00:00+08:00',
+  },
+  {
+    id: 'vr_mock_b',
+    name: '低沉男声',
+    tags: ['男声'],
+    quality: { score: 64, issues: ['时长偏短（<8s）'] },
+    pitch: { median_hz: 118.4, p10_hz: 96.1, p90_hz: 146.7, voiced_ratio: 0.61 },
+    engines: ['sovits_svc', 'seedvc'],
+    created_at: '2026-11-06T09:30:00+08:00',
+  },
+]
+
+export const mockVoiceRefCards: Record<string, VoiceRefCard> = Object.fromEntries(
+  mockVoiceRefs.map((summary) => [
+    summary.id,
+    {
+      ...summary,
+      source: { kind: 'upload', filename: `${summary.id}.wav` },
+      audio: {
+        path: 'ref.wav',
+        preview_path: 'preview.wav',
+        duration_seconds: 12.5,
+        sample_rate: 44100,
+        channels: 1,
+        bit_depth: 16,
+      },
+      rating: 0,
+      compatible_engines: summary.engines,
+      schema_version: '1.0.0',
+    },
+  ]),
+)

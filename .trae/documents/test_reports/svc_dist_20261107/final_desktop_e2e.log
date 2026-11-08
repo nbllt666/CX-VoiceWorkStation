@@ -1,0 +1,27 @@
+[2026-11-07T14:16:54.962Z] launch electron ports=8390-8400 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-szjNaL
+[2026-11-07T14:17:19.287Z] case1 READY port=8390 pid=41216 instanceId=d4b9b6f4-f830-4e2e-aea5-18db61611e89
+[2026-11-07T14:17:19.384Z] case1 PASS 关窗后窗口隐藏、应用与后端均存活
+[2026-11-07T14:17:21.228Z] case1 PASS 退出后端口不可达且无残留 uvicorn
+[2026-11-07T14:17:24.238Z] launch electron ports=8410-8420 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-GANjzK
+[2026-11-07T14:17:47.362Z] case2 第一实例持锁 hasSingleInstanceLock=true
+[2026-11-07T14:17:48.672Z] case2 第二实例退出 secondError=yes secondClosed=false
+[2026-11-07T14:17:48.678Z] case2 已有窗口重新显示 visible=true isFocused=true（无人值守会话 focus 不作硬断言）
+[2026-11-07T14:17:50.039Z] case2 PASS 后端唯一 pid=37880 port=8410，进程数=1
+[2026-11-07T14:17:53.041Z] launch electron ports=8200-8205 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-rixfbi
+[2026-11-07T14:18:19.175Z] case3 PASS 选中端口 8201（8200 已被外部占用），pid=23700，instance_id=1316c067-49fa-4c9f-b467-29a7873a9411 与桌面壳一致
+[2026-11-07T14:18:22.470Z] launch electron ports=8430-8440 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-L1nS3M
+[2026-11-07T14:18:45.578Z] case4 kill backend pid=15148 port=8430
+[2026-11-07T14:19:12.661Z] case4 PASS 崩溃后新 pid=40228 port=8430，DEGRADED→READY 已记录
+[2026-11-07T14:19:16.251Z] launch electron ports=8450-8460 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-YWP9Ao
+[2026-11-07T14:19:39.373Z] case5 attempt=1 kill pid=32884
+[2026-11-07T14:20:03.632Z] case5 attempt=2 kill pid=38892
+[2026-11-07T14:20:27.809Z] case5 attempt=3 kill pid=29424
+[2026-11-07T14:20:51.988Z] case5 attempt=4 kill pid=39432
+[2026-11-07T14:20:52.557Z] case5 PASS 熔断 state=DEAD detail=熔断 kills=32884,38892,29424,39432
+[2026-11-07T14:21:03.814Z] case5 PASS 10s 内未再次拉起后端（进程数=0）
+[2026-11-07T14:21:03.817Z] case5 PASS 诊断页已展示且日志含「触发熔断」
+[2026-11-07T14:21:06.753Z] launch electron ports=8470-8480 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-RPt8OO
+[2026-11-07T14:21:29.367Z] case6 日志存在 C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-RPt8OO\logs\app.log（2119 bytes，含后端 stdout/stderr）
+[2026-11-07T14:21:29.702Z] case6 PASS 诊断包写出 C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-RPt8OO\diagnostics\CX-VWS-diagnostics-20261107-222129.json（4668 bytes，密钥字段已脱敏）
+[2026-11-07T14:21:31.290Z] case7 SKIP 托盘图标需人工/桌面交互，无法在无人值守会话稳定自动化；关窗入托盘已由 case1 覆盖
+[2026-11-07T14:21:46.858Z] afterAll leftover uvicorn in test ranges: none

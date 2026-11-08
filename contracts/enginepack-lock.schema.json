@@ -1,0 +1,97 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://cxo.local/voiceworkstation/enginepack-lock.schema.json",
+  "$comment": "enginepack-lock.schema.json @version 1.0.0",
+  "title": "离线引擎包锁文件契约 v1",
+  "description": "enginepack 内 engine.lock.json 的结构：固定 commit/revision、逐文件 SHA256 与 pip 精确版本。安装态据此逐文件校验，哈希不符必须拒绝安装。",
+  "x-version": "1.0.0",
+  "x-changelog": "1.0.0 初版：pack_id/engine_id/version/platform/torch/repo_commit/hf_revision/files/pip/created_at。",
+  "type": "object",
+  "required": [
+    "pack_id",
+    "engine_id",
+    "version",
+    "platform",
+    "torch",
+    "repo_commit",
+    "hf_revision",
+    "files",
+    "pip",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "pack_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "引擎包标识（<engine>-<version>-<platform>-<torch>）"
+    },
+    "engine_id": {
+      "type": "string",
+      "enum": ["sovits_svc", "seedvc", "yingmusic"],
+      "description": "引擎 id"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "引擎包版本（语义版本号）"
+    },
+    "platform": {
+      "type": "string",
+      "enum": ["win-x64", "linux-x64", "any"],
+      "description": "目标平台"
+    },
+    "torch": {
+      "type": "string",
+      "enum": ["cpu", "cu121", "cu124", "cu128", "any"],
+      "description": "torch 变体"
+    },
+    "repo_commit": {
+      "type": "string",
+      "minLength": 1,
+      "description": "引擎仓库固定 commit"
+    },
+    "hf_revision": {
+      "type": "string",
+      "minLength": 1,
+      "description": "HuggingFace 权重固定 revision"
+    },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256", "size"],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "包内相对路径"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "文件 SHA256"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "文件字节数"
+          }
+        }
+      },
+      "description": "包内文件清单（逐文件哈希）"
+    },
+    "pip": {
+      "type": "object",
+      "additionalProperties": {"type": "string", "minLength": 1},
+      "description": "pip 依赖精确版本（包名 → 版本号）"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "构建时间（ISO 8601）"
+    }
+  }
+}

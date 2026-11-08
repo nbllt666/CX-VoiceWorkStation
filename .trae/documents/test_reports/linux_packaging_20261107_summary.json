@@ -1,0 +1,117 @@
+{
+  "task": "Task 10 Linux 桌面打包（AppImage + deb）+ 静态校验",
+  "date": "2026-11-07",
+  "environment": {
+    "host": "Windows (Docker 29.7.2, linux/x86_64)",
+    "container_image": "node:24-bookworm",
+    "node_in_container": "24.x",
+    "electron": "33.4.11",
+    "electron_builder": "25.1.8",
+    "mirrors": {
+      "electron": "https://npmmirror.com/mirrors/electron/",
+      "electron_builder_binaries": "https://npmmirror.com/mirrors/electron-builder-binaries/",
+      "npm_registry": "https://registry.npmmirror.com"
+    }
+  },
+  "build": {
+    "command": "docker run --rm -v <repo>/desktop:/src:ro -v <repo>:/proj:ro -v <repo>/desktop/dist:/out node:24-bookworm bash -lc 'mkdir -p /work/desktop /work/frontend; cp -a /src/{package.json,package-lock.json,main.js,preload.js,lib,renderer,assets,electron-builder.yml} /work/desktop/; cp -a /proj/{contracts,workstation,tools,config.default.json} /work/; cp -a /proj/frontend/dist /work/frontend/; cd /work/desktop; npm ci; npx electron-builder --linux --publish never; cp -a dist/. /out/'",
+    "config": "desktop/electron-builder.yml linux.target = AppImage + deb (x64)，category=AudioVideo，executableName=cx-voiceworkstation，desktop 扁平键",
+    "result": "PASS",
+    "run_history": [
+      "run1: AppImage 构建成功，deb 失败：Please specify project homepage（已补 package.json homepage）",
+      "run2: 读取到并行任务 T9 的中间版配置（未含 linux 段），产物为默认 snap+AppImage，已丢弃",
+      "run4: linux 段生效；发现 desktop.entry 嵌套被 electron-builder 25 当作普通键写入（entry=[object Object]）",
+      "run5: 改为扁平 desktop 键后重建，AppImage + deb 均成功，静态校验 PASS"
+    ]
+  },
+  "artifacts": [
+    {
+      "path": "desktop/dist/CX-VoiceWorkStation-0.1.0-x86_64.AppImage",
+      "size_bytes": 109593849,
+      "size_mib": 104.5,
+      "sha256": "a1264dccea58f3b3490d1ce8de20014627d7b1c52e8f3034f2687ef931d0d230"
+    },
+    {
+      "path": "desktop/dist/CX-VoiceWorkStation-0.1.0-amd64.deb",
+      "size_bytes": 99939140,
+      "size_mib": 95.3,
+      "sha256": "d2ac12707baeb2e4fda31cadf7b96cdff815172c7c390433c0f2cf7d77bf16ac"
+    }
+  ],
+  "static_validation": {
+    "script": "desktop/scripts/validate-linux-package.sh",
+    "log": ".trae/documents/test_reports/linux_static_validation_20261107.log",
+    "result": "PASS",
+    "appimage": {
+      "appimage_extract_exit": 0,
+      "AppRun": "PASS (可执行)",
+      "desktop_file": "PASS (标准布局：镜像根目录 cx-voiceworkstation.desktop)",
+      "icon": "PASS (usr/share/icons/hicolor/256x256/apps/cx-voiceworkstation.png)",
+      "desktop_fields": {
+        "Name": "CX-VoiceWorkStation",
+        "Comment": "CX-VoiceWorkStation 桌面壳（Electron）：进程管理 / 托盘 / 首启向导 / 诊断",
+        "Categories": "AudioVideo;",
+        "StartupWMClass": "CX-VoiceWorkStation"
+      },
+      "desktop_file_validate": "PASS",
+      "resources": {
+        "workstation/main.py": "PASS",
+        "frontend/dist/index.html": "PASS",
+        "contracts": "PASS",
+        "config.default.json": "PASS",
+        "python (Windows 运行时)": "PASS (不存在)",
+        "tools/ffmpeg": "PASS (已排除)"
+      }
+    },
+    "deb": {
+      "dpkg_deb_c": "PASS",
+      "main_executable": "/opt/CX-VoiceWorkStation/cx-voiceworkstation",
+      "desktop_file": "/usr/share/applications/cx-voiceworkstation.desktop",
+      "icon": "/usr/share/icons/hicolor/256x256/apps/cx-voiceworkstation.png",
+      "desktop_file_validate": "PASS",
+      "control": {
+        "Package": "cx-voiceworkstation-desktop",
+        "Version": "0.1.0",
+        "Architecture": "amd64",
+        "Depends": "libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0",
+        "Section": "default",
+        "Priority": "optional"
+      }
+    },
+    "ldd": {
+      "result": "记录（不计失败）",
+      "missing_count": 18,
+      "missing_libs": [
+        "libasound.so.2", "libatk-1.0.so.0", "libatk-bridge-2.0.so.0", "libatspi.so.0",
+        "libcups.so.2", "libdbus-1.so.3", "libdrm.so.2", "libgbm.so.1",
+        "libgtk-3.so.0", "libnspr4.so", "libnss3.so", "libnssutil3.so",
+        "libsmime3.so", "libXcomposite.so.1", "libXdamage.so.1", "libXfixes.so.3",
+        "libxkbcommon.so.0", "libXrandr.so.2"
+      ],
+      "note": "Debian node 容器未安装 GUI 依赖，缺失属预期；deb Depends 已覆盖这些库，需在目标发行版复验。"
+    }
+  },
+  "interpreter_chain_linux": {
+    "candidates": [
+      "resources/python/bin/python3",
+      ".venv/bin/python",
+      "vendor/python-3.13/bin/python3",
+      "python3.13",
+      "python3"
+    ],
+    "probe": "容器内 node 实跑 buildCandidates/resolveInterpreter：候选顺序正确；python3=3.11.2 被拒绝；错误页文本含 apt/PPA 指引",
+    "windows_regression": "node 实跑 resolveInterpreter → .venv C:/CX-VoiceWorkStation/.venv/Scripts/python.exe, CPython 3.13.9, source=venv"
+  },
+  "not_executed": [
+    "GUI 未实跑（无 DISPLAY）：未启动 Electron 窗口，未验证托盘/首启向导/后端拉起",
+    "未在 Linux 目标机执行 deb 安装/卸载（apt install）",
+    "未以 FUSE 挂载直接运行 AppImage（仅 --appimage-extract 静态校验）",
+    "未验证无系统 CPython 3.13 时打包产物的真实错误页渲染（仅验证 resolveInterpreter 错误文本与 status.js 渲染路径）",
+    "未在 Ubuntu 24.04 真机执行 ldd（容器缺 GUI 库，18 项缺失已由 deb Depends 承接，待目标机复验）"
+  ],
+  "evidence": [
+    ".trae/documents/test_reports/linux_packaging_20261107.log",
+    ".trae/documents/test_reports/linux_static_validation_20261107.log",
+    ".trae/documents/20261107_模块5_Linux桌面.md"
+  ]
+}

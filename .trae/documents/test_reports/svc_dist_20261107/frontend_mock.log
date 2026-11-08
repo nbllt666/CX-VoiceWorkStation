@@ -1,0 +1,57 @@
+
+> cx-voiceworkstation-frontend@0.1.0 test
+> vitest run
+
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mC:/CX-VoiceWorkStation/frontend[39m
+
+ [32m✓[39m src/tests/timelineRecorder.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/tests/timelineModel.test.ts [2m([22m[2m18 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m src/tests/layout.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+ [32m✓[39m src/tests/sseEvents.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 12[2mms[22m[39m
+ [32m✓[39m src/tests/timelineProject.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 31[2mms[22m[39m
+ [32m✓[39m src/tests/http.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 180[2mms[22m[39m
+ [32m✓[39m src/tests/composeMusic.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m src/tests/perf.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 85[2mms[22m[39m
+ [32m✓[39m src/tests/stores.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 218[2mms[22m[39m
+ [32m✓[39m src/tests/composerCommands.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[32m 62[2mms[22m[39m
+ [32m✓[39m src/tests/staffScore.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 414[2mms[22m[39m
+ [32m✓[39m src/tests/taskCenter.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 315[2mms[22m[39m
+ [32m✓[39m src/tests/engineSelect.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 382[2mms[22m[39m
+ [32m✓[39m src/tests/audioUploader.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 402[2mms[22m[39m
+ [32m✓[39m src/tests/settingsPage.test.tsx [2m([22m[2m1 test[22m[2m)[22m[33m 454[2mms[22m[39m
+   [33m[2m✓[22m[39m 设置页运行信息（只读）[2m > [22m展示 host/port、单 worker、CORS、外部路径、能力开关与离线资源 [33m 452[2mms[22m[39m
+ [32m✓[39m src/tests/modelsPage.test.tsx [2m([22m[2m1 test[22m[2m)[22m[33m 610[2mms[22m[39m
+   [33m[2m✓[22m[39m 模型页（按引擎分区 + 诊断）[2m > [22m展示三引擎分区、模型/权重、参考音色与最近诊断 [33m 606[2mms[22m[39m
+ [32m✓[39m src/tests/draftLibrary.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 432[2mms[22m[39m
+ [32m✓[39m src/tests/voiceLibrary.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 837[2mms[22m[39m
+   [33m[2m✓[22m[39m 音色库页面[2m > [22m列表展示标签/质量分/音域与试听入口 [33m 302[2mms[22m[39m
+   [33m[2m✓[22m[39m 音色库页面[2m > [22mA/B 上传输入音频、评分并提交 [33m 488[2mms[22m[39m
+ [32m✓[39m src/tests/trackEditor.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 1179[2mms[22m[39m
+   [33m[2m✓[22m[39m TrackEditor 轨道操作[2m > [22mauto/manual 切换、编排、独奏/静音、删除 [33m 401[2mms[22m[39m
+ [32m✓[39m src/tests/libraryPanels.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[33m 874[2mms[22m[39m
+   [33m[2m✓[22m[39m SongLibrary[2m > [22m列表展示状态与进度；运行中歌曲禁用删除并展示 409 文案 [33m 308[2mms[22m[39m
+ [32m✓[39m src/tests/timelineEditor.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 734[2mms[22m[39m
+   [33m[2m✓[22m[39m TimelineEditor 渲染[2m > [22m渲染标尺、轨道头、片段与混音导出区 [33m 333[2mms[22m[39m
+ [32m✓[39m src/tests/duetPage.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1169[2mms[22m[39m
+   [33m[2m✓[22m[39m 合唱页[2m > [22m分离未就绪时展示 503 指引并禁用提交 [33m 372[2mms[22m[39m
+   [33m[2m✓[22m[39m 合唱页[2m > [22m提交后轮询显示阶段/实际 transpose 与成品播放 [33m 521[2mms[22m[39m
+ [32m✓[39m src/tests/audioLibrary.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1372[2mms[22m[39m
+   [33m[2m✓[22m[39m 音频库[2m > [22m浏览歌曲音频并加载波形/试听 [33m 643[2mms[22m[39m
+   [33m[2m✓[22m[39m 音频库[2m > [22m仅歌曲可删除（二次确认后经歌曲端点删除） [33m 504[2mms[22m[39m
+ [32m✓[39m src/tests/protocolPage.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 1711[2mms[22m[39m
+   [33m[2m✓[22m[39m 协议控制台[2m > [22m手动调用成功并写入最近 20 条记录（localStorage） [33m 556[2mms[22m[39m
+   [33m[2m✓[22m[39m 协议控制台[2m > [22mMCP initialize / tools/list 联调写入响应与记录 [33m 513[2mms[22m[39m
+   [33m[2m✓[22m[39m 协议控制台[2m > [22m清空调用记录 [33m 346[2mms[22m[39m
+ [32m✓[39m src/tests/coverPage.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1720[2mms[22m[39m
+   [33m[2m✓[22m[39m 翻唱页[2m > [22m上传 → 音域分析（分离标记/推荐转调/音域警告）→ SVC 推理播放与下载 [33m 1126[2mms[22m[39m
+   [33m[2m✓[22m[39m 翻唱页[2m > [22m零样本引擎缺音色时禁用推理并在选卡后恢复 [33m 409[2mms[22m[39m
+ [32m✓[39m src/tests/app.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 953[2mms[22m[39m
+   [33m[2m✓[22m[39m App 壳[2m > [22m8 页壳均可进入（Mock 模式离线渲染） [33m 543[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m26 passed[39m[22m[90m (26)[39m
+[2m      Tests [22m [1m[32m147 passed[39m[22m[90m (147)[39m
+[2m   Start at [22m 20:40:54
+[2m   Duration [22m 10.17s[2m (transform 13.79s, setup 15.79s, collect 44.60s, tests 14.21s, environment 49.19s, prepare 7.98s)[22m
+
+EXIT=0

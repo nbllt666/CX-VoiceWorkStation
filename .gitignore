@@ -41,6 +41,15 @@ vendor/npm-cache/_logs/
 vendor/python-3.13/
 tools/ffmpeg-tmp/
 
+# ---------- SVC 引擎与离线引擎包（安装后生成，不入库） ----------
+engines/seed-vc/
+engines/yingmusic-svc/
+engines/*/checkpoints/
+engines/*/.venv/
+engines/*/engine.json
+dist/enginepacks/
+*.enginepack
+
 # ---------- 操作系统 / 编辑器 ----------
 .DS_Store
 Thumbs.db

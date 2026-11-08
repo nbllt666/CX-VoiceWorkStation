@@ -44,17 +44,26 @@ FORBIDDEN_PATTERNS = [
 # - workstation/api/audio_files.py 新增 projects 类别（data/projects 受控目录）
 # T12（事件流/草稿水合并行分支）追加：
 # - workstation/api/music.py、workstation/services/song_pipeline.py 接入事件发布
+# T5（SVC API/流水线/工具面接入，spec add-seedvc-yingmusic-engines-and-desktop-distribution）追加：
+# - workstation/api/{sovits_svc,duet}.py、workstation/services/{song_pipeline,duet_pipeline}.py
+# - tests/{test_contract_alignment,test_song_pipeline,test_duet_pipeline}.py 随统一注册表接线更新
 MODIFIED_ALLOWLIST = {
     "start.bat",
     "tests/test_config.py",
     "tests/test_inventory.py",
     "tests/test_score.py",
     "tests/test_music_api.py",
+    "tests/test_contract_alignment.py",
+    "tests/test_song_pipeline.py",
+    "tests/test_duet_pipeline.py",
     "workstation/config.py",
     "workstation/api/cxfc_plugin.py",
     "workstation/api/audio_files.py",
+    "workstation/api/sovits_svc.py",
+    "workstation/api/duet.py",
     "workstation/api/music.py",
     "workstation/services/song_pipeline.py",
+    "workstation/services/duet_pipeline.py",
     "workstation/services/cxfc_registration.py",
     "workstation/music/draft_registry.py",
     "workstation/music/inventory.py",
@@ -63,6 +72,26 @@ MODIFIED_ALLOWLIST = {
     "tools/verify_migration.py",
     "AGENTS.md",
     "requirements.txt",
+    "Dockerfile",
+    ".dockerignore",
+    "workstation/api/audio_files.py",
+    "workstation/api/music.py",
+    "workstation/services/song_pipeline.py",
+    "workstation/services/duet_pipeline.py",
+    "workstation/api/duet.py",
+    "workstation/protocols/tool_registry.py",
+    "workstation/services/cxfc_registration.py",
+    "workstation/api/voice_refs.py",
+    "workstation/api/svc.py",
+    "workstation/api/sovits_svc.py",
+    "workstation/services/vocal_analysis.py",
+    "tests/test_contract_alignment.py",
+    "tests/test_song_pipeline.py",
+    "tests/test_duet_pipeline.py",
+    "tests/test_protocol_contract.py",
+    "tests/test_config_contract.py",
+    # 草稿提交用例隔离 music.songs_dir，避免全量回归污染仓库 data/songs
+    "tests/test_draft_registry.py",
 }
 
 # 运行时可变数据（不参与逐字节比对）：

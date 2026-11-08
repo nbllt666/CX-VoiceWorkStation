@@ -1,0 +1,8 @@
+INFO:     127.0.0.1:55778 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55779 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55780 - "GET /ui/ HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55784 - "GET /tools HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55785 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55786 - "GET /api/svc/engines HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55787 - "GET /api/voice-refs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55788 - "GET /api/voice-refs/nonexistent-t12/preview HTTP/1.1" 404 Not Found

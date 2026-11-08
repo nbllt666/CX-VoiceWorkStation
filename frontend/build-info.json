@@ -1,16 +1,16 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-01T13:32:30+08:00",
-  "generated_at_utc": "2026-11-01T05:32:30+00:00",
+  "generated_at": "2026-11-07T23:15:59+08:00",
+  "generated_at_utc": "2026-11-07T15:15:59+00:00",
   "timezone": "+0800",
   "frontend_version": "0.1.0",
   "git": {
-    "commit": "239d8ac2e1377acc6fa094b2b526b21386982340",
-    "commit_short": "239d8ac2e137",
+    "commit": "5c60eb5e7e8bd3c8e455147eda06e2fafb715863",
+    "commit_short": "5c60eb5e7e8b",
     "branch": "main",
-    "commit_time": "2026-11-01T12:15:32+08:00",
+    "commit_time": "2026-11-01T22:18:53+08:00",
     "dirty": true,
-    "dirty_entries": 176,
+    "dirty_entries": 140,
     "note": null
   },
   "toolchain": {
@@ -18,7 +18,7 @@
     "npm": "11.11.0",
     "vite": "6.4.5",
     "typescript": "5.9.3",
-    "python": "3.13.9"
+    "python": "3.14.4"
   },
   "inputs": {
     "package_lock_sha256": "5efff92b35315b0b5330926da4551fe9269a9d52ca8993ddbc157dd394b9c82b",
@@ -26,15 +26,15 @@
   },
   "dist_dir": "frontend/dist",
   "dist_file_count": 6,
-  "dist_total_bytes": 2501392,
-  "dist_fingerprint": "70d2667f0c6ad7f51948d618021f77f8d86a6e803555962094f2e5cc6ed7d879",
+  "dist_total_bytes": 2539513,
+  "dist_fingerprint": "b37076f53a10741825bbc7cc8af4a38cc0871a73f3c4b13ab84a3704d5b8ef9b",
   "dist_files": {
     "assets/index-1NUlcaP9.js": "fcd5b7578ed818caf6c7d12517d51e178feab22f3ac09e78470dc29551e19dd5",
-    "assets/index-C9BhirSg.css": "f43d7b4a54dd1072512e8ebaa2f197c70f8b79d3611fee91039367433a4b843b",
-    "assets/index-CAajtlZ-.js": "ddaa983ac078ceddacd2363fdad09bf9d55bb23c3ba1b812f428f0bc165a9066",
+    "assets/index-B2p9jfiS.css": "875043c9b210f8b0ac02e747367ca1a70bb2ab918aaae8f01d2dfc2d5ca6496d",
+    "assets/index-DmmqmwvU.js": "1f25c193930d4e62bf75c77d8e1c65a86b99f0a0b3e39bf90d823439256bb269",
     "assets/wavesurfer.esm-CS2jZJ7E.js": "e78b03265f9a46b07088214b7307a5f03063f592c8d7b37976676557b9868c4e",
     "fonts/vexflow/bravura/bravura.woff2": "5c25278c208ca455dc7c3c0c95d833e134aca6d740a023767af50d0dfa06ef82",
-    "index.html": "08014fbc1c38353d5883795123755f0d02b80a91dd9eab30b36e6d9912e05b7c"
+    "index.html": "d558209ad6de6ad81d23c5dac351a6a14f170437cc9ac7cdbf31098e9cffaf8d"
   },
   "build_command": "npm --prefix frontend run build（vite build，base=/ui/）",
   "reproducible": {

@@ -1,0 +1,901 @@
+﻿# Windows 打包 / 更新器 / 卸载 实测证据（2026-11-07）
+
+环境：node v24.14.1 / npm 11.11.0 / electron 33.4.11 / electron-builder 25.1.8 / Windows 10.0.26200.0
+工作目录：c:\CX-VoiceWorkStation\desktop
+
+===== 1. 更新器端到端：本地静态源 + v1→v2 + 验签拒绝 + 回滚（RESULT=PASS，31/31） (windows_packaging_20261107.updater.log) =====
+[2026-11-07 20:19:17] [INFO] [0.0s] 临时目录 C:\Users\NBLLT666\AppData\Local\Temp\cxvws-updater-M7RdM1
+[2026-11-07 20:19:18] [INFO] [0.1s] 静态更新源 http://127.0.0.1:63058
+[2026-11-07 20:19:18] [INFO] [0.2s] PASS check 发现 2.0.0
+[2026-11-07 20:19:18] [INFO] [0.2s] PASS download 通过 SHA256
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS apply 成功
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS 版本文件为 2.0.0
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS 新文件存在
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS 旧文件被整包替换移除
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS 用户数据保留
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS config 用户配置保留
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS config 用户覆盖值保留
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS config 新增默认字段迁移
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS 升级前已备份
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS 备份内容为旧版本
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS 备份不重复包含数据目录
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS 错误公钥被拒绝
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS apply 同样拒绝错误签名
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS 未配置公钥被拒绝
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS 发现 2.0.1
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS 哈希不符被拒绝
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS 发现 3.0.0
+[2026-11-07 20:19:18] [INFO] [0.4s] PASS 3.0.0 下载通过
+[2026-11-07 20:19:18] [INFO] [0.5s] PASS 注入失败后自动回滚
+[2026-11-07 20:19:18] [INFO] [0.5s] PASS 失败回滚后版本仍为 2.0.0
+[2026-11-07 20:19:18] [INFO] [0.5s] PASS 失败回滚后 config 未丢失
+[2026-11-07 20:19:18] [INFO] [0.7s] PASS 3.0.0 应用成功
+[2026-11-07 20:19:18] [INFO] [0.7s] PASS 手动回滚成功
+[2026-11-07 20:19:18] [INFO] [0.7s] PASS 回滚后版本为 2.0.0
+[2026-11-07 20:19:18] [INFO] [0.7s] PASS 回滚后 config 保留
+[2026-11-07 20:19:18] [INFO] [0.7s] PASS 回滚后用户数据保留
+[2026-11-07 20:19:18] [INFO] [0.7s] PASS stable 通道忽略 beta 版本
+[2026-11-07 20:19:18] [INFO] [0.7s] PASS beta 通道发现 2.5.0-beta.1
+[2026-11-07 20:19:18] [INFO] [0.7s] PASS 版本比较：beta < 正式版
+[2026-11-07 20:19:18] [INFO] [0.7s] 共 31 项断言，失败 0 项
+[2026-11-07 20:19:18] [INFO] [0.7s] RESULT=PASS；证据目录 C:\Users\NBLLT666\AppData\Local\Temp\cxvws-updater-M7RdM1
+
+===== 2.1 npm run dist 第 1 次：GitHub 下载 winCodeSign 停滞（已停止） (windows_packaging_20261107.dist.log) =====
+
+> cx-voiceworkstation-desktop@0.1.0 dist
+> electron-builder --win --config electron-builder.yml
+
+  • electron-builder  version=25.1.8 os=10.0.26200
+  • artifacts will be published if draft release exists  reason=CI detected
+  • loaded configuration  file=C:\CX-VoiceWorkStation\desktop\electron-builder.yml
+  • executing @electron/rebuild  electronVersion=33.4.11 arch=x64 buildFromSource=false appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=33.4.11 appOutDir=dist\win-unpacked
+  • updating asar integrity executable resource  executablePath=dist\win-unpacked\CX-VoiceWorkStation.exe
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\python.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\python.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\venvlauncher.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\pythonw.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\venvwlauncher.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\win32\pythonservice.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\pythonwin\Pythonwin.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\chardetect.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\f2py.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\fastapi.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\fonttools.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\idna.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\httpx.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\cffi-gen-src.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\jsonschema.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\ttx.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pytest.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\uvicorn.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pygmentize.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pyftsubset.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pyftmerge.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\numpy-config.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\py.test.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\normalizer.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • downloading     url=https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+
+===== 2.2 npm run dist 第 2 次（npmmirror）：7z 无法创建 darwin 符号链接（权限不足） (windows_packaging_20261107.dist2.log) =====
+
+> cx-voiceworkstation-desktop@0.1.0 dist
+> electron-builder --win --config electron-builder.yml
+
+  • electron-builder  version=25.1.8 os=10.0.26200
+  • artifacts will be published if draft release exists  reason=CI detected
+  • loaded configuration  file=C:\CX-VoiceWorkStation\desktop\electron-builder.yml
+  • executing @electron/rebuild  electronVersion=33.4.11 arch=x64 buildFromSource=false appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=33.4.11 appOutDir=dist\win-unpacked
+  • updating asar integrity executable resource  executablePath=dist\win-unpacked\CX-VoiceWorkStation.exe
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\python.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\python.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\pythonw.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\venvlauncher.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\venvwlauncher.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\win32\pythonservice.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\pythonwin\Pythonwin.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\chardetect.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\fastapi.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\f2py.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\httpx.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\fonttools.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\idna.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\jsonschema.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\cffi-gen-src.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\uvicorn.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\ttx.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pytest.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pygmentize.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pyftsubset.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pyftmerge.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\numpy-config.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\py.test.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\normalizer.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • downloading     url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=1.039s
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\695607087.7z
+    --
+    Path = C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\695607087.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\695607087\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\695607087\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\CX-VoiceWorkStation\desktop\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\695607087.7z' '-oC:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\695607087'
+                    workingDir=C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign
+  • Above command failed, retrying 3 more times
+  • downloading     url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=1.261s
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\162197303.7z
+    --
+    Path = C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\162197303.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\162197303\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\162197303\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\CX-VoiceWorkStation\desktop\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\162197303.7z' '-oC:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\162197303'
+                    workingDir=C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign
+  • Above command failed, retrying 3 more times
+  • downloading     url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=1.681s
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\079551859.7z
+    --
+    Path = C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\079551859.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\079551859\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\079551859\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\CX-VoiceWorkStation\desktop\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\079551859.7z' '-oC:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\079551859'
+                    workingDir=C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign
+  • Above command failed, retrying 3 more times
+  • downloading     url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=1.296s
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\184509895.7z
+    --
+    Path = C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\184509895.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\184509895\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\184509895\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\CX-VoiceWorkStation\desktop\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\184509895.7z' '-oC:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\184509895'
+                    workingDir=C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign
+  • Above command failed, retrying 3 more times
+
+===== 2.3 npm run dist 第 3 次（SIGNTOOL_PATH）：仍因 rcedit→winCodeSign 解包失败 (windows_packaging_20261107.dist3.log) =====
+
+> cx-voiceworkstation-desktop@0.1.0 dist
+> electron-builder --win --config electron-builder.yml
+
+  • electron-builder  version=25.1.8 os=10.0.26200
+  • artifacts will be published if draft release exists  reason=CI detected
+  • loaded configuration  file=C:\CX-VoiceWorkStation\desktop\electron-builder.yml
+  • executing @electron/rebuild  electronVersion=33.4.11 arch=x64 buildFromSource=false appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=33.4.11 appOutDir=dist\win-unpacked
+  • updating asar integrity executable resource  executablePath=dist\win-unpacked\CX-VoiceWorkStation.exe
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\python.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\python.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\venvlauncher.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\pythonw.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\venvwlauncher.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\win32\pythonservice.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\pythonwin\Pythonwin.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\chardetect.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\f2py.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\fastapi.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\fonttools.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\idna.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\jsonschema.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\cffi-gen-src.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\httpx.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\uvicorn.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pytest.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\ttx.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pyftsubset.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pygmentize.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pyftmerge.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\numpy-config.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\py.test.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\normalizer.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • downloading     url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=2.534s
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\810274779.7z
+    --
+    Path = C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\810274779.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\810274779\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\810274779\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\CX-VoiceWorkStation\desktop\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\810274779.7z' '-oC:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\810274779'
+                    workingDir=C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign
+  • Above command failed, retrying 3 more times
+  • downloading     url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=1.976s
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\296999351.7z
+    --
+    Path = C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\296999351.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\296999351\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\296999351\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\CX-VoiceWorkStation\desktop\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\296999351.7z' '-oC:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\296999351'
+                    workingDir=C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign
+  • Above command failed, retrying 3 more times
+  • downloading     url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=591ms
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\737440159.7z
+    --
+    Path = C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\737440159.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\737440159\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\737440159\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\CX-VoiceWorkStation\desktop\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\737440159.7z' '-oC:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\737440159'
+                    workingDir=C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign
+  • Above command failed, retrying 3 more times
+  • downloading     url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=533ms
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\909026187.7z
+    --
+    Path = C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\909026187.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\909026187\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\909026187\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\CX-VoiceWorkStation\desktop\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\909026187.7z' '-oC:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\909026187'
+                    workingDir=C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign
+  • Above command failed, retrying 3 more times
+
+===== 2.4 npm run dist 第 4 次（本地镜像 7z）：sha512 校验不符（重打包改变了归档哈希，被拒绝） (windows_packaging_20261107.dist4.log) =====
+
+> cx-voiceworkstation-desktop@0.1.0 dist
+> electron-builder --win --config electron-builder.yml
+
+  • electron-builder  version=25.1.8 os=10.0.26200
+  • artifacts will be published if draft release exists  reason=CI detected
+  • loaded configuration  file=C:\CX-VoiceWorkStation\desktop\electron-builder.yml
+  • executing @electron/rebuild  electronVersion=33.4.11 arch=x64 buildFromSource=false appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=33.4.11 appOutDir=dist\win-unpacked
+  • updating asar integrity executable resource  executablePath=dist\win-unpacked\CX-VoiceWorkStation.exe
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\python.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\python.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\venvlauncher.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\pythonw.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\venvwlauncher.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\win32\pythonservice.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\pythonwin\Pythonwin.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\f2py.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\fastapi.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\httpx.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\chardetect.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\fonttools.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\idna.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\cffi-gen-src.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\jsonschema.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\uvicorn.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\ttx.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pytest.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pygmentize.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pyftsubset.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pyftmerge.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\py.test.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\numpy-config.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\normalizer.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • server doesn't support ranges  
+  • downloading     url=http://127.0.0.1:8484/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=4.4 MB parts=1
+  ⨯ sha512 checksum mismatch, expected 6LQI2d9BPC3Xs0ZoTQe1o3tPiA28c7+PY69Q9i/pD8lY45psMtHuLwv3vRckiVr3Zx1cbNyLlBR8STwCdcHwtA==, got rfcOKYpAp5ySVMZw1YhWx9aAfq8Z9VXTdkL/ZnHd/XynZaHcXMWslE4RShbQNYuSZzr0Gm170B7tN6BSc24OcQ==
+github.com/develar/app-builder/pkg/download.(*ActualLocation).concatenateParts
+	/Users/runner/work/app-builder/app-builder/pkg/download/ActualLocation.go:166
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:176
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:178
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650  
+  • Above command failed, retrying 3 more times
+  • server doesn't support ranges  
+  • downloading     url=http://127.0.0.1:8484/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=4.4 MB parts=1
+  ⨯ sha512 checksum mismatch, expected 6LQI2d9BPC3Xs0ZoTQe1o3tPiA28c7+PY69Q9i/pD8lY45psMtHuLwv3vRckiVr3Zx1cbNyLlBR8STwCdcHwtA==, got rfcOKYpAp5ySVMZw1YhWx9aAfq8Z9VXTdkL/ZnHd/XynZaHcXMWslE4RShbQNYuSZzr0Gm170B7tN6BSc24OcQ==
+github.com/develar/app-builder/pkg/download.(*ActualLocation).concatenateParts
+	/Users/runner/work/app-builder/app-builder/pkg/download/ActualLocation.go:166
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:176
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:178
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650  
+  • Above command failed, retrying 3 more times
+  • server doesn't support ranges  
+  • downloading     url=http://127.0.0.1:8484/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=4.4 MB parts=1
+  ⨯ sha512 checksum mismatch, expected 6LQI2d9BPC3Xs0ZoTQe1o3tPiA28c7+PY69Q9i/pD8lY45psMtHuLwv3vRckiVr3Zx1cbNyLlBR8STwCdcHwtA==, got rfcOKYpAp5ySVMZw1YhWx9aAfq8Z9VXTdkL/ZnHd/XynZaHcXMWslE4RShbQNYuSZzr0Gm170B7tN6BSc24OcQ==
+github.com/develar/app-builder/pkg/download.(*ActualLocation).concatenateParts
+	/Users/runner/work/app-builder/app-builder/pkg/download/ActualLocation.go:166
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:176
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:178
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650  
+  • Above command failed, retrying 3 more times
+  • server doesn't support ranges  
+  • downloading     url=http://127.0.0.1:8484/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=4.4 MB parts=1
+  ⨯ sha512 checksum mismatch, expected 6LQI2d9BPC3Xs0ZoTQe1o3tPiA28c7+PY69Q9i/pD8lY45psMtHuLwv3vRckiVr3Zx1cbNyLlBR8STwCdcHwtA==, got rfcOKYpAp5ySVMZw1YhWx9aAfq8Z9VXTdkL/ZnHd/XynZaHcXMWslE4RShbQNYuSZzr0Gm170B7tN6BSc24OcQ==
+github.com/develar/app-builder/pkg/download.(*ActualLocation).concatenateParts
+	/Users/runner/work/app-builder/app-builder/pkg/download/ActualLocation.go:166
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:176
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:178
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650  
+  • Above command failed, retrying 3 more times
+  ⨯ C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-bin\win\x64\app-builder.exe process failed ERR_ELECTRON_BUILDER_CANNOT_EXECUTE
+Exit code:
+1  failedTask=build stackTrace=Error: C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-bin\win\x64\app-builder.exe process failed ERR_ELECTRON_BUILDER_CANNOT_EXECUTE
+Exit code:
+1
+    at ChildProcess.<anonymous> (C:\CX-VoiceWorkStation\desktop\node_modules\builder-util\src\util.ts:255:14)
+    at Object.onceWrapper (node:events:623:26)
+    at ChildProcess.emit (node:events:508:28)
+    at ChildProcess.cp.emit (C:\CX-VoiceWorkStation\desktop\node_modules\cross-spawn\lib\enoent.js:34:29)
+    at maybeClose (node:internal/child_process:1100:16)
+    at Process.ChildProcess._handle.onexit (node:internal/child_process:305:5)
+From previous event:
+    at processImmediate (node:internal/timers:504:21)
+From previous event:
+    at WinPackager.signApp (C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-lib\src\winPackager.ts:270:27)
+    at WinPackager.doSignAfterPack (C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-lib\src\platformPackager.ts:346:32)
+    at WinPackager.doPack (C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-lib\src\platformPackager.ts:331:7)
+    at WinPackager.pack (C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-lib\src\platformPackager.ts:138:5)
+    at Packager.doBuild (C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-lib\src\packager.ts:459:9)
+    at executeFinally (C:\CX-VoiceWorkStation\desktop\node_modules\builder-util\src\promise.ts:12:14)
+    at Packager.build (C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-lib\src\packager.ts:393:31)
+    at executeFinally (C:\CX-VoiceWorkStation\desktop\node_modules\builder-util\src\promise.ts:12:14)
+
+===== 2.5 兜底路径 A：electron-builder --dir（跳过 rcedit），EXIT=0 (windows_packaging_20261107.dir.log) =====
+  • electron-builder  version=25.1.8 os=10.0.26200
+  • artifacts will be published if draft release exists  reason=CI detected
+  • loaded configuration  file=C:\CX-VoiceWorkStation\desktop\electron-builder.yml
+  • executing @electron/rebuild  electronVersion=33.4.11 arch=x64 buildFromSource=false appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=33.4.11 appOutDir=dist\win-unpacked
+  • updating asar integrity executable resource  executablePath=dist\win-unpacked\CX-VoiceWorkStation.exe
+
+===== 2.6 兜底路径 B：rcedit 写入图标/版本信息 (windows_packaging_20261107.rcedit.log) =====
+
+===== 2.7 兜底路径 C：--prepackaged 生成 NSIS + portable，EXIT=0 (windows_packaging_20261107.installers.log) =====
+  • electron-builder  version=25.1.8 os=10.0.26200
+  • artifacts will be published if draft release exists  reason=CI detected
+  • loaded configuration  file=C:\CX-VoiceWorkStation\desktop\electron-builder.yml
+  • building        target=nsis file=dist\CX-VoiceWorkStation-Setup-0.1.0-x64.exe archs=x64 oneClick=false perMachine=false
+  • signing with signtool.exe  path=dist\__uninstaller-nsis-cx-voiceworkstation-desktop.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\CX-VoiceWorkStation-Setup-0.1.0-x64.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • building block map  blockMapFile=dist\CX-VoiceWorkStation-Setup-0.1.0-x64.exe.blockmap
+  • building        target=portable file=dist\CX-VoiceWorkStation-0.1.0-portable-x64.exe archs=x64
+  • signing with signtool.exe  path=dist\CX-VoiceWorkStation-0.1.0-portable-x64.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+
+===== 2.8 产物清单（sha256） =====
+CX-VoiceWorkStation-0.1.0-portable-x64.exe | 364.0 MB | 381637037 bytes | sha256=397A3BB9A5BFFA223BB3AAFB0D49F7C7047B5F3AAF98E8C42B8AA67F7A368024
+CX-VoiceWorkStation-Setup-0.1.0-x64.exe | 364.8 MB | 382551311 bytes | sha256=A6C3D029DA34F8A31AAAD848BCE4657837F9A2876C536B5400E645AF5D45DF9A
+CX-VoiceWorkStation-Setup-0.1.0-x64.exe.blockmap | 0.4 MB | 395415 bytes | sha256=DADBDE27365BA6BA8D9A2BC0534D1DED2C1EE3C0D380ED2695953C4C7B428E3C
+win-unpacked | 943.5 MB | 989379571 bytes | 17756 files
+
+===== 3. NSIS 静默安装 / 静默卸载 / 默认保留数据（RESULT=PASS，7/7） (windows_packaging_20261107.uninstall.log) =====
+[2026-11-07 20:26:04] [INFO] 安装包：C:\CX-VoiceWorkStation\desktop\dist\CX-VoiceWorkStation-Setup-0.1.0-x64.exe
+[2026-11-07 20:26:04] [INFO] 静默安装到 C:\cxvws-nsis-test-20261107202604\app
+[2026-11-07 20:31:45] [INFO] PASS 静默安装退出码为 0
+[2026-11-07 20:31:45] [INFO] PASS 安装后主程序存在
+[2026-11-07 20:31:45] [INFO] PASS 安装后卸载器存在
+[2026-11-07 20:31:45] [INFO] 程序版本：0.1.0；产品：CX-VoiceWorkStation
+[2026-11-07 20:31:45] [INFO] PASS 卸载前用户数据探针已创建
+[2026-11-07 20:31:45] [INFO] 静默卸载（默认保留数据）
+[2026-11-07 20:32:10] [INFO] PASS 静默卸载退出码为 0
+[2026-11-07 20:32:10] [INFO] PASS 卸载后主程序已移除
+[2026-11-07 20:32:10] [INFO] PASS 卸载默认保留 %APPDATA%\CX-VoiceWorkStation
+[2026-11-07 20:32:10] [INFO] 已清理探针文件（未触碰真实用户数据）
+[2026-11-07 20:32:10] [INFO] 共 7 项断言，失败 0 项
+[2026-11-07 20:32:10] [INFO] RESULT=PASS
+
+===== 4. portable 数据根（PORTABLE_EXECUTABLE_DIR/data，MATCH=true） (windows_packaging_20261107.portable_path.log) =====
+DATA_ROOT=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-portable-EkNvWx\data
+EXPECTED=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-portable-EkNvWx\data
+MATCH=true
+
+===== 5. 打包态启动（win-unpacked + resources/python，READY + /health 200 + config 锚定） (windows_packaging_20261107.packaged_boot.log) =====
+STATE=READY
+DATA_ROOT=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-packaged-data-RcTUHL
+EXPECTED=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-packaged-data-RcTUHL
+CONFIG_PATH=c:\CX-VoiceWorkStation\desktop\dist\win-unpacked\resources\config.json
+CONFIG_OK=true
+HEALTH_HTTP=200
+RESULT=PASS
+
+===== 6. 未实跑 / 限制 =====
+- 安装版默认数据根（%APPDATA%\CX-VoiceWorkStation）未在真实安装后启动验证；已用 win-unpacked + CXO_VWS_DATA_ROOT 验证打包态启动与路径锚定。
+- clean-data 卸载分支已在 assets/installer.nsh 编译进安装器，但未运行：会删除真实 %APPDATA%\CX-VoiceWorkStation，为避免破坏本机用户数据仅验证默认保留分支。
+- 安装包未做 Authenticode 签名（无证书），Windows 可能提示未知发布者；electron-builder 日志为 signing is skipped。
+- 标准 npm run dist 在本机被 rcedit→winCodeSign 解包（符号链接权限）阻塞；产物通过 --dir + rcedit + --prepackaged 等价路径生成。
+- 更新器整包解压为内存解压（zlib.gunzipSync + tar 解析），适配 <1GB 包。

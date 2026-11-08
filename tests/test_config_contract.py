@@ -14,6 +14,7 @@ def test_non_path_fields_are_not_resolved():
     assert s.separation.demucs_python_path == "python"
     assert s.separation.audiosep_python_path == "python"
     assert s.music.diffsinger_python == ""
+    assert s.svc.default_engine == "sovits_svc"
 
 
 def test_path_fields_resolved_against_project_root():
@@ -39,6 +40,66 @@ def test_new_config_sections_present():
     assert s.audio_edit.enabled is True
 
 
+def test_svc_section_defaults_and_engine_matrix():
+    """svc 段：默认引擎 sovits_svc，三引擎参数齐全且路径字段锚定项目根。"""
+    reset_settings_cache()
+    s = get_settings()
+    root = Path(__file__).resolve().parent.parent
+    assert s.svc.default_engine == "sovits_svc"
+    assert Path(s.svc.engine_root) == root / "engines"
+    assert Path(s.svc.data_root) == root / "data"
+    assert Path(s.svc.reference_root) == root / "data" / "voice_refs"
+    assert set(s.svc.engines) == {"sovits_svc", "seedvc", "yingmusic"}
+    for engine_id in ("sovits_svc", "seedvc", "yingmusic"):
+        options = s.svc.engines[engine_id]
+        assert set(options) == {
+            "dir",
+            "venv_python",
+            "entry",
+            "checkpoints",
+            "device",
+            "timeout_seconds",
+        }
+    assert s.svc.engines["sovits_svc"]["timeout_seconds"] == 300.0
+    assert s.svc.engines["seedvc"]["timeout_seconds"] == 900.0
+
+
+def test_sovits_svc_legacy_section_retained_as_compat_source():
+    """旧 sovits_svc 段保留，且 svc.engines.sovits_svc 的空值回退到旧段。"""
+    reset_settings_cache()
+    s = get_settings()
+    assert s.sovits_svc.so_vits_svc_dir
+    assert s.sovits_svc.models_dir
+    assert s.sovits_svc.infer_output_dir
+    assert s.svc.engines["sovits_svc"]["dir"] == ""
+
+
+def test_new_sections_voice_library_desktop_updater_enginepack():
+    reset_settings_cache()
+    s = get_settings()
+    root = Path(__file__).resolve().parent.parent
+    assert Path(s.voice_library.data_dir) == root / "data" / "voice_refs"
+    assert s.voice_library.min_duration_seconds == 8.0
+    assert s.voice_library.max_duration_seconds == 60.0
+    assert s.voice_library.sample_rate == 44100
+    assert s.voice_library.max_upload_mb == 50
+
+    assert s.desktop.enabled is False
+    assert s.desktop.tray is True
+    assert s.desktop.autostart is False
+    assert s.desktop.port_range == [8200, 8210]
+    assert s.desktop.restart["max_retries"] == 3
+    assert s.desktop.restart["backoff_seconds"] == [1, 2, 4, 8]
+
+    assert s.updater.channel == "stable"
+    assert s.updater.feed_url == ""
+    assert s.updater.public_key == ""
+
+    assert Path(s.enginepack.dist_dir) == root / "dist" / "enginepacks"
+    assert Path(s.enginepack.index_path) == root / "dist" / "enginepacks" / "INDEX.json"
+    assert s.enginepack.allow_diff is True
+
+
 def test_env_override_applies(monkeypatch):
     reset_settings_cache()
     monkeypatch.setenv("CXO_VWS_MCP_TOOL_SCOPE", "core")
@@ -47,4 +108,21 @@ def test_env_override_applies(monkeypatch):
     s = get_settings()
     assert s.mcp.tool_scope == "core"
     assert s.music.singing_engine == "mock"
+    reset_settings_cache()
+
+
+def test_svc_env_overrides(monkeypatch):
+    """新增环境变量：默认引擎/引擎根/数据根/音色库目录。"""
+    root = Path(__file__).resolve().parent.parent
+    reset_settings_cache()
+    monkeypatch.setenv("CXO_VWS_SVC_DEFAULT_ENGINE", "seedvc")
+    monkeypatch.setenv("CXO_VWS_ENGINE_ROOT", "custom_engines")
+    monkeypatch.setenv("CXO_VWS_DATA_ROOT", "custom_data")
+    monkeypatch.setenv("CXO_VWS_VOICE_LIBRARY_DIR", "custom_voices")
+    reset_settings_cache()
+    s = get_settings()
+    assert s.svc.default_engine == "seedvc"
+    assert Path(s.svc.engine_root) == root / "custom_engines"
+    assert Path(s.svc.data_root) == root / "custom_data"
+    assert Path(s.voice_library.data_dir) == root / "custom_voices"
     reset_settings_cache()

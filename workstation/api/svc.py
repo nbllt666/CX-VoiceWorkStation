@@ -1,0 +1,111 @@
+"""统一 SVC 引擎 API（spec R5/R6：`/api/svc/*`）。
+
+挂载：``main.py`` 以 prefix ``/api/svc`` 注册。
+
+- GET  /engines                 三引擎就绪列表（含 reasons / install_hint / sdk_version）
+- GET  /engines/{id}/models     指定引擎的模型/权重列表（未知引擎 400）
+- POST /infer                   统一推理（engine 缺省取配置默认引擎）
+- GET  /diagnostics             最近 20 次推理的诊断环（engine/耗时/退出码/时间）
+
+错误映射集中在 ``services/svc/base.ERROR_STATUS_CODES``：
+未知引擎 400、未就绪 503、推理失败 502、超时 504。
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Optional
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from workstation.services.svc import registry
+from workstation.services.svc.base import SvcError, SvcRequest
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+
+class SvcInferRequest(BaseModel):
+    """POST /infer 请求体（与 ``SvcRequest`` 字段一一对应）。"""
+
+    engine: Optional[str] = Field(
+        None, description="引擎 id（sovits_svc/seedvc/yingmusic；缺省取配置默认引擎）"
+    )
+    audio_path: str = Field(..., description="输入音频路径（受控目录内）")
+    model_path: Optional[str] = Field(None, description="模型/checkpoint 路径（sovits_svc 必填）")
+    speaker_id: int = Field(0, description="说话人 id（sovits_svc 生效）")
+    transpose: int = Field(0, description="变调半音数")
+    reference_audio_path: Optional[str] = Field(
+        None, description="参考音频路径（零样本引擎；与 voice_ref_id 二选一）"
+    )
+    voice_ref_id: Optional[str] = Field(
+        None, description="音色卡 id（零样本引擎；优先于 reference_audio_path）"
+    )
+    engine_params: dict[str, Any] = Field(
+        default_factory=dict, description="引擎私有参数（如 diffusion_steps/cluster_model_path）"
+    )
+
+
+def _to_http(exc: SvcError) -> HTTPException:
+    """SvcError → HTTPException（保留错误码于 detail.code）。"""
+    return HTTPException(
+        status_code=exc.status_code,
+        detail={"code": exc.code, "message": exc.message, "details": exc.details},
+    )
+
+
+def _build_request(payload: SvcInferRequest) -> SvcRequest:
+    """把 API 请求体转为领域请求（engine 空串表示使用配置默认引擎）。"""
+    return SvcRequest(
+        engine=(payload.engine or "").strip(),
+        audio_path=payload.audio_path,
+        model_path=payload.model_path,
+        speaker_id=payload.speaker_id,
+        transpose=payload.transpose,
+        reference_audio_path=payload.reference_audio_path,
+        voice_ref_id=payload.voice_ref_id,
+        engine_params=dict(payload.engine_params or {}),
+    )
+
+
+@router.get("/engines")
+async def list_svc_engines():
+    """三引擎就绪列表（固定顺序 sovits_svc/seedvc/yingmusic）。"""
+    items = await registry.list_engines()
+    return {
+        "status": "success",
+        "default_engine": registry.default_engine_id(),
+        "engines": [item.to_dict() for item in items],
+    }
+
+
+@router.get("/engines/{engine_id}/models")
+async def list_engine_models(engine_id: str):
+    """指定引擎的模型/权重列表；未知引擎 → 400。"""
+    try:
+        models = await registry.get_engine_models(engine_id)
+    except SvcError as exc:
+        raise _to_http(exc)
+    return {"status": "success", "engine": engine_id, "models": models}
+
+
+@router.post("/infer")
+async def infer(request: SvcInferRequest):
+    """统一推理入口：响应形状 {status, output_filename, audio_url, engine}。"""
+    try:
+        result = await registry.infer(_build_request(request))
+    except SvcError as exc:
+        raise _to_http(exc)
+    return result.to_dict()
+
+
+@router.get("/diagnostics")
+async def diagnostics():
+    """最近 20 次推理诊断（进程内环形缓冲，按发生顺序）。"""
+    items = registry.recent_inferences()
+    return {
+        "status": "success",
+        "capacity": registry.DIAGNOSTICS_CAPACITY,
+        "count": len(items),
+        "items": items,
+    }

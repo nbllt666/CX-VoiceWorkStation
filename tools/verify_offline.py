@@ -367,6 +367,51 @@ def verify_python_runtime() -> None:
         log("WARN", "可移植 Python 运行时", detail)
 
 
+def verify_enginepacks() -> None:
+    """enginepack 段：INDEX 存在则硬校验（文件存在/哈希/大小），不存在仅 WARN。"""
+    index_path = PROJECT_ROOT / "dist" / "enginepacks" / "INDEX.json"
+    if not index_path.is_file():
+        log("WARN", "enginepack 离线包", "dist/enginepacks/INDEX.json 未交付（离线引擎包未构建）")
+        return
+    try:
+        data = json.loads(index_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        log("FAIL", "enginepack INDEX", f"JSON 非法: {exc}")
+        return
+    packs = data.get("packs") or []
+    if not isinstance(packs, list) or not packs:
+        log("WARN", "enginepack 离线包", "INDEX.json 未登记任何包")
+        return
+
+    base = index_path.parent
+    problems: list[str] = []
+    for entry in packs:
+        if not isinstance(entry, dict):
+            problems.append("索引条目不是对象")
+            continue
+        name = entry.get("pack_path")
+        if not name:
+            problems.append(f"{entry.get('id', '<无 id>')} 缺少 pack_path")
+            continue
+        path = base / name
+        if not path.is_file():
+            problems.append(f"{name} 缺失")
+            continue
+        if entry.get("sha256") != sha256_file(path):
+            problems.append(f"{name} sha256 不符")
+        if entry.get("size") not in (None, path.stat().st_size):
+            problems.append(f"{name} 大小不符")
+
+    if problems:
+        log(
+            "FAIL",
+            "enginepack INDEX 校验",
+            f"{len(problems)}/{len(packs)} 项不符: " + "；".join(problems[:5]),
+        )
+    else:
+        log("PASS", "enginepack INDEX 校验", f"{len(packs)} 个包文件与登记哈希一致")
+
+
 def http_get(url: str, timeout: float = 3.0) -> tuple[int, str, str]:
     """GET 请求，返回 (状态码, Content-Type, 正文)。"""
     request = urllib.request.Request(url, headers={"Accept": "*/*"})
@@ -486,6 +531,7 @@ def main() -> int:
         verify_npm_cache()
         verify_external_links()
         verify_python_runtime()
+        verify_enginepacks()
         if args.verbose and info:
             log(
                 "INFO",

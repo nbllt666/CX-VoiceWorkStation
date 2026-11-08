@@ -19,17 +19,23 @@ import type {
   SongListResponse,
   TaskInfo,
   TaskStep,
+  VoiceRefCard,
 } from '../types'
 import {
   MOCK_SCORE,
+  mockDiagnostics,
   mockDrafts,
   mockDuetTasks,
+  mockEngineModels,
+  mockEngines,
   mockMcp,
   mockProfiles,
   mockSongs,
   mockSkills,
   mockTasks,
   mockTools,
+  mockVoiceRefCards,
+  mockVoiceRefs,
   seedTask,
 } from './data'
 
@@ -281,6 +287,30 @@ async function routeGet(pathname: string, query: URLSearchParams): Promise<unkno
     return clone(task)
   }
 
+  if (pathname === '/api/svc/engines') {
+    return {
+      status: 'success',
+      default_engine: 'sovits_svc',
+      engines: clone(mockEngines),
+    }
+  }
+  const engineModelsMatch = pathname.match(/^\/api\/svc\/engines\/([^/]+)\/models$/)
+  if (engineModelsMatch) {
+    const engineId = decodeURIComponent(engineModelsMatch[1])
+    if (!mockEngineModels[engineId]) {
+      throw new MockHttpError(400, `未知 SVC 引擎: ${engineId}`)
+    }
+    return { status: 'success', engine: engineId, models: clone(mockEngineModels[engineId]) }
+  }
+  if (pathname === '/api/svc/diagnostics') {
+    return {
+      status: 'success',
+      capacity: 20,
+      count: mockDiagnostics.length,
+      items: clone(mockDiagnostics),
+    }
+  }
+
   if (pathname === '/api/sovits-svc/models') {
     return {
       status: 'success',
@@ -294,6 +324,16 @@ async function routeGet(pathname: string, query: URLSearchParams): Promise<unkno
         },
       ],
     }
+  }
+
+  if (pathname === '/api/voice-refs') {
+    return { status: 'success', items: clone(mockVoiceRefs) }
+  }
+  const voiceRefMatch = pathname.match(/^\/api\/voice-refs\/([^/]+)$/)
+  if (voiceRefMatch) {
+    const card = mockVoiceRefCards[decodeURIComponent(voiceRefMatch[1])]
+    if (!card) throw new MockHttpError(404, '音色卡不存在')
+    return { status: 'success', card: clone(card) }
   }
 
   if (pathname === '/api/protocols/status') {
@@ -466,11 +506,112 @@ async function routePost(pathname: string, body: unknown): Promise<unknown> {
       '分离引擎未就绪（Mock 模拟）：请执行 python tools/setup_separation.py --clone 并安装权重',
     )
   }
+  if (pathname === '/api/svc/infer') {
+    return {
+      status: 'success',
+      output_filename: 'converted_mock.wav',
+      audio_url: '/api/audio-files/svc-results/converted_mock.wav',
+      engine: String(payload.engine ?? 'sovits_svc'),
+    }
+  }
   if (pathname === '/api/sovits-svc/infer') {
     return {
       status: 'success',
       output_filename: 'converted_mock.wav',
       audio_url: '/api/audio-files/svc-results/converted_mock.wav',
+    }
+  }
+
+  if (pathname === '/api/voice-refs/import') {
+    if (!(body instanceof FormData)) throw new MockHttpError(400, '导入需要 multipart 文件')
+    const file = body.get('file')
+    if (!(file instanceof File)) throw new MockHttpError(400, '缺少导入包文件')
+    const origin = mockVoiceRefCards[mockVoiceRefs[0]?.id ?? 'vr_mock_a']
+    const id = `vr_mock_imported_${mockVoiceRefs.length + 1}`
+    const card: VoiceRefCard = {
+      ...origin,
+      id,
+      name: `${origin.name}（导入）`,
+      source: { kind: 'import', origin_id: origin.id },
+      created_at: NOW,
+    }
+    mockVoiceRefCards[id] = card
+    mockVoiceRefs.push({
+      id: card.id,
+      name: card.name,
+      tags: card.tags,
+      quality: card.quality,
+      pitch: card.pitch,
+      engines: card.compatible_engines,
+      created_at: card.created_at,
+    })
+    return { status: 'success', imported: [clone(card)] }
+  }
+  if (pathname === '/api/voice-refs') {
+    if (!(body instanceof FormData)) throw new MockHttpError(400, '建卡需要 multipart 文件')
+    const file = body.get('file')
+    if (!(file instanceof File)) throw new MockHttpError(400, '缺少参考音频文件')
+    const name = String(body.get('name') ?? '').trim() || '未命名音色'
+    const tags = String(body.get('tags') ?? '')
+      .split(/[,，]/)
+      .map((tag) => tag.trim())
+      .filter(Boolean)
+    const id = `vr_mock_${mockVoiceRefs.length + 1}`
+    const card: VoiceRefCard = {
+      id,
+      name,
+      tags,
+      quality: { score: 78, issues: [] },
+      pitch: { median_hz: 196.2, p10_hz: 165.4, p90_hz: 240.1, voiced_ratio: 0.68 },
+      engines: ['sovits_svc', 'seedvc', 'yingmusic'],
+      created_at: NOW,
+      source: { kind: 'upload', filename: file.name },
+      audio: {
+        path: 'ref.wav',
+        preview_path: 'preview.wav',
+        duration_seconds: 10.2,
+        sample_rate: 44100,
+        channels: 1,
+        bit_depth: 16,
+      },
+      rating: 0,
+      compatible_engines: ['sovits_svc', 'seedvc', 'yingmusic'],
+      schema_version: '1.0.0',
+    }
+    mockVoiceRefCards[id] = card
+    mockVoiceRefs.push({
+      id: card.id,
+      name: card.name,
+      tags: card.tags,
+      quality: card.quality,
+      pitch: card.pitch,
+      engines: card.compatible_engines,
+      created_at: card.created_at,
+    })
+    return { status: 'success', card: clone(card) }
+  }
+  const abMatch = pathname.match(/^\/api\/voice-refs\/([^/]+)\/ab$/)
+  if (abMatch) {
+    const id = decodeURIComponent(abMatch[1])
+    if (!mockVoiceRefCards[id]) throw new MockHttpError(404, '音色卡不存在')
+    return {
+      status: 'success',
+      ab: {
+        id: `ab_mock_${Date.now()}`,
+        status: 'completed',
+        voice_ref_id: id,
+        audio_path: String(payload.audio_path ?? ''),
+        engines: {
+          A: String(payload.engine_a ?? 'sovits_svc'),
+          B: String(payload.engine_b ?? 'seedvc'),
+        },
+        files: {
+          A: `/api/voice-refs/${id}/preview`,
+          B: `/api/voice-refs/${id}/preview`,
+        },
+        ratings: (payload.ratings as Record<string, number> | undefined) ?? null,
+        created_at: NOW,
+      },
     }
   }
   if (pathname === '/api/audio-uploads') {
@@ -534,6 +675,16 @@ async function routeDelete(pathname: string): Promise<unknown> {
     delete mockDrafts[draftMatch[1]]
     return { success: existed }
   }
+  const voiceRefDeleteMatch = pathname.match(/^\/api\/voice-refs\/([^/]+)$/)
+  if (voiceRefDeleteMatch) {
+    const id = decodeURIComponent(voiceRefDeleteMatch[1])
+    const index = mockVoiceRefs.findIndex((card) => card.id === id)
+    if (index === -1) throw new MockHttpError(404, '音色卡不存在')
+    mockVoiceRefs.splice(index, 1)
+    delete mockVoiceRefCards[id]
+    return { status: 'success', id }
+  }
+
   const songMatch = pathname.match(/^\/api\/music\/songs\/([^/]+)$/)
   if (songMatch) {
     const index = mockSongs.findIndex((song) => song.song_id === songMatch[1])

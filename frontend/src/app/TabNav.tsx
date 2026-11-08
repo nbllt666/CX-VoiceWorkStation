@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react'
-import { Boxes, Library, Mic2, Music2, Radio, Settings, Users } from 'lucide-react'
+import { Boxes, Library, Mic2, MicVocal, Music2, Radio, Settings, Users } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/cn'
@@ -10,6 +10,7 @@ const ICONS: Record<PageId, LucideIcon> = {
   compose: Music2,
   cover: Mic2,
   duet: Users,
+  voices: MicVocal,
   library: Library,
   models: Boxes,
   protocol: Radio,

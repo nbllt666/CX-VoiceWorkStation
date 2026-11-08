@@ -9,8 +9,9 @@
   不阻塞事件循环。
 - 任务状态内存注册表 + 逐步落盘 data/songs/<song_id>/metadata.json，
   服务重启后可从磁盘恢复查询（get_task / list_songs）。
-- SVC 变声复用 SoVITSSVCInferer：未指定模型时跳过该步骤（skipped）；
-  指定模型但推理失败 → 任务 failed 且错误可读。
+- SVC 变声经 ``services/svc/registry`` 统一调用所选引擎（默认 sovits_svc）；
+  未指定模型且未给出参考音色时跳过该步骤（skipped）；
+  指定引擎但推理失败 → 任务 failed 且错误可读。
   推理输出目录与 /api/audio-files/ 的 svc-results 类别映射目录一致
   （均为 settings.sovits_svc.infer_output_dir，拆分变更注记），
   成品 final.wav 位于 songs 类别受控目录内，可直接通过音频服务访问。
@@ -39,6 +40,9 @@ from workstation.music.accompaniment import render_accompaniment
 from workstation.music.mixer import mix_wav
 from workstation.music.score import total_beats, validate_score
 from workstation.services.singing_engine import create_singing_engine
+from workstation.services.svc import registry
+from workstation.services.svc.base import SvcRequest
+from workstation.services.svc.registry import default_engine_id
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +195,9 @@ class SongPipelineService:
         score: dict,
         *,
         svc_model: Optional[str] = None,
+        svc_engine: Optional[str] = None,
+        voice_ref_id: Optional[str] = None,
+        reference_audio_path: Optional[str] = None,
         speaker_id: int = 0,
         transpose: int = 0,
         vocal_gain: float = DEFAULT_VOCAL_GAIN,
@@ -202,7 +209,10 @@ class SongPipelineService:
 
         Args:
             score: 歌谱 dict（合法性由 validate 阶段判定，非法歌谱使任务 failed）
-            svc_model: SVC 模型路径；空/None 时跳过 svc 步骤直接使用原始歌声
+            svc_model: SVC 模型路径；与 voice_ref_id/reference_audio_path 全空时跳过 svc 步骤
+            svc_engine: SVC 引擎 id；空/None 取配置默认引擎（sovits_svc）
+            voice_ref_id: 音色卡 id（零样本引擎；优先于 reference_audio_path）
+            reference_audio_path: 参考音频路径（零样本引擎）
             speaker_id: SVC 说话人 id
             transpose: SVC 变调（半音数）
             vocal_gain: 歌声增益（≥0）
@@ -229,6 +239,7 @@ class SongPipelineService:
             score = {"_raw": str(score)}
 
         song_id = uuid.uuid4().hex
+        resolved_engine = (svc_engine or "").strip() or default_engine_id(self._settings)
         record = SongTask(
             song_id=song_id,
             title=str(score.get("title") or "未命名歌曲"),
@@ -236,6 +247,9 @@ class SongPipelineService:
             score_raw=copy.deepcopy(score),
             params={
                 "svc_model": (svc_model or "").strip(),
+                "svc_engine": resolved_engine,
+                "voice_ref_id": (voice_ref_id or "").strip(),
+                "reference_audio_path": (reference_audio_path or "").strip(),
                 "speaker_id": int(speaker_id),
                 "transpose": int(transpose),
                 "vocal_gain": float(vocal_gain),
@@ -250,6 +264,7 @@ class SongPipelineService:
                     "message": "",
                     "started_at": None,
                     "finished_at": None,
+                    **({"engine": resolved_engine} if name == "svc" else {}),
                 }
                 for name in PIPELINE_STAGES
             ],
@@ -350,14 +365,17 @@ class SongPipelineService:
             record.files["vocal_raw"] = vocal_raw.name
             self._end_step(record, "vocal")
 
-            # 4. svc：可选变声；未指定模型时跳过
+            # 4. svc：可选变声；未指定模型/参考音色时跳过
             vocal_for_mix = vocal_raw
             svc_model = record.params["svc_model"]
-            if not svc_model:
-                self._skip_step(record, "svc", "未指定 svc 模型，跳过变声")
+            has_reference = bool(
+                record.params["voice_ref_id"] or record.params["reference_audio_path"]
+            )
+            if not svc_model and not has_reference:
+                self._skip_step(record, "svc", "未指定 svc 模型或参考音色，跳过变声")
             else:
                 self._begin_step(record, "svc")
-                vocal_svc = await self._run_svc(record, song_dir, vocal_raw, svc_model)
+                vocal_svc = await self._run_svc(record, song_dir, vocal_raw)
                 record.files["vocal_svc"] = vocal_svc.name
                 vocal_for_mix = vocal_svc
                 self._end_step(record, "svc")
@@ -403,51 +421,53 @@ class SongPipelineService:
                 exc,
             )
 
-    async def _run_svc(
-        self, record: SongTask, song_dir: Path, vocal_raw: Path, svc_model: str
-    ) -> Path:
+    async def _run_svc(self, record: SongTask, song_dir: Path, vocal_raw: Path) -> Path:
         """
-        SVC 变声步骤：复用 SoVITSSVCInferer，返回歌曲目录内的 vocal_svc.wav。
+        SVC 变声步骤：经 ``services/svc/registry`` 调用所选引擎，返回歌曲目录内的
+        vocal_svc.wav。
 
-        - 推理输出目录 = settings.sovits_svc.infer_output_dir（与 /api/audio-files/ 的
-          svc-results 类别映射目录一致），模型路径校验沿用 inferer 既有的
-          output_dir / models_dir（ModelStation 模型目录，只读）/ sovits logs
-          白名单，不绕过安全约束；
-        - allowed_audio_root 传 songs_dir 解析路径，使歌曲目录内的歌声输入
-          通过 inferer 的路径校验；
-        - 输入文件名带 song_id，避免并发任务同 stem 输出 converted_<stem>.wav
-          互相覆盖；推理完成后复制成品回歌曲目录（自包含），临时输入即删。
+        - 引擎 = 任务 params.svc_engine（缺省已解析为配置默认引擎），推理链路由
+          注册表统一（模型/音色/参考音频校验由各适配器执行，不绕过安全约束）；
+        - allowed_audio_root 传 songs_dir 解析路径，使歌曲目录内的歌声输入通过
+          适配器的路径白名单；
+        - 输入文件名带 song_id，避免并发任务同 stem 输出互相覆盖；推理完成后
+          复制成品回歌曲目录（自包含），临时输入即删。
         """
-        from workstation.services.sovits_svc_infer import SoVITSSVCInferer
-
-        svc_cfg = self._settings.sovits_svc
-        inferer = SoVITSSVCInferer(
-            model_path=svc_model,
-            output_dir=svc_cfg.infer_output_dir,
-            models_dir=svc_cfg.models_dir,
-            so_vits_svc_dir=svc_cfg.so_vits_svc_dir,
-            python_path=svc_cfg.python_path,
+        params = record.params
+        svc_input = song_dir / f"svc_input_{record.song_id}.wav"
+        request = SvcRequest(
+            engine=params["svc_engine"],
+            audio_path=str(svc_input),
+            model_path=params["svc_model"] or None,
+            speaker_id=params["speaker_id"],
+            transpose=params["transpose"],
+            reference_audio_path=params["reference_audio_path"] or None,
+            voice_ref_id=params["voice_ref_id"] or None,
             allowed_audio_root=str(Path(self._settings.music.songs_dir).resolve()),
         )
-        svc_input = song_dir / f"svc_input_{record.song_id}.wav"
         await asyncio.to_thread(shutil.copyfile, vocal_raw, svc_input)
         try:
-            converted = await inferer.infer(
-                audio_path=str(svc_input),
-                speaker_id=record.params["speaker_id"],
-                transpose=record.params["transpose"],
-                model_path=svc_model,
-            )
+            result = await registry.infer(request, settings=self._settings)
         finally:
             try:
                 svc_input.unlink()
             except OSError:
                 pass
 
+        converted = Path(self._settings.sovits_svc.infer_output_dir) / result.output_filename
+        if not converted.is_file():
+            raise RuntimeError(f"SVC 推理完成但未找到产物: {converted}")
         vocal_svc = song_dir / "vocal_svc.wav"
-        if Path(converted).resolve() != vocal_svc.resolve():
+        if converted.resolve() != vocal_svc.resolve():
             await asyncio.to_thread(shutil.copyfile, converted, vocal_svc)
-        logger.info("SVC 变声完成: song_id=%s model=%s -> %s", record.song_id, svc_model, vocal_svc)
+        self._step(record, "svc")["engine"] = result.engine
+        logger.info(
+            "SVC 变声完成: song_id=%s engine=%s model=%s -> %s",
+            record.song_id,
+            result.engine,
+            params["svc_model"],
+            vocal_svc,
+        )
         return vocal_svc
 
     # ------------------------------------------------------------------

@@ -1,15 +1,16 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://cxo.local/voiceworkstation/workstation-config.schema.json",
-  "$comment": "workstation-config.schema.json @version 1.0.0",
-  "title": "VoiceWorkStation 配置契约 v1",
-  "description": "覆盖 config.default.json 全部 12 段（server/sovits_svc/audio_upload/music/cxfc/separation/cover_analysis/mcp/protocols/events/projects/audio_edit），键名蛇形，每个字段携带 default。",
-  "x-version": "1.0.0",
-  "x-changelog": "1.0.0 初版：对齐 config.default.json 全段字段与默认值；配置加载缺失字段自动补全。",
+  "$comment": "workstation-config.schema.json @version 1.2.0",
+  "title": "VoiceWorkStation 配置契约 v1.2",
+  "description": "覆盖 config.default.json 全部 17 段（server/sovits_svc/svc/audio_upload/music/cxfc/separation/cover_analysis/mcp/protocols/events/projects/audio_edit/voice_library/desktop/updater/enginepack），键名蛇形，每个字段携带 default。",
+  "x-version": "1.2.0",
+  "x-changelog": "1.0.0 初版：对齐 config.default.json 全段字段与默认值；配置加载缺失字段自动补全。\n1.1.0 MINOR（只增）：新增 svc（默认引擎/引擎根/三引擎参数）、voice_library、desktop、updater、enginepack 五段；既有 12 段字段不变；sovits_svc 段保留为兼容来源。\n1.2.0 MINOR（只增）：enginepack 新增 require_signature（默认 true，未签名引擎包 fail-closed；显式 --allow-unsigned 才放行）。",
   "type": "object",
   "required": [
     "server",
     "sovits_svc",
+    "svc",
     "audio_upload",
     "music",
     "cxfc",
@@ -19,7 +20,11 @@
     "protocols",
     "events",
     "projects",
-    "audio_edit"
+    "audio_edit",
+    "voice_library",
+    "desktop",
+    "updater",
+    "enginepack"
   ],
   "additionalProperties": false,
   "properties": {
@@ -424,6 +429,336 @@
           "maximum": 3600,
           "default": 600.0,
           "description": "混音子进程超时（秒）"
+        }
+      }
+    },
+    "svc": {
+      "type": "object",
+      "required": ["default_engine", "engine_root", "data_root", "reference_root", "engines"],
+      "additionalProperties": false,
+      "properties": {
+        "default_engine": {
+          "type": "string",
+          "enum": ["sovits_svc", "seedvc", "yingmusic"],
+          "default": "sovits_svc",
+          "description": "默认 SVC 引擎（D6：保持 sovits_svc）"
+        },
+        "engine_root": {
+          "type": "string",
+          "default": "engines",
+          "description": "引擎根目录（相对路径锚定项目根）"
+        },
+        "data_root": {
+          "type": "string",
+          "default": "data",
+          "description": "运行数据根目录（桌面壳经 CXO_VWS_DATA_ROOT 注入）"
+        },
+        "reference_root": {
+          "type": "string",
+          "default": "data/voice_refs",
+          "description": "参考音色输入白名单根"
+        },
+        "engines": {
+          "type": "object",
+          "required": ["sovits_svc", "seedvc", "yingmusic"],
+          "additionalProperties": false,
+          "default": {
+            "sovits_svc": {
+              "dir": "",
+              "venv_python": "",
+              "entry": "",
+              "checkpoints": "",
+              "device": "auto",
+              "timeout_seconds": 300.0
+            },
+            "seedvc": {
+              "dir": "engines/seed-vc",
+              "venv_python": "",
+              "entry": "engines/seed-vc/inference.py",
+              "checkpoints": "engines/seed-vc/checkpoints",
+              "device": "auto",
+              "timeout_seconds": 900.0
+            },
+            "yingmusic": {
+              "dir": "engines/yingmusic-svc",
+              "venv_python": "",
+              "entry": "",
+              "checkpoints": "engines/yingmusic-svc/checkpoints",
+              "device": "auto",
+              "timeout_seconds": 900.0
+            }
+          },
+          "properties": {
+            "sovits_svc": {
+              "type": "object",
+              "required": ["dir", "venv_python", "entry", "checkpoints", "device", "timeout_seconds"],
+              "additionalProperties": false,
+              "properties": {
+                "dir": {
+                  "type": "string",
+                  "default": "",
+                  "description": "引擎目录（空串回退 sovits_svc.so_vits_svc_dir）"
+                },
+                "venv_python": {
+                  "type": "string",
+                  "default": "",
+                  "description": "独立 venv 解释器（空串回退 sovits_svc.python_path）"
+                },
+                "entry": {
+                  "type": "string",
+                  "default": "",
+                  "description": "推理入口（内置引擎不使用）"
+                },
+                "checkpoints": {
+                  "type": "string",
+                  "default": "",
+                  "description": "模型目录（空串回退 sovits_svc.models_dir）"
+                },
+                "device": {
+                  "type": "string",
+                  "enum": ["auto", "cuda", "cpu"],
+                  "default": "auto",
+                  "description": "推理设备"
+                },
+                "timeout_seconds": {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 1800,
+                  "default": 300.0,
+                  "description": "推理子进程超时（秒）"
+                }
+              }
+            },
+            "seedvc": {
+              "type": "object",
+              "required": ["dir", "venv_python", "entry", "checkpoints", "device", "timeout_seconds"],
+              "additionalProperties": false,
+              "properties": {
+                "dir": {
+                  "type": "string",
+                  "default": "engines/seed-vc",
+                  "description": "引擎安装目录"
+                },
+                "venv_python": {
+                  "type": "string",
+                  "default": "",
+                  "description": "独立 venv 解释器（空串按 .venv 约定解析）"
+                },
+                "entry": {
+                  "type": "string",
+                  "default": "engines/seed-vc/inference.py",
+                  "description": "推理入口"
+                },
+                "checkpoints": {
+                  "type": "string",
+                  "default": "engines/seed-vc/checkpoints",
+                  "description": "权重目录"
+                },
+                "device": {
+                  "type": "string",
+                  "enum": ["auto", "cuda", "cpu"],
+                  "default": "auto",
+                  "description": "推理设备"
+                },
+                "timeout_seconds": {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 1800,
+                  "default": 900.0,
+                  "description": "推理子进程超时（秒，零样本默认 900）"
+                }
+              }
+            },
+            "yingmusic": {
+              "type": "object",
+              "required": ["dir", "venv_python", "entry", "checkpoints", "device", "timeout_seconds"],
+              "additionalProperties": false,
+              "properties": {
+                "dir": {
+                  "type": "string",
+                  "default": "engines/yingmusic-svc",
+                  "description": "引擎安装目录"
+                },
+                "venv_python": {
+                  "type": "string",
+                  "default": "",
+                  "description": "独立 venv 解释器（空串按 .venv 约定解析）"
+                },
+                "entry": {
+                  "type": "string",
+                  "default": "",
+                  "description": "推理入口（以 engine.json 的 runtime.entry 为准）"
+                },
+                "checkpoints": {
+                  "type": "string",
+                  "default": "engines/yingmusic-svc/checkpoints",
+                  "description": "权重目录"
+                },
+                "device": {
+                  "type": "string",
+                  "enum": ["auto", "cuda", "cpu"],
+                  "default": "auto",
+                  "description": "推理设备"
+                },
+                "timeout_seconds": {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 1800,
+                  "default": 900.0,
+                  "description": "推理子进程超时（秒，零样本默认 900）"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "voice_library": {
+      "type": "object",
+      "required": ["data_dir", "min_duration_seconds", "max_duration_seconds", "sample_rate", "max_upload_mb"],
+      "additionalProperties": false,
+      "properties": {
+        "data_dir": {
+          "type": "string",
+          "default": "data/voice_refs",
+          "description": "音色卡目录（相对路径锚定项目根）"
+        },
+        "min_duration_seconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 600,
+          "default": 8.0,
+          "description": "参考音频最短时长（秒）"
+        },
+        "max_duration_seconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 600,
+          "default": 60.0,
+          "description": "参考音频最长时长（秒）"
+        },
+        "sample_rate": {
+          "type": "integer",
+          "enum": [44100],
+          "default": 44100,
+          "description": "参考音频采样率（Hz，16-bit PCM mono 44.1k）"
+        },
+        "max_upload_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 50,
+          "description": "音色卡上传上限（MB）"
+        }
+      }
+    },
+    "desktop": {
+      "type": "object",
+      "required": ["enabled", "tray", "autostart", "port_range", "restart"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "桌面壳开关（T8 落地）"
+        },
+        "tray": {
+          "type": "boolean",
+          "default": true,
+          "description": "托盘常驻（关窗入托盘）"
+        },
+        "autostart": {
+          "type": "boolean",
+          "default": false,
+          "description": "开机自启"
+        },
+        "port_range": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 1, "maximum": 65535},
+          "minItems": 2,
+          "maxItems": 2,
+          "default": [8200, 8210],
+          "description": "端口自愈区间 [起始, 结束]"
+        },
+        "restart": {
+          "type": "object",
+          "required": ["backoff_seconds", "max_retries", "window_seconds"],
+          "additionalProperties": false,
+          "default": {
+            "backoff_seconds": [1, 2, 4, 8],
+            "max_retries": 3,
+            "window_seconds": 60
+          },
+          "properties": {
+            "backoff_seconds": {
+              "type": "array",
+              "items": {"type": "number", "minimum": 0},
+              "minItems": 1,
+              "default": [1, 2, 4, 8],
+              "description": "崩溃退避序列（秒）"
+            },
+            "max_retries": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 3,
+              "description": "熔断前最大重启次数"
+            },
+            "window_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 60,
+              "description": "熔断统计窗口（秒）"
+            }
+          }
+        }
+      }
+    },
+    "updater": {
+      "type": "object",
+      "required": ["channel", "feed_url", "public_key"],
+      "additionalProperties": false,
+      "properties": {
+        "channel": {
+          "type": "string",
+          "enum": ["stable", "beta"],
+          "default": "stable",
+          "description": "更新通道"
+        },
+        "feed_url": {
+          "type": "string",
+          "default": "",
+          "description": "更新清单地址（空串表示未配置）"
+        },
+        "public_key": {
+          "type": "string",
+          "default": "",
+          "description": "更新清单验签公钥（空串表示未配置，禁止自动更新）"
+        }
+      }
+    },
+    "enginepack": {
+      "type": "object",
+      "required": ["dist_dir", "index_path", "allow_diff", "require_signature"],
+      "additionalProperties": false,
+      "properties": {
+        "dist_dir": {
+          "type": "string",
+          "default": "dist/enginepacks",
+          "description": "离线引擎包输出目录"
+        },
+        "index_path": {
+          "type": "string",
+          "default": "dist/enginepacks/INDEX.json",
+          "description": "离线引擎包索引路径"
+        },
+        "allow_diff": {
+          "type": "boolean",
+          "default": true,
+          "description": "是否允许文件级差分包"
+        },
+        "require_signature": {
+          "type": "boolean",
+          "default": true,
+          "description": "是否强制校验 enginepack 签名（默认 true；未签名包 fail-closed，仅 --allow-unsigned 显式放行）"
         }
       }
     }

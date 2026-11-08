@@ -19,6 +19,38 @@
     "so_vits_svc_dir": "C:\\CX-O\\CXO-ModelStation\\engines\\so-vits-svc-4.1-Stable",
     "python_path": "python"
   },
+  "svc": {
+    "default_engine": "sovits_svc",
+    "engine_root": "engines",
+    "data_root": "data",
+    "reference_root": "data/voice_refs",
+    "engines": {
+      "sovits_svc": {
+        "dir": "",
+        "venv_python": "",
+        "entry": "",
+        "checkpoints": "",
+        "device": "auto",
+        "timeout_seconds": 300.0
+      },
+      "seedvc": {
+        "dir": "engines/seed-vc",
+        "venv_python": "",
+        "entry": "engines/seed-vc/inference.py",
+        "checkpoints": "engines/seed-vc/checkpoints",
+        "device": "auto",
+        "timeout_seconds": 900.0
+      },
+      "yingmusic": {
+        "dir": "engines/yingmusic-svc",
+        "venv_python": "",
+        "entry": "",
+        "checkpoints": "engines/yingmusic-svc/checkpoints",
+        "device": "auto",
+        "timeout_seconds": 900.0
+      }
+    }
+  },
   "audio_upload": {
     "max_size_mb": 50,
     "input_dir": "data/input"
@@ -82,5 +114,42 @@
     "max_upload_mb": 200,
     "ffmpeg_path": "tools/ffmpeg/bin/ffmpeg.exe",
     "mixdown_timeout_seconds": 600.0
+  },
+  "voice_library": {
+    "data_dir": "data/voice_refs",
+    "min_duration_seconds": 8.0,
+    "max_duration_seconds": 60.0,
+    "sample_rate": 44100,
+    "max_upload_mb": 50
+  },
+  "desktop": {
+    "enabled": false,
+    "tray": true,
+    "autostart": false,
+    "port_range": [
+      8200,
+      8210
+    ],
+    "restart": {
+      "backoff_seconds": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "max_retries": 3,
+      "window_seconds": 60
+    }
+  },
+  "updater": {
+    "channel": "stable",
+    "feed_url": "",
+    "public_key": ""
+  },
+  "enginepack": {
+    "dist_dir": "dist/enginepacks",
+    "index_path": "dist/enginepacks/INDEX.json",
+    "allow_diff": true,
+    "require_signature": true
   }
 }

@@ -1,4 +1,13 @@
-export const PAGES = ['compose', 'cover', 'duet', 'library', 'models', 'protocol', 'settings'] as const
+export const PAGES = [
+  'compose',
+  'cover',
+  'duet',
+  'voices',
+  'library',
+  'models',
+  'protocol',
+  'settings',
+] as const
 
 export type PageId = (typeof PAGES)[number]
 

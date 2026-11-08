@@ -1,0 +1,18 @@
+
+Running 13 tests using 1 worker
+
+[1/13] [chromium] › e2e\perf.spec.ts:220:3 › R22 性能预算（浏览器实测） › 预热：开发服务器模块编译与首屏缓存
+[2/13] [chromium] › e2e\perf.spec.ts:227:3 › R22 性能预算（浏览器实测） › 真实应用首屏可交互 + 键盘交互（Mock 模式，dev server）
+[3/13] [chromium] › e2e\perf.spec.ts:255:3 › R22 性能预算（浏览器实测） › 500 音符 / 8 轨：首屏 ≤800ms、滚动 ≥45fps、拖拽 ≥55fps
+[4/13] [chromium] › e2e\perf.spec.ts:259:3 › R22 性能预算（浏览器实测） › 2000 音符 / 16 轨：首屏 ≤2.5s、滚动 ≥45fps、拖拽 ≥55fps
+[5/13] [chromium] › e2e\shell.spec.ts:4:1 › Mock 模式下 8 页 Tab 可进入，Compose 工作区渲染
+[6/13] [chromium] › e2e\shell.spec.ts:21:1 › 命令面板可通过 Ctrl+K 打开与 Esc 关闭
+[7/13] [chromium] › e2e\shell.spec.ts:30:1 › 应用壳无 critical 级 a11y 违规
+[8/13] [chromium] › e2e\svc.spec.ts:3:1 › 翻唱页可切换引擎并展示未就绪原因/安装提示
+[9/13] [chromium] › e2e\svc.spec.ts:34:1 › 音色库列表、试听、A/B 与导入导出入口
+[10/13] [chromium] › e2e\svc.spec.ts:59:1 › 模型页按引擎分区并展示最近诊断
+[11/13] [chromium] › e2e\t8-t9.spec.ts:3:1 › T8/T9 页面在 Mock 模式可进入并完成关键只读/交互动作
+[12/13] [chromium] › e2e\workspace.spec.ts:3:1 › 作曲工作区含总谱、轨道、音频时间线与任务面板
+[13/13] [chromium] › e2e\workspace.spec.ts:12:1 › 歌曲库与模型页可进入
+  13 passed (26.3s)
+EXIT=0

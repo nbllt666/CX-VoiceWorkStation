@@ -1,0 +1,146 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://cxo.local/voiceworkstation/svc-engine-manifest.schema.json",
+  "$comment": "svc-engine-manifest.schema.json @version 1.0.0",
+  "title": "SVC 引擎清单契约 v1",
+  "description": "engines/<id>/engine.json 的持久化结构。安装脚本负责写入；后端就绪检测读取并校验。相对路径一律锚定项目根。",
+  "x-version": "1.0.0",
+  "x-changelog": "1.0.0 初版：schema_version/sdk_version/engine_id/kind/repo/runtime/weights/cli/health/installed_at。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "sdk_version",
+    "engine_id",
+    "kind",
+    "repo",
+    "runtime",
+    "weights",
+    "cli",
+    "health",
+    "installed_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": ["1.0"],
+      "description": "清单结构版本（本契约 1.0）"
+    },
+    "sdk_version": {
+      "type": "string",
+      "enum": ["1.0"],
+      "description": "适配器 SDK 版本（未知版本按未就绪处理）"
+    },
+    "engine_id": {
+      "type": "string",
+      "enum": ["sovits_svc", "seedvc", "yingmusic"],
+      "description": "引擎 id"
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["trained", "zero_shot"],
+      "description": "引擎类型"
+    },
+    "repo": {
+      "type": "object",
+      "required": ["url", "commit"],
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "description": "仓库地址"
+        },
+        "commit": {
+          "type": "string",
+          "minLength": 1,
+          "description": "固定 commit（不接受分支名）"
+        }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "required": ["venv", "entry"],
+      "additionalProperties": false,
+      "properties": {
+        "venv": {
+          "type": "string",
+          "minLength": 1,
+          "description": "独立 venv 目录（相对路径锚定项目根）"
+        },
+        "entry": {
+          "type": "string",
+          "minLength": 1,
+          "description": "推理入口文件路径（相对路径锚定项目根）"
+        }
+      }
+    },
+    "weights": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "revision", "sha256", "path"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "权重标识"
+          },
+          "revision": {
+            "type": "string",
+            "minLength": 1,
+            "description": "HuggingFace/模型仓固定 revision"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^$|^[a-f0-9]{64}$",
+            "description": "文件 SHA256（空串表示未校验）"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "权重文件路径（相对路径锚定项目根）"
+          }
+        }
+      },
+      "description": "权重清单"
+    },
+    "cli": {
+      "type": "object",
+      "required": ["args_template"],
+      "additionalProperties": false,
+      "properties": {
+        "args_template": {
+          "type": "array",
+          "items": {"type": "string"},
+          "minItems": 1,
+          "description": "CLI 参数模板（占位符由适配器渲染）"
+        }
+      }
+    },
+    "health": {
+      "type": "object",
+      "required": ["probe", "timeout_s"],
+      "additionalProperties": false,
+      "properties": {
+        "probe": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "轻量预检命令参数（如 --help，不加载权重）"
+        },
+        "timeout_s": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 600,
+          "description": "预检超时（秒）"
+        }
+      }
+    },
+    "installed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "安装完成时间（ISO 8601）"
+    }
+  }
+}

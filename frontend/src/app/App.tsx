@@ -22,11 +22,13 @@ import {
   ModelsPage,
   ProtocolPage,
   SettingsPage,
+  VoiceLibraryPage,
 } from '@/pages'
 
 const PAGE_COMPONENTS = {
   cover: CoverPage,
   duet: DuetPage,
+  voices: VoiceLibraryPage,
   library: LibraryPage,
   models: ModelsPage,
   protocol: ProtocolPage,
@@ -101,6 +103,7 @@ function AppShell() {
       'tab.compose': () => handleNavigate('compose'),
       'tab.cover': () => handleNavigate('cover'),
       'tab.duet': () => handleNavigate('duet'),
+      'tab.voices': () => handleNavigate('voices'),
       'tab.library': () => handleNavigate('library'),
       'tab.models': () => handleNavigate('models'),
       'tab.protocol': () => handleNavigate('protocol'),

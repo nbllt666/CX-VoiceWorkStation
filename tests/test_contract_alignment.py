@@ -32,19 +32,21 @@ async def client():
 @pytest.mark.asyncio
 async def test_sovits_infer_contract(client, monkeypatch, tmp_path):
     """POST /api/sovits-svc/infer 响应含 audio_url，且不再包含 base64 audio_data"""
-    fake_result = tmp_path / "converted_input.wav"
-    fake_result.write_bytes(b"RIFF-fake-wav")
+    from workstation.services.svc import registry
+    from workstation.services.svc.base import SvcResult
 
-    class _FakeInferer:
-        def __init__(self, **kwargs):
-            pass
+    captured: list = []
 
-        async def infer(self, **kwargs):
-            return fake_result
+    async def fake_infer(request, *, settings=None):
+        captured.append(request)
+        return SvcResult(
+            status="success",
+            output_filename="converted_input.wav",
+            audio_url="/api/audio-files/svc-results/converted_input.wav",
+            engine=request.engine,
+        )
 
-    import workstation.services.sovits_svc_infer as infer_module
-
-    monkeypatch.setattr(infer_module, "SoVITSSVCInferer", _FakeInferer)
+    monkeypatch.setattr(registry, "infer", fake_infer)
 
     resp = await client.post(
         "/api/sovits-svc/infer",
@@ -57,6 +59,9 @@ async def test_sovits_infer_contract(client, monkeypatch, tmp_path):
     assert body["audio_url"] == "/api/audio-files/svc-results/converted_input.wav"
     assert "audio_data" not in body
     assert "format" not in body
+    # 旧端点等价 engine=sovits_svc，且响应形状不含 engine
+    assert captured and captured[0].engine == "sovits_svc"
+    assert "engine" not in body
 
 
 @pytest.mark.asyncio

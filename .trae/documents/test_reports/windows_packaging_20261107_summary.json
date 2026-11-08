@@ -1,0 +1,91 @@
+{
+  "task": "Task 9 Windows 打包、更新器与卸载",
+  "date": "2026-11-07",
+  "environment": {
+    "node": "v24.14.1",
+    "npm": "11.11.0",
+    "electron": "33.4.11",
+    "electronBuilder": "25.1.8",
+    "os": "Windows 10.0.26200 x64"
+  },
+  "artifacts": {
+    "nsis": {
+      "path": "desktop/dist/CX-VoiceWorkStation-Setup-0.1.0-x64.exe",
+      "bytes": 382551311,
+      "sha256": "A6C3D029DA34F8A31AAAD848BCE4657837F9A2876C536B5400E645AF5D45DF9A",
+      "config": "oneClick=false, perMachine=false, allowToChangeInstallationDirectory=true, deleteAppDataOnUninstall=false"
+    },
+    "portable": {
+      "path": "desktop/dist/CX-VoiceWorkStation-0.1.0-portable-x64.exe",
+      "bytes": 381637037,
+      "sha256": "397A3BB9A5BFFA223BB3AAFB0D49F7C7047B5F3AAF98E8C42B8AA67F7A368024"
+    },
+    "blockmap": {
+      "path": "desktop/dist/CX-VoiceWorkStation-Setup-0.1.0-x64.exe.blockmap",
+      "bytes": 395415,
+      "sha256": "DADBDE27365BA6BA8D9A2BC0534D1DED2C1EE3C0D380ED2695953C4C7B428E3C"
+    },
+    "winUnpacked": {
+      "path": "desktop/dist/win-unpacked",
+      "bytes": 989379571,
+      "files": 17756
+    }
+  },
+  "results": {
+    "updater_e2e": {
+      "status": "PASS",
+      "assertions": 31,
+      "failures": 0,
+      "scenarios": [
+        "local static feed check/download/apply v1→v2",
+        "sha256 whole-package verification",
+        "Ed25519 signature mismatch rejected",
+        "apply() also rejects wrong signature",
+        "missing public key rejected",
+        "tampered package rejected (SHA256_MISMATCH)",
+        "injected failure after backup auto-rolled back with data/config intact",
+        "manual rollback restores previous version",
+        "stable ignores beta manifest; beta resolves 2.5.0-beta.1",
+        "config.json migration keeps user values and adds new defaults"
+      ],
+      "evidence": ".trae/documents/test_reports/windows_packaging_20261107.updater.log"
+    },
+    "packaging": {
+      "status": "PASS_WITH_ENVIRONMENT_WORKAROUND",
+      "standard_npm_run_dist": "BLOCKED_ENV: app-builder rcedit → winCodeSign 7z extraction fails (cannot create darwin symlinks without privilege)",
+      "workaround": "electron-builder --dir (signAndEditExecutable=false) → rcedit icon/version → electron-builder --prepackaged (nsis + portable)",
+      "evidence": ".trae/documents/test_reports/windows_packaging_20261107.log"
+    },
+    "packaged_boot": {
+      "status": "PASS",
+      "state": "READY",
+      "health_http": 200,
+      "data_root_matches": true,
+      "config_paths_anchored": true,
+      "note": "win-unpacked + bundled resources/python；CXO_VWS_DATA_ROOT 指向临时目录以避免污染真实 %APPDATA%",
+      "evidence": ".trae/documents/test_reports/windows_packaging_20261107.packaged_boot.log"
+    },
+    "uninstall": {
+      "status": "PASS",
+      "assertions": 7,
+      "failures": 0,
+      "silent_install": "exit 0",
+      "silent_uninstall": "exit 0",
+      "data_retained_by_default": true,
+      "clean_data_branch": "COMPILED_NOT_RUN (would delete real %APPDATA%\\CX-VoiceWorkStation)",
+      "evidence": ".trae/documents/test_reports/windows_packaging_20261107.uninstall.log"
+    },
+    "portable_data_root": {
+      "status": "PASS",
+      "match": true,
+      "value": "<PORTABLE_EXECUTABLE_DIR>/data",
+      "evidence": ".trae/documents/test_reports/windows_packaging_20261107.portable_path.log"
+    }
+  },
+  "not_run": [
+    "安装版默认数据根（%APPDATA%\\CX-VoiceWorkStation）在真实安装后启动验证：已用 win-unpacked + CXO_VWS_DATA_ROOT 验证打包态 READY/health/配置锚定，安装版默认路径由 app.getPath('userData') 决定",
+    "--clean-data 卸载删除分支（避免删除真实用户数据）",
+    "Authenticode 代码签名（无证书，Windows 可能提示未知发布者）",
+    "portable exe 完整 GUI 启动（仅验证数据根解析；packaged boot 已覆盖同一套代码）"
+  ]
+}

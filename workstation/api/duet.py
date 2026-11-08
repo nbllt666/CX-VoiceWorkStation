@@ -36,6 +36,20 @@ class DuetCreateRequest(BaseModel):
     audio_path: str
     model_a: Optional[str] = None
     model_b: Optional[str] = None
+    svc_engine: Optional[str] = None
+    voice_ref_id: Optional[str] = None
+    reference_audio_path: Optional[str] = None
+    voice_ref_id_a: Optional[str] = None
+    voice_ref_id_b: Optional[str] = None
+    reference_audio_path_a: Optional[str] = None
+    reference_audio_path_b: Optional[str] = None
+    # 前端分路字段别名（与 voice_ref_id_a/b 等价）
+    engine_a: Optional[str] = None
+    engine_b: Optional[str] = None
+    voice_ref_a: Optional[str] = None
+    voice_ref_b: Optional[str] = None
+    reference_audio_a: Optional[str] = None
+    reference_audio_b: Optional[str] = None
     transpose_a: Optional[int] = None
     transpose_b: Optional[int] = None
     auto_transpose: bool = True
@@ -45,6 +59,27 @@ class DuetCreateRequest(BaseModel):
     gain_b: float = 1.0
     accompaniment_gain: float = 0.8
 
+    def normalized(self) -> dict:
+        """归一分路别名为规范字段；同引擎（或未指定）时回落单值字段。"""
+        data = self.model_dump()
+        engine_a = data.pop("engine_a", None)
+        engine_b = data.pop("engine_b", None)
+        data["voice_ref_id_a"] = data.get("voice_ref_id_a") or data.pop("voice_ref_a", None)
+        data["voice_ref_id_b"] = data.get("voice_ref_id_b") or data.pop("voice_ref_b", None)
+        data["reference_audio_path_a"] = data.get("reference_audio_path_a") or data.pop(
+            "reference_audio_a", None
+        )
+        data["reference_audio_path_b"] = data.get("reference_audio_path_b") or data.pop(
+            "reference_audio_b", None
+        )
+        if engine_a and not data.get("svc_engine"):
+            data["svc_engine"] = engine_a
+        # 两路引擎不同时，以 A 路为任务引擎并在参数中显式记录（当前引擎模型为单值）
+        if engine_a and engine_b and engine_a != engine_b:
+            data["svc_engine"] = engine_a
+            data["engine_b"] = engine_b
+        return data
+
 
 @router.post("/duet", status_code=202)
 async def create_duet(request: DuetCreateRequest):
@@ -52,7 +87,7 @@ async def create_duet(request: DuetCreateRequest):
     if not separation_ready():
         raise HTTPException(status_code=503, detail=separation_unavailable_detail())
     try:
-        task_id = await duet_pipeline.create_duet_task(request.model_dump())
+        task_id = await duet_pipeline.create_duet_task(request.normalized())
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"status": "accepted", "task_id": task_id}

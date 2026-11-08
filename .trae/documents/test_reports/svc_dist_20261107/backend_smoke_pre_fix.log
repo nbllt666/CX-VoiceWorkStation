@@ -1,0 +1,11 @@
+server_pid=5152 health_ready=True
+[PASS] /health 200 且含 instance_id=0be3eeba57d8426d9126028352c778d2
+[PASS] /ui/ 200 且含 root 容器
+[PASS] /tools 200
+[PASS] /mcp initialize 200 且建立会话 dfa8c1c4…
+[PASS] /api/svc/engines 200 三引擎 ['sovits_svc', 'seedvc', 'yingmusic']
+[PASS] /api/voice-refs 200
+[FAIL] preview 期望 404，实际 500
+汇总: PASS=6 FAIL=1
+SMOKE_EXIT=1
+server_alive=False

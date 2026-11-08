@@ -1,0 +1,43 @@
+=== desktop E2E extended run: 2026-11-07T21:20:25+08:00 | cwd=C:\CX-VoiceWorkStation\desktop | electron=33.4.11 | @playwright/test=1.65.0 | node=v24.14.1 ===
+
+Running 7 tests using 1 worker
+
+[2026-11-07T13:20:30.348Z] launch electron ports=8390-8400 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-mSuLRm
+[2026-11-07T13:20:54.676Z] case1 READY port=8390 pid=38660 instanceId=e0e71c7f-75ea-4272-a9eb-03a95756ab65
+[2026-11-07T13:20:54.836Z] case1 PASS 关窗后窗口隐藏、应用与后端均存活
+[2026-11-07T13:20:56.244Z] case1 PASS 退出后端口不可达且无残留 uvicorn
+  ✓  1 e2e\desktop.spec.ts:330:1 › 桌面壳启动后端、关窗入托盘、退出无残留 (28.6s)
+[2026-11-07T13:20:58.825Z] launch electron ports=8410-8420 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-cFFCNo
+[2026-11-07T13:21:21.924Z] case2 第一实例持锁 hasSingleInstanceLock=true
+[2026-11-07T13:21:23.161Z] case2 第二实例退出 secondError=yes secondClosed=false
+[2026-11-07T13:21:23.166Z] case2 已有窗口重新显示 visible=true isFocused=true（无人值守会话 focus 不作硬断言）
+[2026-11-07T13:21:24.495Z] case2 PASS 后端唯一 pid=34508 port=8410，进程数=1
+  ✓  2 e2e\desktop.spec.ts:388:1 › 单实例：第二个实例退出并聚焦已有窗口，不新建后端 (28.6s)
+[2026-11-07T13:21:27.499Z] launch electron ports=8200-8205 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-9Iwx5O
+[2026-11-07T13:21:52.134Z] case3 shell.instanceId=0fdc0ded-f2e8-436b-81c4-8cc875c4d10f backend.instance_id=27dc525581414197ae06181499db5c49 (不相等；后端未读取外壳标记，归属以 /health.pid=11256 ⊂ spawn pid=41708 判定)
+[2026-11-07T13:21:52.143Z] case3 PASS 选中端口 8201（8200 已被外部占用），pid=41708
+  ✓  3 e2e\desktop.spec.ts:482:1 › 端口占用自愈：8200 被外部服务占用时选择 8201+ (27.7s)
+[2026-11-07T13:21:55.239Z] launch electron ports=8430-8440 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-I1x3BI
+[2026-11-07T13:22:18.358Z] case4 kill backend pid=38200 port=8430
+[2026-11-07T13:22:45.282Z] case4 PASS 崩溃后新 pid=39788 port=8430，DEGRADED→READY 已记录
+  ✓  4 e2e\desktop.spec.ts:537:1 › 崩溃重启：杀掉后端子进程后 DEGRADED 恢复 READY (53.2s)
+[2026-11-07T13:22:48.404Z] launch electron ports=8450-8460 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-asCX5G
+[2026-11-07T13:23:13.041Z] case5 attempt=1 kill pid=29384
+[2026-11-07T13:23:36.704Z] case5 attempt=2 kill pid=38660
+[2026-11-07T13:24:00.917Z] case5 attempt=3 kill pid=41964
+[2026-11-07T13:24:24.618Z] case5 attempt=4 kill pid=7828
+[2026-11-07T13:24:25.196Z] case5 PASS 熔断 state=DEAD detail=熔断 kills=29384,38660,41964,7828
+[2026-11-07T13:24:36.526Z] case5 PASS 10s 内未再次拉起后端（进程数=0）
+[2026-11-07T13:24:36.529Z] case5 PASS 诊断页已展示且日志含「触发熔断」
+  ✓  5 e2e\desktop.spec.ts:589:1 › 熔断：连续崩溃达到上限后进入 DEAD 且不再重启 (1.9m)
+[2026-11-07T13:24:39.841Z] launch electron ports=8470-8480 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-9PI0J2
+[2026-11-07T13:25:02.974Z] case6 日志存在 C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-9PI0J2\logs\app.log（1735 bytes，含后端 stdout/stderr）
+[2026-11-07T13:25:03.312Z] case6 PASS 诊断包写出 C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-9PI0J2\diagnostics\CX-VWS-diagnostics-20261107-212503.json（4056 bytes，密钥字段已脱敏）
+  ✓  6 e2e\desktop.spec.ts:659:1 › 日志与诊断：日志文件存在且诊断导出返回路径 (26.4s)
+[2026-11-07T13:25:04.704Z] case7 SKIP 托盘图标需人工/桌面交互，无法在无人值守会话稳定自动化；关窗入托盘已由 case1 覆盖
+[2026-11-07T13:25:19.356Z] afterAll leftover uvicorn in test ranges: none
+  -  7 e2e\desktop.spec.ts:719:1 › 托盘图标点击与右键菜单（SKIP：无桌面交互会话）
+
+  1 skipped
+  6 passed (4.9m)
+EXITCODE=0

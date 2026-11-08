@@ -1,0 +1,9 @@
+
+Running 1 test using 1 worker
+
+  ✓  1 e2e\desktop.spec.ts:104:1 › 桌面壳启动后端、关窗入托盘、退出无残留 (25.3s)
+
+  1 passed (29.1s)
+EXIT=0
+config_json_left=False
+residual_uvicorn_count=0

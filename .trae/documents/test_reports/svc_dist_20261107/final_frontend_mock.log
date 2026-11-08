@@ -1,0 +1,55 @@
+
+> cx-voiceworkstation-frontend@0.1.0 test
+> vitest run
+
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mC:/CX-VoiceWorkStation/frontend[39m
+
+ [32m✓[39m src/tests/timelineRecorder.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/tests/layout.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m src/tests/timelineModel.test.ts [2m([22m[2m18 tests[22m[2m)[22m[32m 28[2mms[22m[39m
+ [32m✓[39m src/tests/sseEvents.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/tests/timelineProject.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 27[2mms[22m[39m
+ [32m✓[39m src/tests/composeMusic.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m src/tests/http.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 169[2mms[22m[39m
+ [32m✓[39m src/tests/perf.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 79[2mms[22m[39m
+ [32m✓[39m src/tests/stores.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 204[2mms[22m[39m
+ [32m✓[39m src/tests/composerCommands.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[32m 44[2mms[22m[39m
+ [32m✓[39m src/tests/staffScore.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 473[2mms[22m[39m
+ [32m✓[39m src/tests/taskCenter.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 339[2mms[22m[39m
+ [32m✓[39m src/tests/engineSelect.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 360[2mms[22m[39m
+ [32m✓[39m src/tests/audioUploader.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 395[2mms[22m[39m
+ [32m✓[39m src/tests/settingsPage.test.tsx [2m([22m[2m1 test[22m[2m)[22m[33m 419[2mms[22m[39m
+   [33m[2m✓[22m[39m 设置页运行信息（只读）[2m > [22m展示 host/port、单 worker、CORS、外部路径、能力开关与离线资源 [33m 416[2mms[22m[39m
+ [32m✓[39m src/tests/draftLibrary.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 394[2mms[22m[39m
+ [32m✓[39m src/tests/modelsPage.test.tsx [2m([22m[2m1 test[22m[2m)[22m[33m 587[2mms[22m[39m
+   [33m[2m✓[22m[39m 模型页（按引擎分区 + 诊断）[2m > [22m展示三引擎分区、模型/权重、参考音色与最近诊断 [33m 584[2mms[22m[39m
+ [32m✓[39m src/tests/voiceLibrary.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 776[2mms[22m[39m
+   [33m[2m✓[22m[39m 音色库页面[2m > [22mA/B 上传输入音频、评分并提交 [33m 456[2mms[22m[39m
+ [32m✓[39m src/tests/trackEditor.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 1017[2mms[22m[39m
+   [33m[2m✓[22m[39m TrackEditor 轨道操作[2m > [22mauto/manual 切换、编排、独奏/静音、删除 [33m 352[2mms[22m[39m
+ [32m✓[39m src/tests/libraryPanels.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[33m 791[2mms[22m[39m
+ [32m✓[39m src/tests/timelineEditor.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 654[2mms[22m[39m
+ [32m✓[39m src/tests/duetPage.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1074[2mms[22m[39m
+   [33m[2m✓[22m[39m 合唱页[2m > [22m分离未就绪时展示 503 指引并禁用提交 [33m 318[2mms[22m[39m
+   [33m[2m✓[22m[39m 合唱页[2m > [22m提交后轮询显示阶段/实际 transpose 与成品播放 [33m 476[2mms[22m[39m
+ [32m✓[39m src/tests/audioLibrary.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1341[2mms[22m[39m
+   [33m[2m✓[22m[39m 音频库[2m > [22m浏览歌曲音频并加载波形/试听 [33m 616[2mms[22m[39m
+   [33m[2m✓[22m[39m 音频库[2m > [22m仅歌曲可删除（二次确认后经歌曲端点删除） [33m 501[2mms[22m[39m
+ [32m✓[39m src/tests/protocolPage.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 1682[2mms[22m[39m
+   [33m[2m✓[22m[39m 协议控制台[2m > [22m展示 CXFC 注册状态、工具/技能清单与 MCP 信息 [33m 306[2mms[22m[39m
+   [33m[2m✓[22m[39m 协议控制台[2m > [22m手动调用成功并写入最近 20 条记录（localStorage） [33m 514[2mms[22m[39m
+   [33m[2m✓[22m[39m 协议控制台[2m > [22mMCP initialize / tools/list 联调写入响应与记录 [33m 517[2mms[22m[39m
+   [33m[2m✓[22m[39m 协议控制台[2m > [22m清空调用记录 [33m 342[2mms[22m[39m
+ [32m✓[39m src/tests/coverPage.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1696[2mms[22m[39m
+   [33m[2m✓[22m[39m 翻唱页[2m > [22m上传 → 音域分析（分离标记/推荐转调/音域警告）→ SVC 推理播放与下载 [33m 1104[2mms[22m[39m
+   [33m[2m✓[22m[39m 翻唱页[2m > [22m零样本引擎缺音色时禁用推理并在选卡后恢复 [33m 408[2mms[22m[39m
+ [32m✓[39m src/tests/app.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 918[2mms[22m[39m
+   [33m[2m✓[22m[39m App 壳[2m > [22m渲染顶部走带条、8 个 Tab 与健康状态 [33m 318[2mms[22m[39m
+   [33m[2m✓[22m[39m App 壳[2m > [22m8 页壳均可进入（Mock 模式离线渲染） [33m 491[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m26 passed[39m[22m[90m (26)[39m
+[2m      Tests [22m [1m[32m147 passed[39m[22m[90m (147)[39m
+[2m   Start at [22m 22:02:24
+[2m   Duration [22m 9.15s[2m (transform 10.83s, setup 14.37s, collect 40.27s, tests 13.52s, environment 50.00s, prepare 8.12s)[22m
+

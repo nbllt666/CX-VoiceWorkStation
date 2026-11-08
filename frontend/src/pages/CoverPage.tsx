@@ -3,11 +3,19 @@ import { useMutation } from '@tanstack/react-query'
 import { AudioWaveform, CheckCircle2, Sparkles, TriangleAlert } from 'lucide-react'
 import { coverApi } from '@/api/cover'
 import { svcApi } from '@/api/svc'
-import { useCoverStatusQuery, useModelProfilesQuery, useSvcModelsQuery } from '@/api/queries'
+import {
+  useCoverStatusQuery,
+  useModelProfilesQuery,
+  useSvcEnginesQuery,
+  useSvcModelsQuery,
+} from '@/api/queries'
 import type { AudioUploadResult, ModelProfile, VoiceProfile } from '@/api/types'
 import { Button, Empty, Input, Loading, Panel } from '@/components/ui'
 import { AudioUploader } from '@/components/audio/AudioUploader'
 import { WaveformPlayer } from '@/components/audio/WaveformPlayer'
+import { EngineSelect, isZeroShot } from '@/components/svc/EngineSelect'
+import { VoiceRefSelect } from '@/components/svc/VoiceRefSelect'
+import type { VoiceRefChoice } from '@/components/svc/VoiceRefSelect'
 import { describeApiError } from '@/components/common/describeApiError'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/cn'
@@ -43,30 +51,42 @@ function MetricGrid({ profile }: { profile: VoiceProfile }) {
 }
 
 /**
- * 翻唱页（T8）：受控上传 → 音域分析（目标画像/推荐转调/音域警告/画像不可得）
- * → SVC 推理（模型 / speaker / transpose）→ 播放与下载。
+ * 翻唱页（T8 + Task 6）：受控上传 → 音域分析（目标画像/推荐转调/音域警告/画像不可得）
+ * → 引擎选择（trained 用模型 + speaker；zero_shot 用音色卡/临时参考音频）→ 推理播放。
  */
 export function CoverPage() {
   const { t } = useI18n()
   const [audio, setAudio] = useState<AudioUploadResult | null>(null)
-  const [modelName, setModelName] = useState('')
+  const [analysisModel, setAnalysisModel] = useState('')
+  const [inferModel, setInferModel] = useState('')
+  const [engineId, setEngineId] = useState('')
   const [speakerId, setSpeakerId] = useState(0)
   const [transpose, setTranspose] = useState(0)
+  const [voiceRef, setVoiceRef] = useState<VoiceRefChoice>({
+    voiceRefId: '',
+    referenceAudioPath: '',
+  })
 
   const coverStatus = useCoverStatusQuery()
   const modelsQuery = useSvcModelsQuery()
   const profilesQuery = useModelProfilesQuery()
+  const enginesQuery = useSvcEnginesQuery()
 
   const models = modelsQuery.data?.models ?? []
-  const selectedModel = models.find((model) => model.name === modelName)
   const profiles = profilesQuery.data?.profiles ?? []
+  const engines = enginesQuery.data?.engines ?? []
+  const effectiveEngineId = engineId || enginesQuery.data?.default_engine || 'sovits_svc'
+  const selectedEngine = engines.find((engine) => engine.id === effectiveEngineId)
+  const zeroShot = isZeroShot(selectedEngine)
+  const trained = !zeroShot
+  const selectedInferModel = models.find((model) => model.name === inferModel)
 
   const analyzeMutation = useMutation({
     mutationFn: () => {
       if (!audio) throw new Error(t('cover.needAudio'))
       return coverApi.analyze({
         audio_path: audio.audio_path,
-        model_name: modelName || null,
+        model_name: analysisModel || null,
       })
     },
     onSuccess: (result) => {
@@ -79,12 +99,18 @@ export function CoverPage() {
   const inferMutation = useMutation({
     mutationFn: () => {
       if (!audio) throw new Error(t('cover.needAudio'))
-      if (!selectedModel) throw new Error(t('cover.selectModelFirst'))
       return svcApi.infer({
+        engine: effectiveEngineId,
         audio_path: audio.audio_path,
-        model_path: selectedModel.path,
-        speaker_id: speakerId,
+        model_path: trained ? selectedInferModel?.path ?? null : null,
+        speaker_id: trained ? speakerId : 0,
         transpose,
+        voice_ref_id: zeroShot && voiceRef.voiceRefId ? voiceRef.voiceRefId : null,
+        reference_audio_path:
+          zeroShot && !voiceRef.voiceRefId && voiceRef.referenceAudioPath
+            ? voiceRef.referenceAudioPath
+            : null,
+        engine_params: {},
       })
     },
   })
@@ -92,6 +118,21 @@ export function CoverPage() {
   const analysis = analyzeMutation.data
   const inferResult = inferMutation.data
   const separationReady = coverStatus.data?.separation_ready
+
+  const engineNotReady = Boolean(selectedEngine && !selectedEngine.ready)
+  const missingZeroShotVoice = zeroShot && !voiceRef.voiceRefId && !voiceRef.referenceAudioPath
+  const missingModel = trained && !selectedInferModel
+  const submitDisabled =
+    !audio || enginesQuery.isPending || engineNotReady || missingZeroShotVoice || missingModel
+  const submitHint = !audio
+    ? t('cover.needAudio')
+    : engineNotReady
+      ? t('svc.notReadySubmit')
+      : missingZeroShotVoice
+        ? t('svc.zeroShotNeedsVoice')
+        : missingModel
+          ? t('cover.selectModelFirst')
+          : undefined
 
   return (
     <PageShell title={t('cover.title')} description={t('cover.subtitle')}>
@@ -135,8 +176,8 @@ export function CoverPage() {
                 </label>
                 <select
                   id="cover-target-model"
-                  value={modelName}
-                  onChange={(event) => setModelName(event.target.value)}
+                  value={analysisModel}
+                  onChange={(event) => setAnalysisModel(event.target.value)}
                   className="h-9 w-full rounded-md border border-border bg-surface px-2 text-xs text-fg"
                 >
                   <option value="">{t('cover.keepEmpty')}</option>
@@ -274,7 +315,7 @@ export function CoverPage() {
                         size="sm"
                         variant="ghost"
                         disabled={name === '—'}
-                        onClick={() => setModelName(name)}
+                        onClick={() => setAnalysisModel(name)}
                       >
                         {t('cover.selectProfile')}
                       </Button>
@@ -315,35 +356,34 @@ export function CoverPage() {
 
       <Panel
         title={t('cover.infer')}
-        subtitle={selectedModel ? selectedModel.path : t('cover.selectModelFirst')}
+        subtitle={selectedInferModel ? selectedInferModel.path : t('cover.selectModelFirst')}
       >
         <div className="flex flex-col gap-3">
-          <div className="grid gap-2 sm:grid-cols-3">
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <label htmlFor="cover-svc-model" className="text-xs font-medium text-muted">
-                {t('cover.targetModel')}
-              </label>
-              <select
-                id="cover-svc-model"
-                value={modelName}
-                onChange={(event) => setModelName(event.target.value)}
-                className="h-9 w-full rounded-md border border-border bg-surface px-2 text-xs text-fg"
-              >
-                <option value="">{t('cover.selectModelFirst')}</option>
-                {models.map((model) => (
-                  <option key={model.path} value={model.name}>
-                    {model.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <Input
-              label={t('cover.speaker')}
-              type="number"
-              min={0}
-              value={speakerId}
-              onChange={(event) => setSpeakerId(Number(event.target.value) || 0)}
-            />
+          <EngineSelect value={effectiveEngineId} onChange={setEngineId} />
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            {trained ? (
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <label htmlFor="cover-svc-model" className="text-xs font-medium text-muted">
+                  {t('cover.svcModel')}
+                </label>
+                <select
+                  id="cover-svc-model"
+                  value={inferModel}
+                  onChange={(event) => setInferModel(event.target.value)}
+                  className="h-9 w-full rounded-md border border-border bg-surface px-2 text-xs text-fg"
+                >
+                  <option value="">{t('cover.selectModelFirst')}</option>
+                  {models.map((model) => (
+                    <option key={model.path} value={model.name}>
+                      {model.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <VoiceRefSelect value={voiceRef} onChange={setVoiceRef} />
+            )}
             <Input
               label={t('cover.transpose')}
               type="number"
@@ -354,23 +394,40 @@ export function CoverPage() {
             />
           </div>
 
+          {trained ? (
+            <Input
+              label={t('cover.speaker')}
+              type="number"
+              min={0}
+              value={speakerId}
+              onChange={(event) => setSpeakerId(Number(event.target.value) || 0)}
+            />
+          ) : null}
+
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="primary"
               loading={inferMutation.isPending}
-              disabled={!audio || !selectedModel}
+              disabled={submitDisabled}
               iconLeft={<Sparkles className="h-4 w-4" aria-hidden="true" />}
               onClick={() => inferMutation.mutate()}
-              title={!audio ? t('cover.needAudio') : !selectedModel ? t('cover.selectModelFirst') : undefined}
+              title={submitHint}
             >
               {inferMutation.isPending ? t('cover.inferring') : t('cover.infer')}
             </Button>
-            {selectedModel ? (
+            {selectedEngine ? (
+              <span className="text-[10px] text-muted">
+                {t('svc.engine')}: <span className="font-mono">{selectedEngine.name}</span>
+              </span>
+            ) : null}
+            {selectedInferModel ? (
               <span className="break-all font-mono text-[10px] text-muted">
-                {t('cover.modelPath')}: {selectedModel.path}
+                {t('cover.modelPath')}: {selectedInferModel.path}
               </span>
             ) : null}
           </div>
+
+          {submitHint ? <p className="text-[10px] text-warning">{submitHint}</p> : null}
 
           {inferMutation.isError ? (
             <p

@@ -1,0 +1,346 @@
+
+> cx-voiceworkstation-desktop@0.1.0 dist
+> electron-builder --win --config electron-builder.yml
+
+  • electron-builder  version=25.1.8 os=10.0.26200
+  • artifacts will be published if draft release exists  reason=CI detected
+  • loaded configuration  file=C:\CX-VoiceWorkStation\desktop\electron-builder.yml
+  • executing @electron/rebuild  electronVersion=33.4.11 arch=x64 buildFromSource=false appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=33.4.11 appOutDir=dist\win-unpacked
+  • updating asar integrity executable resource  executablePath=dist\win-unpacked\CX-VoiceWorkStation.exe
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\python.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\python.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\venvlauncher.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\pythonw.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\venvwlauncher.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\win32\pythonservice.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\pythonwin\Pythonwin.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\f2py.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\fastapi.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\httpx.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\chardetect.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\fonttools.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\idna.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\cffi-gen-src.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\jsonschema.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\uvicorn.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\ttx.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pytest.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pygmentize.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pyftsubset.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pyftmerge.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\py.test.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\numpy-config.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\normalizer.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • server doesn't support ranges  
+  • downloading     url=http://127.0.0.1:8484/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=4.4 MB parts=1
+  ⨯ sha512 checksum mismatch, expected 6LQI2d9BPC3Xs0ZoTQe1o3tPiA28c7+PY69Q9i/pD8lY45psMtHuLwv3vRckiVr3Zx1cbNyLlBR8STwCdcHwtA==, got rfcOKYpAp5ySVMZw1YhWx9aAfq8Z9VXTdkL/ZnHd/XynZaHcXMWslE4RShbQNYuSZzr0Gm170B7tN6BSc24OcQ==
+github.com/develar/app-builder/pkg/download.(*ActualLocation).concatenateParts
+	/Users/runner/work/app-builder/app-builder/pkg/download/ActualLocation.go:166
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:176
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:178
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650  
+  • Above command failed, retrying 3 more times
+  • server doesn't support ranges  
+  • downloading     url=http://127.0.0.1:8484/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=4.4 MB parts=1
+  ⨯ sha512 checksum mismatch, expected 6LQI2d9BPC3Xs0ZoTQe1o3tPiA28c7+PY69Q9i/pD8lY45psMtHuLwv3vRckiVr3Zx1cbNyLlBR8STwCdcHwtA==, got rfcOKYpAp5ySVMZw1YhWx9aAfq8Z9VXTdkL/ZnHd/XynZaHcXMWslE4RShbQNYuSZzr0Gm170B7tN6BSc24OcQ==
+github.com/develar/app-builder/pkg/download.(*ActualLocation).concatenateParts
+	/Users/runner/work/app-builder/app-builder/pkg/download/ActualLocation.go:166
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:176
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:178
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650  
+  • Above command failed, retrying 3 more times
+  • server doesn't support ranges  
+  • downloading     url=http://127.0.0.1:8484/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=4.4 MB parts=1
+  ⨯ sha512 checksum mismatch, expected 6LQI2d9BPC3Xs0ZoTQe1o3tPiA28c7+PY69Q9i/pD8lY45psMtHuLwv3vRckiVr3Zx1cbNyLlBR8STwCdcHwtA==, got rfcOKYpAp5ySVMZw1YhWx9aAfq8Z9VXTdkL/ZnHd/XynZaHcXMWslE4RShbQNYuSZzr0Gm170B7tN6BSc24OcQ==
+github.com/develar/app-builder/pkg/download.(*ActualLocation).concatenateParts
+	/Users/runner/work/app-builder/app-builder/pkg/download/ActualLocation.go:166
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:176
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:178
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650  
+  • Above command failed, retrying 3 more times
+  • server doesn't support ranges  
+  • downloading     url=http://127.0.0.1:8484/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=4.4 MB parts=1
+  ⨯ sha512 checksum mismatch, expected 6LQI2d9BPC3Xs0ZoTQe1o3tPiA28c7+PY69Q9i/pD8lY45psMtHuLwv3vRckiVr3Zx1cbNyLlBR8STwCdcHwtA==, got rfcOKYpAp5ySVMZw1YhWx9aAfq8Z9VXTdkL/ZnHd/XynZaHcXMWslE4RShbQNYuSZzr0Gm170B7tN6BSc24OcQ==
+github.com/develar/app-builder/pkg/download.(*ActualLocation).concatenateParts
+	/Users/runner/work/app-builder/app-builder/pkg/download/ActualLocation.go:166
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:176
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadResolved
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:178
+github.com/develar/app-builder/pkg/download.(*Downloader).DownloadNoRetry
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:133
+github.com/develar/app-builder/pkg/download.(*Downloader).Download
+	/Users/runner/work/app-builder/app-builder/pkg/download/downloader.go:112
+github.com/develar/app-builder/pkg/download.DownloadArtifact
+	/Users/runner/work/app-builder/app-builder/pkg/download/artifactDownloader.go:107
+github.com/develar/app-builder/pkg/download.downloadFromGithub
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:63
+github.com/develar/app-builder/pkg/download.DownloadWinCodeSign
+	/Users/runner/work/app-builder/app-builder/pkg/download/tool.go:58
+github.com/develar/app-builder/pkg/rcedit.editResources
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:30
+github.com/develar/app-builder/pkg/rcedit.ConfigureCommand.func1
+	/Users/runner/work/app-builder/app-builder/pkg/rcedit/rcedit.go:25
+github.com/alecthomas/kingpin.(*actionMixin).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/actions.go:28
+github.com/alecthomas/kingpin.(*Application).applyActions
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:557
+github.com/alecthomas/kingpin.(*Application).execute
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:390
+github.com/alecthomas/kingpin.(*Application).Parse
+	/Users/runner/go/pkg/mod/github.com/alecthomas/kingpin@v2.2.6+incompatible/app.go:222
+main.main
+	/Users/runner/work/app-builder/app-builder/main.go:90
+runtime.main
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/proc.go:267
+runtime.goexit
+	/Users/runner/hostedtoolcache/go/1.21.13/arm64/src/runtime/asm_amd64.s:1650  
+  • Above command failed, retrying 3 more times
+  ⨯ C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-bin\win\x64\app-builder.exe process failed ERR_ELECTRON_BUILDER_CANNOT_EXECUTE
+Exit code:
+1  failedTask=build stackTrace=Error: C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-bin\win\x64\app-builder.exe process failed ERR_ELECTRON_BUILDER_CANNOT_EXECUTE
+Exit code:
+1
+    at ChildProcess.<anonymous> (C:\CX-VoiceWorkStation\desktop\node_modules\builder-util\src\util.ts:255:14)
+    at Object.onceWrapper (node:events:623:26)
+    at ChildProcess.emit (node:events:508:28)
+    at ChildProcess.cp.emit (C:\CX-VoiceWorkStation\desktop\node_modules\cross-spawn\lib\enoent.js:34:29)
+    at maybeClose (node:internal/child_process:1100:16)
+    at Process.ChildProcess._handle.onexit (node:internal/child_process:305:5)
+From previous event:
+    at processImmediate (node:internal/timers:504:21)
+From previous event:
+    at WinPackager.signApp (C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-lib\src\winPackager.ts:270:27)
+    at WinPackager.doSignAfterPack (C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-lib\src\platformPackager.ts:346:32)
+    at WinPackager.doPack (C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-lib\src\platformPackager.ts:331:7)
+    at WinPackager.pack (C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-lib\src\platformPackager.ts:138:5)
+    at Packager.doBuild (C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-lib\src\packager.ts:459:9)
+    at executeFinally (C:\CX-VoiceWorkStation\desktop\node_modules\builder-util\src\promise.ts:12:14)
+    at Packager.build (C:\CX-VoiceWorkStation\desktop\node_modules\app-builder-lib\src\packager.ts:393:31)
+    at executeFinally (C:\CX-VoiceWorkStation\desktop\node_modules\builder-util\src\promise.ts:12:14)

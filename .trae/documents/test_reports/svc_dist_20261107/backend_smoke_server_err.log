@@ -1,0 +1,6 @@
+INFO:     Started server process [17056]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8299 (Press CTRL+C to quit)
+CXFC 注册/心跳失败（第 1 次）: Server error '502 Bad Gateway' for url 'http://127.0.0.1:8000/api/cxfc/register'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502；15.0s 后重试

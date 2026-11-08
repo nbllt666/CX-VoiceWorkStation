@@ -1,0 +1,28 @@
+{
+  "svc": {
+    "data_root": "C:\\Users\\NBLLT666\\AppData\\Local\\Temp\\cxvws-desktop-MZ10LO\\data",
+    "engine_root": "C:\\Users\\NBLLT666\\AppData\\Local\\Temp\\cxvws-desktop-MZ10LO\\data\\engines",
+    "reference_root": "C:\\Users\\NBLLT666\\AppData\\Local\\Temp\\cxvws-desktop-MZ10LO\\data\\voice_refs"
+  },
+  "music": {
+    "songs_dir": "C:\\Users\\NBLLT666\\AppData\\Local\\Temp\\cxvws-desktop-MZ10LO\\data\\songs"
+  },
+  "audio_upload": {
+    "input_dir": "C:\\Users\\NBLLT666\\AppData\\Local\\Temp\\cxvws-desktop-MZ10LO\\data\\input"
+  },
+  "separation": {
+    "separation_dir": "C:\\Users\\NBLLT666\\AppData\\Local\\Temp\\cxvws-desktop-MZ10LO\\data\\separation"
+  },
+  "projects": {
+    "data_dir": "C:\\Users\\NBLLT666\\AppData\\Local\\Temp\\cxvws-desktop-MZ10LO\\data\\projects"
+  },
+  "voice_library": {
+    "data_dir": "C:\\Users\\NBLLT666\\AppData\\Local\\Temp\\cxvws-desktop-MZ10LO\\data\\voice_refs"
+  },
+  "cover_analysis": {
+    "voice_profiles_dir": "C:\\Users\\NBLLT666\\AppData\\Local\\Temp\\cxvws-desktop-MZ10LO\\data\\voice_profiles"
+  },
+  "sovits_svc": {
+    "infer_output_dir": "C:\\Users\\NBLLT666\\AppData\\Local\\Temp\\cxvws-desktop-MZ10LO\\data\\svc-results"
+  }
+}

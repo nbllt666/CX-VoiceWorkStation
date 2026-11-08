@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import copy
@@ -414,8 +415,10 @@ _EXTENDED_TOOL_DEFINITIONS: list[dict] = [
     {
         "name": "svc",
         "description": (
-            "SVC 翻唱门面：action=list_models（只读扫描模型目录）；"
-            "infer（对 audio_path 执行 So-VITS-SVC 变声，返回 audio_url）。"
+            "SVC 翻唱门面：action=list_engines（三引擎就绪列表：ready/reasons/"
+            "install_hint）；list_models（只读扫描指定引擎模型/权重，缺省 sovits_svc）；"
+            "infer（按 engine 执行变声，零样本引擎可用 voice_ref_id 或 "
+            "reference_audio_path，返回 {status, output_filename, audio_url, engine}）。"
         ),
         "parameters": {
             "type": "object",
@@ -423,14 +426,29 @@ _EXTENDED_TOOL_DEFINITIONS: list[dict] = [
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["list_models", "infer"],
+                    "enum": ["list_engines", "list_models", "infer"],
                     "description": "动作",
+                },
+                "engine": {
+                    "type": "string",
+                    "description": "引擎 id（sovits_svc/seedvc/yingmusic；缺省取配置默认引擎）",
                 },
                 "audio_path": {"type": "string", "description": "输入音频（infer 必填）"},
                 "model_path": {"type": "string", "description": "模型路径（可选，缺省按声库）"},
                 "speaker_id": {"type": "integer", "default": 0},
                 "transpose": {"type": "integer", "default": 0},
-                "cluster_model_path": {"type": "string", "description": "聚类模型路径（可选）"},
+                "voice_ref_id": {
+                    "type": "string",
+                    "description": "音色卡 id（零样本引擎；优先于 reference_audio_path）",
+                },
+                "reference_audio_path": {
+                    "type": "string",
+                    "description": "参考音频路径（零样本引擎）",
+                },
+                "engine_params": {
+                    "type": "object",
+                    "description": "引擎私有参数（如 cluster_model_path/diffusion_steps）",
+                },
             },
             "additionalProperties": False,
         },
@@ -1240,54 +1258,88 @@ async def _handle_cover(args: dict) -> dict:
     return {"success": True, "result": task}
 
 
+_SVC_ACTIONS = ("list_engines", "list_models", "infer")
+
+
+def _svc_request_from(payload: dict) -> Any:
+    """把工具/薄委托入参转为 ``SvcRequest``；缺 audio_path 抛 ValueError。"""
+    from workstation.services.svc.base import SvcRequest
+
+    if not isinstance(payload, dict):
+        raise ValueError("SVC 请求必须是 JSON 对象")
+    audio_path = payload.get("audio_path")
+    if not isinstance(audio_path, str) or not audio_path.strip():
+        raise ValueError("action=infer 需要非空 audio_path")
+    engine_params = payload.get("engine_params")
+    if not isinstance(engine_params, dict):
+        engine_params = {}
+    if payload.get("cluster_model_path") and "cluster_model_path" not in engine_params:
+        engine_params["cluster_model_path"] = payload["cluster_model_path"]
+    return SvcRequest(
+        engine=str(payload.get("engine") or "").strip(),
+        audio_path=audio_path.strip(),
+        model_path=(
+            str(payload["model_path"]).strip() if payload.get("model_path") else None
+        ),
+        speaker_id=int(payload.get("speaker_id") or 0),
+        transpose=int(payload.get("transpose") or 0),
+        reference_audio_path=(
+            str(payload["reference_audio_path"]).strip()
+            if payload.get("reference_audio_path")
+            else None
+        ),
+        voice_ref_id=(
+            str(payload["voice_ref_id"]).strip() if payload.get("voice_ref_id") else None
+        ),
+        engine_params=dict(engine_params),
+    )
+
+
 async def _handle_svc(args: dict) -> dict:
-    """svc：list_models（_scan_models）/ infer（SoVITSSVCInferer）。"""
+    """svc：list_engines / list_models / infer（统一委托 services/svc/registry）。"""
     action = _string_arg(args, "action")
-    if action not in ("list_models", "infer"):
+    if action not in _SVC_ACTIONS:
         return {
             "success": False,
-            "error": _error("SVC_ACTION_INVALID", "参数 action 必须为 list_models/infer"),
+            "error": _error("SVC_ACTION_INVALID", "参数 action 必须为 list_engines/list_models/infer"),
         }
 
-    settings = get_settings()
+    from workstation.services.svc import registry
+    from workstation.services.svc.base import SvcError
+
+    if action == "list_engines":
+        engines = await registry.list_engines()
+        return {
+            "success": True,
+            "result": {
+                "default_engine": registry.default_engine_id(),
+                "engines": [item.to_dict() for item in engines],
+            },
+        }
+
     if action == "list_models":
-        from workstation.api.sovits_svc import _scan_models  # noqa: SLF001 - 复用只读扫描口径
-
-        models = _scan_models(Path(settings.sovits_svc.models_dir))
-        return {"success": True, "result": {"models": models}}
-
-    audio_path = _string_arg(args, "audio_path")
-    if audio_path is None:
-        return {"success": False, "error": _error("SVC_ARGS_INVALID", "action=infer 需要 audio_path")}
-    from workstation.services.sovits_svc_infer import SoVITSSVCInferer
+        # 缺省 sovits_svc 保持旧工具语义（不随配置默认引擎漂移）
+        engine_id = _string_arg(args, "engine") or "sovits_svc"
+        try:
+            models = await registry.get_engine_models(engine_id)
+        except SvcError as exc:
+            return {
+                "success": False,
+                "error": _error(exc.code, exc.message, exc.details),
+            }
+        return {"success": True, "result": {"engine": engine_id, "models": models}}
 
     try:
-        inferer = SoVITSSVCInferer(
-            model_path=args.get("model_path"),
-            output_dir=settings.sovits_svc.infer_output_dir,
-            models_dir=settings.sovits_svc.models_dir,
-            so_vits_svc_dir=settings.sovits_svc.so_vits_svc_dir,
-            python_path=settings.sovits_svc.python_path,
-        )
-        result_path = await inferer.infer(
-            audio_path=audio_path,
-            speaker_id=int(args.get("speaker_id", 0)),
-            transpose=int(args.get("transpose", 0)),
-            model_path=args.get("model_path"),
-            cluster_model_path=args.get("cluster_model_path"),
-        )
+        request = _svc_request_from(args)
     except (TypeError, ValueError) as exc:
-        return {"success": False, "error": f"参数非法: {exc}"}
-    except Exception as exc:
+        return {"success": False, "error": _error("SVC_ARGS_INVALID", str(exc))}
+    try:
+        result = await registry.infer(request)
+    except SvcError as exc:
+        return {"success": False, "error": _error(exc.code, exc.message, exc.details)}
+    except Exception as exc:  # noqa: BLE001 - 工具面统一 success=false
         return {"success": False, "error": f"SVC 推理失败: {type(exc).__name__}: {exc}"}
-    return {
-        "success": True,
-        "result": {
-            "status": "success",
-            "output_filename": result_path.name,
-            "audio_url": f"/api/audio-files/svc-results/{result_path.name}",
-        },
-    }
+    return {"success": True, "result": result.to_dict()}
 
 
 def _load_projects_module() -> Any:
@@ -1484,6 +1536,63 @@ def get_prompt_definitions() -> list[dict]:
 def get_resource_definitions() -> list[dict]:
     """返回 MCP resources 定义清单（3 条）。"""
     return copy.deepcopy(_RESOURCE_DEFINITIONS)
+
+
+def _run_sync(awaitable: Any) -> Any:
+    """在同步上下文运行协程；已在事件循环内时显式拒绝（避免嵌套 loop）。"""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(awaitable)
+    awaitable.close()
+    raise RuntimeError("当前处于事件循环内，请改经 call_tool 的异步分发入口")
+
+
+def list_svc_engines() -> list[dict[str, Any]]:
+    """返回三引擎就绪列表（薄委托 ``services/svc/registry.list_engines``）。"""
+    from workstation.services.svc import registry
+
+    return [item.to_dict() for item in _run_sync(registry.list_engines())]
+
+
+def svc_infer(request: dict[str, Any]) -> dict[str, Any]:
+    """统一 SVC 推理入口（薄委托 ``services/svc/registry.infer``）。"""
+    from workstation.services.svc import registry
+
+    return _run_sync(registry.infer(_svc_request_from(request))).to_dict()
+
+
+def list_voice_refs() -> list[dict[str, Any]]:
+    """返回音色卡摘要列表（薄委托 ``voice_refs.store.list_summaries``）。"""
+    from workstation.services.voice_refs import store
+
+    return store.list_summaries()
+
+
+def create_voice_ref(payload: dict[str, Any]) -> dict[str, Any]:
+    """创建音色卡（薄委托 ``voice_refs.store.create_card``）。"""
+    from workstation.services.voice_refs import store
+
+    if not isinstance(payload, dict):
+        raise ValueError("payload 必须是 JSON 对象")
+    name = str(payload.get("name") or "").strip()
+    source = payload.get("audio_path") or payload.get("source") or payload.get("upload_id")
+    if isinstance(source, dict):
+        source = source.get("path") or source.get("audio_path")
+    if not name:
+        raise ValueError("VOICE_REF_INVALID: 缺少 name")
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError("VOICE_REF_INVALID: 需要 audio_path / source / upload_id")
+    try:
+        return store.create_card(
+            name,
+            source.strip(),
+            tags=payload.get("tags"),
+            rating=payload.get("rating", 0),
+            original_filename=payload.get("filename"),
+        )
+    except store.VoiceRefError as exc:
+        raise ValueError(exc.message) from exc
 
 
 async def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:

@@ -1,24 +1,30 @@
 """
-So-VITS-SVC 推理与模型列表 API
+So-VITS-SVC 推理与模型列表 API（兼容别名）
 
-瘦身后职责（spec：split-audio-workstation-cxfc-modelstation）：
-- POST /infer  ：翻唱变声推理（输入白名单根 data/input/ 等，输出落 infer_output_dir）
-- GET  /models ：模型列表（只读扫描 ModelStation 模型目录 models_dir）
+职责（spec R6：保留旧路径与响应形状）：
+- POST /infer  ：等价 ``POST /api/svc/infer`` + ``engine=sovits_svc``；
+                 响应仅含 {status, output_filename, audio_url}（不含 engine）
+- GET  /models ：等价 ``GET /api/svc/engines/sovits_svc/models``，形状
+                 {name, path, created, g_model, d_model} 保持不变
 
-训练全链路（preprocess/train/stop/status）与 trainer 单例已迁至
-CXO-ModelStation（端口 8300），本模块不再持有任何训练状态。
+实际执行统一走 ``services/svc/registry``（不直接实例化适配器），
+训练全链路已迁至 CXO-ModelStation（端口 8300）。
 """
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from workstation.services.svc import registry
+from workstation.services.svc.base import SvcError, SvcRequest
+
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+_ENGINE_ID = "sovits_svc"
 
 
 class SVCInferRequest(BaseModel):
@@ -31,73 +37,44 @@ class SVCInferRequest(BaseModel):
 
 @router.post("/infer")
 async def infer(request: SVCInferRequest):
-    """So-VITS-SVC 推理（翻唱变声）"""
+    """So-VITS-SVC 推理（翻唱变声），旧响应形状保持不变。"""
+    engine_params = (
+        {"cluster_model_path": request.cluster_model_path}
+        if request.cluster_model_path
+        else {}
+    )
+    svc_request = SvcRequest(
+        engine=_ENGINE_ID,
+        audio_path=request.audio_path,
+        model_path=request.model_path,
+        speaker_id=request.speaker_id,
+        transpose=request.transpose,
+        engine_params=engine_params,
+    )
     try:
-        from workstation.services.sovits_svc_infer import SoVITSSVCInferer
-        from workstation.config import get_settings
-
-        settings = get_settings()
-        inferer = SoVITSSVCInferer(
-            model_path=request.model_path,
-            output_dir=settings.sovits_svc.infer_output_dir,
-            models_dir=settings.sovits_svc.models_dir,
-            so_vits_svc_dir=settings.sovits_svc.so_vits_svc_dir,
-            python_path=settings.sovits_svc.python_path,
-        )
-
-        result_path = await inferer.infer(
-            audio_path=request.audio_path,
-            speaker_id=request.speaker_id,
-            transpose=request.transpose,
-            model_path=request.model_path,
-            cluster_model_path=request.cluster_model_path,
-        )
-
-        return {
-            "status": "success",
-            "output_filename": result_path.name,
-            "audio_url": f"/api/audio-files/svc-results/{result_path.name}",
-        }
-    except Exception as e:
-        logger.error(f"So-VITS-SVC infer error: {e}")
+        result = await registry.infer(svc_request)
+    except SvcError as exc:
+        logger.error("So-VITS-SVC infer error: %s", exc.message)
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    except Exception as e:  # 兜底：与旧实现一致，未预期异常映射 500
+        logger.error("So-VITS-SVC infer error: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
 
-
-def _scan_models(models_dir: Path) -> list[dict]:
-    """扫描模型目录，返回与原 trainer.list_models() 相同形状的列表。
-
-    形状契约（保持不变，主前端/模型工作站均按此消费）：
-    每个子目录一项 {name, path, created, g_model, d_model}，
-    G_*/D_*.pth 取 mtime 最新者；按 created 倒序。
-    """
-    models: list[dict] = []
-    if models_dir.exists():
-        for d in models_dir.iterdir():
-            if not d.is_dir():
-                continue
-            g_files = sorted(d.glob("G_*.pth"), key=lambda p: p.stat().st_mtime)
-            d_files = sorted(d.glob("D_*.pth"), key=lambda p: p.stat().st_mtime)
-            if g_files or d_files:
-                models.append({
-                    "name": d.name,
-                    "path": str(d),
-                    "created": d.stat().st_mtime,
-                    "g_model": str(g_files[-1]) if g_files else None,
-                    "d_model": str(d_files[-1]) if d_files else None,
-                })
-    models.sort(key=lambda m: m["created"], reverse=True)
-    return models
+    return {
+        "status": result.status,
+        "output_filename": result.output_filename,
+        "audio_url": result.audio_url,
+    }
 
 
 @router.get("/models")
 async def list_models():
-    """列出可用模型（只读扫描 ModelStation 模型目录）"""
+    """列出可用模型（引擎适配器只读扫描模型目录，形状保持不变）。"""
     try:
-        from workstation.config import get_settings
-
-        settings = get_settings()
-        models = _scan_models(Path(settings.sovits_svc.models_dir))
-        return {"status": "success", "models": models}
+        models = await registry.get_engine_models(_ENGINE_ID)
+    except SvcError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
     except Exception as e:
-        logger.error(f"Failed to list So-VITS-SVC models: {e}")
+        logger.error("Failed to list So-VITS-SVC models: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
+    return {"status": "success", "models": models}

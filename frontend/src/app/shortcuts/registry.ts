@@ -9,10 +9,11 @@ export const SHORTCUT_DEFINITIONS = [
   { id: 'tab.compose', defaultCombo: 'Ctrl+1', labelKey: 'tabs.compose', group: 'navigation' },
   { id: 'tab.cover', defaultCombo: 'Ctrl+2', labelKey: 'tabs.cover', group: 'navigation' },
   { id: 'tab.duet', defaultCombo: 'Ctrl+3', labelKey: 'tabs.duet', group: 'navigation' },
-  { id: 'tab.library', defaultCombo: 'Ctrl+4', labelKey: 'tabs.library', group: 'navigation' },
-  { id: 'tab.models', defaultCombo: 'Ctrl+5', labelKey: 'tabs.models', group: 'navigation' },
-  { id: 'tab.protocol', defaultCombo: 'Ctrl+6', labelKey: 'tabs.protocol', group: 'navigation' },
-  { id: 'tab.settings', defaultCombo: 'Ctrl+7', labelKey: 'tabs.settings', group: 'navigation' },
+  { id: 'tab.voices', defaultCombo: 'Ctrl+4', labelKey: 'tabs.voices', group: 'navigation' },
+  { id: 'tab.library', defaultCombo: 'Ctrl+5', labelKey: 'tabs.library', group: 'navigation' },
+  { id: 'tab.models', defaultCombo: 'Ctrl+6', labelKey: 'tabs.models', group: 'navigation' },
+  { id: 'tab.protocol', defaultCombo: 'Ctrl+7', labelKey: 'tabs.protocol', group: 'navigation' },
+  { id: 'tab.settings', defaultCombo: 'Ctrl+8', labelKey: 'tabs.settings', group: 'navigation' },
 ] as const satisfies ReadonlyArray<{
   id: string
   defaultCombo: string

@@ -17,10 +17,9 @@
   3. analyze ：各路 analyze_pitch 拿基准 midi；transpose 决策优先级：
      显式 transpose_* > auto_transpose 画像对齐（get_profile，clamp ±12）> 回退 0；
      模型为空 = 该路保留原声，transpose 不生效（结果注明）
-  4. svc_a/svc_b：模型非空 → SoVITSSVCInferer（输出目录注入 data/duet/<task_id>/，
-     allowed_audio_root 取 data/ 根——单根同时覆盖 duet 产物目录与 data/input
-     上传落盘点，沿 song_pipeline 白名单先例；inferer 仅支持单根故取公共祖先）；
-     模型空 → skipped 保留原声
+  4. svc_a/svc_b：模型或参考音色非空 → 经 services/svc/registry 调用所选引擎
+     （产物落 data/svc-results 后移入 data/duet/<task_id>/，再参与混音）；
+     模型与参考音色均空 → skipped 保留原声
   5. mix：mix_tracks 三轨加权混音 → final.wav
 - 分离产物复制进任务目录 data/duet/<task_id>/（自包含：vocals/accompaniment/
   part_a/part_b/两路变声/final.wav），经 /api/audio-files/duet/<task_id>/final.wav 播放。
@@ -42,7 +41,9 @@ from typing import Optional
 
 from workstation.config import get_settings
 from workstation.music.mixer import mix_tracks
-from workstation.services.sovits_svc_infer import SoVITSSVCInferer
+from workstation.services.svc import registry
+from workstation.services.svc.base import SvcRequest
+from workstation.services.svc.registry import default_engine_id
 from workstation.services.vocal_analysis import analyze_pitch
 from workstation.services.vocal_separator import VocalSeparator
 
@@ -116,6 +117,8 @@ def _normalize_params(params: dict) -> dict:
     规则（Task 3 契约）：audio_path 必填且文件存在；model_a/model_b 可空
     （空=该路保留原声）；transpose_a/transpose_b 可空（显式值覆盖自动推荐）；
     auto_transpose 默认 true；gains 默认 1.0/1.0/0.8 且必须为 ≥0 有限数值。
+    T5：svc_engine 缺省取配置默认引擎；voice_ref_id / reference_audio_path
+    为两路共用单值，voice_ref_id_a/b、reference_audio_path_a/b 缺省回退单值。
     """
     if not isinstance(params, dict):
         raise ValueError("duet 参数非法: 必须为对象（dict）")
@@ -141,10 +144,26 @@ def _normalize_params(params: dict) -> dict:
     query_a = str(params.get("query_a") or "").strip() or _DEFAULT_QUERY_A
     query_b = str(params.get("query_b") or "").strip() or _DEFAULT_QUERY_B
 
+    svc_engine = str(params.get("svc_engine") or "").strip() or default_engine_id()
+    voice_ref_id = str(params.get("voice_ref_id") or "").strip() or None
+    reference_audio_path = str(params.get("reference_audio_path") or "").strip() or None
+
+    def _part_ref(key: str, fallback: Optional[str]) -> Optional[str]:
+        """分路音色字段：显式值优先，缺省回退单值字段（两路共用）。"""
+        value = str(params.get(key) or "").strip()
+        return value or fallback
+
     normalized = {
         "audio_path": audio_path,
         "model_a": model_a,
         "model_b": model_b,
+        "svc_engine": svc_engine,
+        "voice_ref_id": voice_ref_id,
+        "reference_audio_path": reference_audio_path,
+        "voice_ref_id_a": _part_ref("voice_ref_id_a", voice_ref_id),
+        "voice_ref_id_b": _part_ref("voice_ref_id_b", voice_ref_id),
+        "reference_audio_path_a": _part_ref("reference_audio_path_a", reference_audio_path),
+        "reference_audio_path_b": _part_ref("reference_audio_path_b", reference_audio_path),
         "transpose_a": _transpose("transpose_a"),
         "transpose_b": _transpose("transpose_b"),
         "auto_transpose": True if params.get("auto_transpose") is None else bool(params["auto_transpose"]),
@@ -209,6 +228,8 @@ async def create_duet_task(params: dict) -> str:
             "notes": [],
         },
         "analysis": {},  # {"a": profile_dict, "b": profile_dict}（analyze 阶段填充）
+        # 实际使用的 SVC 引擎（两路分别记录；完成后为推理返回的引擎 id）
+        "engines": {"a": normalized["svc_engine"], "b": normalized["svc_engine"]},
         "notes": [],  # 跳过说明 / 画像回退说明 / 无模型注记
         "error": None,
         "finished_at": None,
@@ -226,9 +247,10 @@ async def create_duet_task(params: dict) -> str:
     _duet_bg_tasks[task_id] = bg
     bg.add_done_callback(lambda t, tid=task_id: _on_bg_done(tid, t))
     logger.info(
-        "双人合唱任务已提交: task_id=%s audio=%s model_a=%r model_b=%r auto_transpose=%s",
+        "双人合唱任务已提交: task_id=%s audio=%s engine=%s model_a=%r model_b=%r auto_transpose=%s",
         task_id,
         normalized["audio_path"],
+        normalized["svc_engine"],
         normalized["model_a"],
         normalized["model_b"],
         normalized["auto_transpose"],
@@ -373,10 +395,13 @@ async def _determine_transposes(record: dict) -> None:
     for part in ("a", "b"):
         model = params[f"model_{part}"]
         explicit = params[f"transpose_{part}"]
+        has_reference = bool(
+            params[f"voice_ref_id_{part}"] or params[f"reference_audio_path_{part}"]
+        )
         label = part.upper()
 
-        if model is None:
-            # 简化契约：无模型则不做变调，transpose 仅在有模型时生效
+        if not model and not has_reference:
+            # 简化契约：无模型且无参考音色则不做变调（保留原声）
             transposes[part] = 0
             transposes[f"source_{part}"] = "fallback"
             notes.append(f"{label} 声部未指定模型，保留原声，transpose 不生效")
@@ -387,7 +412,8 @@ async def _determine_transposes(record: dict) -> None:
             transposes[f"source_{part}"] = "explicit"
             continue
 
-        if not params["auto_transpose"]:
+        if not params["auto_transpose"] or not model:
+            # 零样本引擎无模型画像可对齐；无显式值即回退 0
             transposes[part] = 0
             transposes[f"source_{part}"] = "fallback"
             continue
@@ -429,49 +455,54 @@ async def _run_part_svc(
     record: dict, task_dir: Path, part: str, part_path: Path, transpose: int
 ) -> Path:
     """
-    单路 SVC 变声步骤：复用 SoVITSSVCInferer，返回参与混音的最终 WAV。
+    单路 SVC 变声步骤：经 ``services/svc/registry`` 调用所选引擎，返回参与混音的
+    最终 WAV。
 
-    - 模型为空 → skipped（保留原声，不 transpose，注记进 notes）；
-    - 输出目录注入 data/duet/<task_id>/（产物自包含，audio-files duet 类别可达）；
+    - 模型与参考音色全空 → skipped（保留原声，不 transpose，注记进 notes）；
+    - 引擎与音色：``params.svc_engine`` + 分路 ``voice_ref_id_<part>`` /
+      ``reference_audio_path_<part>``（缺省回退单值字段，两路共用）；
     - allowed_audio_root 注入 data/ 根（覆盖 duet 产物目录与 data/input 白名单先例）；
-    - 推理产物改名为 part_<part>_converted.wav（converted_<stem>_<uuid> 为 inferer
-      内部命名，移动归位后 tasks files 记录规范名）。
+    - 推理产物从 svc-results 移入任务目录并改名 ``part_<part>_converted.wav``
+      （tasks files 记录规范名，产物自包含）。
     """
     stage = f"svc_{part}"
-    model = record["params"][f"model_{part}"]
+    params = record["params"]
+    model = params[f"model_{part}"]
+    voice_ref_id = params[f"voice_ref_id_{part}"]
+    reference_audio_path = params[f"reference_audio_path_{part}"]
     label = part.upper()
-    if not model:
+    if not model and not voice_ref_id and not reference_audio_path:
         _skip_stage(record, stage, f"{label} 声部未指定模型，保留原声")
         # 原声直接作为该路参与混音的产物（part_*_converted = 该路混音输入的规范名）
         record["files"][f"part_{part}_converted"] = part_path.name
         return part_path
 
     _begin_stage(record, stage)
-    svc_cfg = get_settings().sovits_svc
-    inferer = SoVITSSVCInferer(
-        model_path=model,
-        output_dir=str(task_dir),
-        models_dir=svc_cfg.models_dir,
-        so_vits_svc_dir=svc_cfg.so_vits_svc_dir,
-        python_path=svc_cfg.python_path,
-        allowed_audio_root=str(_AUDIO_ALLOWED_ROOT),
-    )
-    converted = await inferer.infer(
+    request = SvcRequest(
+        engine=params["svc_engine"],
         audio_path=str(part_path),
+        model_path=model or None,
         speaker_id=0,
         transpose=transpose,
-        model_path=model,
+        reference_audio_path=reference_audio_path or None,
+        voice_ref_id=voice_ref_id or None,
+        allowed_audio_root=str(_AUDIO_ALLOWED_ROOT),
     )
+    result = await registry.infer(request)
+    converted_path = Path(get_settings().sovits_svc.infer_output_dir) / result.output_filename
+    if not converted_path.is_file():
+        raise RuntimeError(f"SVC 推理完成但未找到产物: {converted_path}")
     final_part = task_dir / f"part_{part}_converted.wav"
-    converted_path = Path(converted)
     if converted_path.resolve() != final_part.resolve():
         await asyncio.to_thread(shutil.move, str(converted_path), str(final_part))
     record["files"][f"part_{part}_converted"] = final_part.name
+    record["engines"][part] = result.engine
     _end_stage(record, stage)
     logger.info(
-        "SVC 变声完成: task_id=%s part=%s model=%s transpose=%s -> %s",
+        "SVC 变声完成: task_id=%s part=%s engine=%s model=%s transpose=%s -> %s",
         record["task_id"],
         part,
+        result.engine,
         model,
         transpose,
         final_part,

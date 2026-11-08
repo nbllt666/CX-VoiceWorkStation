@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { App } from '@/app/App'
 
 describe('App 壳', () => {
-  it('渲染顶部走带条、7 个 Tab 与健康状态', async () => {
+  it('渲染顶部走带条、8 个 Tab 与健康状态', async () => {
     render(<App />)
 
     expect(screen.getByRole('tablist')).toBeInTheDocument()
-    expect(screen.getAllByRole('tab')).toHaveLength(7)
+    expect(screen.getAllByRole('tab')).toHaveLength(8)
     expect(screen.getByText(/CX-VoiceWorkStation/)).toBeInTheDocument()
 
     await waitFor(() => {
@@ -15,12 +15,13 @@ describe('App 壳', () => {
     })
   })
 
-  it('7 页壳均可进入（Mock 模式离线渲染）', async () => {
+  it('8 页壳均可进入（Mock 模式离线渲染）', async () => {
     render(<App />)
 
     const pages: Array<{ tab: string; heading: string }> = [
       { tab: '翻唱', heading: '翻唱' },
       { tab: '合唱', heading: '双人合唱' },
+      { tab: '音色库', heading: '音色库' },
       { tab: '歌曲库', heading: '歌曲库' },
       { tab: '模型', heading: '模型' },
       { tab: '协议', heading: '协议控制台' },

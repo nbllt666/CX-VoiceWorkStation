@@ -67,6 +67,15 @@ class SynthesizeRequest(BaseModel):
     score: dict = Field(..., description="歌谱 JSON（结构由流水线 validate 阶段校验）")
     voice_bank: Optional[str] = Field(None, description="声库标识（Mock 引擎忽略）")
     svc_model: Optional[str] = Field(None, description="SVC 模型路径；空表示不变声")
+    svc_engine: Optional[str] = Field(
+        None, description="SVC 引擎 id（sovits_svc/seedvc/yingmusic）；空取配置默认引擎"
+    )
+    voice_ref_id: Optional[str] = Field(
+        None, description="音色卡 id（零样本引擎；与 reference_audio_path 二选一）"
+    )
+    reference_audio_path: Optional[str] = Field(
+        None, description="参考音频路径（零样本引擎；voice_ref_id 优先）"
+    )
     speaker_id: int = Field(0, description="SVC 说话人 id")
     transpose: int = Field(0, description="SVC 变调（半音数）")
     vocal_gain: float = Field(DEFAULT_VOCAL_GAIN, description="歌声增益（≥0）")
@@ -137,6 +146,9 @@ async def synthesize(request: SynthesizeRequest):
         song_id = await pipeline.submit(
             request.score,
             svc_model=request.svc_model,
+            svc_engine=request.svc_engine,
+            voice_ref_id=request.voice_ref_id,
+            reference_audio_path=request.reference_audio_path,
             speaker_id=request.speaker_id,
             transpose=request.transpose,
             vocal_gain=request.vocal_gain,

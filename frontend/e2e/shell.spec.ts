@@ -1,14 +1,14 @@
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 
-test('Mock 模式下 7 页 Tab 可进入，Compose 工作区渲染', async ({ page }) => {
+test('Mock 模式下 8 页 Tab 可进入，Compose 工作区渲染', async ({ page }) => {
   await page.goto('/')
 
   await expect(page.getByRole('tablist')).toBeVisible()
-  await expect(page.getByRole('tab')).toHaveCount(7)
+  await expect(page.getByRole('tab')).toHaveCount(8)
   await expect(page.getByTestId('mock-badge')).toBeVisible()
 
-  for (const label of ['翻唱', '合唱', '歌曲库', '模型', '协议', '设置', '作曲']) {
+  for (const label of ['翻唱', '合唱', '音色库', '歌曲库', '模型', '协议', '设置', '作曲']) {
     await page.getByRole('tab', { name: label }).click()
     if (label === '作曲') {
       await expect(page.getByTestId('workspace-dockview')).toBeVisible()

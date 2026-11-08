@@ -1,0 +1,188 @@
+
+> cx-voiceworkstation-desktop@0.1.0 dist
+> electron-builder --win --config electron-builder.yml
+
+  • electron-builder  version=25.1.8 os=10.0.26200
+  • artifacts will be published if draft release exists  reason=CI detected
+  • loaded configuration  file=C:\CX-VoiceWorkStation\desktop\electron-builder.yml
+  • executing @electron/rebuild  electronVersion=33.4.11 arch=x64 buildFromSource=false appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=33.4.11 appOutDir=dist\win-unpacked
+  • updating asar integrity executable resource  executablePath=dist\win-unpacked\CX-VoiceWorkStation.exe
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\python.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\python.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\venvlauncher.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\pythonw.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\venv\scripts\nt\venvwlauncher.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\win32\pythonservice.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\pythonwin\Pythonwin.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\chardetect.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\f2py.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\fastapi.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\fonttools.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\idna.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\jsonschema.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\cffi-gen-src.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\httpx.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\uvicorn.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pytest.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\ttx.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pyftsubset.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pygmentize.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\pyftmerge.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\numpy-config.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\py.test.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\win-unpacked\resources\python\Lib\site-packages\bin\normalizer.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • downloading     url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=2.534s
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\810274779.7z
+    --
+    Path = C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\810274779.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\810274779\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\810274779\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\CX-VoiceWorkStation\desktop\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\810274779.7z' '-oC:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\810274779'
+                    workingDir=C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign
+  • Above command failed, retrying 3 more times
+  • downloading     url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=1.976s
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\296999351.7z
+    --
+    Path = C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\296999351.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\296999351\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\296999351\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\CX-VoiceWorkStation\desktop\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\296999351.7z' '-oC:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\296999351'
+                    workingDir=C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign
+  • Above command failed, retrying 3 more times
+  • downloading     url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=591ms
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\737440159.7z
+    --
+    Path = C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\737440159.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\737440159\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\737440159\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\CX-VoiceWorkStation\desktop\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\737440159.7z' '-oC:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\737440159'
+                    workingDir=C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign
+  • Above command failed, retrying 3 more times
+  • downloading     url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://npmmirror.com/mirrors/electron-builder-binaries/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=533ms
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\909026187.7z
+    --
+    Path = C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\909026187.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\909026187\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : �ͻ���û���������Ȩ�� : C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\909026187\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\CX-VoiceWorkStation\desktop\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\909026187.7z' '-oC:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign\909026187'
+                    workingDir=C:\Users\NBLLT666\AppData\Local\electron-builder\Cache\winCodeSign
+  • Above command failed, retrying 3 more times

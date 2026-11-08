@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:;" />
+  <title>CX-VoiceWorkStation · 首次启动向导</title>
+  <link rel="stylesheet" href="theme.css" />
+</head>
+<body>
+  <header>
+    <h1>首次启动向导</h1>
+    <span class="sub">环境体检 → 引擎选择 → 安装</span>
+    <span class="spacer"></span>
+    <span id="step" class="badge">1 / 3</span>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>1. 环境体检</h2>
+      <div id="checks" class="checks">
+        <div class="footer-note">正在体检…</div>
+      </div>
+      <div class="actions" style="margin-top: 14px;">
+        <button id="recheck">重新体检</button>
+        <button id="open-logs">打开日志目录</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. 引擎与参数</h2>
+      <div id="engines" class="choices">
+        <div class="choice active" data-engine="sovits_svc">
+          <strong>So-VITS-SVC（内置）</strong>
+          <span>已随服务提供，沿用现有模型目录；无需下载。</span>
+        </div>
+        <div class="choice" data-engine="seedvc">
+          <strong>Seed-VC</strong>
+          <span>零样本音色转换；安装独立环境与权重，耗时较长。</span>
+        </div>
+        <div class="choice" data-engine="yingmusic">
+          <strong>YingMusic-SVC</strong>
+          <span>零样本 SVC；安装独立环境与权重，需可访问镜像源。</span>
+        </div>
+      </div>
+      <div class="field" style="margin-top: 16px;">
+        <label for="mirror">下载镜像</label>
+        <select id="mirror">
+          <option value="hf">Hugging Face（hf）</option>
+          <option value="modelscope">ModelScope（modelscope）</option>
+          <option value="none">不下载（none）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="device">推理设备</label>
+        <select id="device">
+          <option value="auto">自动（auto）</option>
+          <option value="cuda">GPU（cuda）</option>
+          <option value="cpu">CPU（cpu）</option>
+        </select>
+      </div>
+      <p class="footer-note">
+        安装通过 <code>tools/install_svc_engine.py --json-events</code> 流式执行，可随时取消；
+        下载缓存可用于续传。选择内置引擎可直接进入下一步。
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>3. 安装与完成</h2>
+      <div class="actions">
+        <button id="install" class="primary">开始安装</button>
+        <button id="cancel" disabled>取消安装</button>
+        <button id="finish" disabled>进入工作站</button>
+      </div>
+      <pre id="install-log" class="log" style="height: 220px; margin-top: 14px;">等待开始…</pre>
+      <label class="field" style="margin-top: 14px;">
+        <input id="autostart" type="checkbox" />
+        <span>开机自动启动 CX-VoiceWorkStation</span>
+      </label>
+    </section>
+  </main>
+
+  <script src="setup.js"></script>
+</body>
+</html>

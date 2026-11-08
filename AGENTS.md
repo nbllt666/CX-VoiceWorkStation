@@ -104,3 +104,46 @@ binding_rules:
 - **测试/闸门**：后端 pytest；前端 tsc/vitest/Playwright/axe；离线 `tools/verify_offline.py`；前端变更走 s0402 三重闸门。
 - **安全**：不做鉴权/账号；默认绑定 127.0.0.1；README 已标注不可暴露到不可信网络。
 - **文档锚点**：README（用户向）、本 AGENTS.md（代理向）、`.trae/documents/` 变更记录、`.trae/specs/port-vws-with-daw-frontend-and-mcp/` 三件套。
+
+## 七、变更注记（2026-11-07，spec `add-seedvc-yingmusic-engines-and-desktop-distribution`）
+
+> 本节为 SVC 多引擎 / 音色库 / 离线引擎包 / 三种分发落地后的边界；与上文冲突处，以本节为准。
+
+### 7.1 `desktop/` 与 `frontend/` 边界
+
+- `desktop/` 是 Electron 壳：只做进程管理（spawn uvicorn、端口自愈、崩溃重启/熔断、退出清理）、窗口/托盘/自启/日志/诊断/首启向导/更新器。**不得写业务逻辑，不得 `import workstation`**，也不得复制后端实现。
+- `frontend/` **不得依赖 Electron API**（不得 `require('electron')`、不得读 `window.bootstrap`）。唯一例外是 `desktop/renderer/` 自己的页面（状态页/向导/日志页），它不属于 `frontend/`。
+- `desktop/` 通过环境变量 `CXO_VWS_DATA_ROOT` / `CXO_VWS_ENGINE_ROOT` 与 `--json-events` 的安装器 CLI 与后端协作，不引入新的进程内契约。
+
+### 7.2 引擎 manifest 契约
+
+- `engines/<id>/engine.json` 是引擎就绪状态的**唯一真相源**；`workstation/services/svc/manifest.py` 是唯一读写/校验入口，其他模块不得自行推断就绪。
+- manifest 受 `contracts/svc-engine-manifest.schema.json`（1.0.0）约束：`schema_version`、`sdk_version`、`engine_id`、`kind`、`repo{url,commit}`、`runtime{venv,entry}`、`weights[]`、`cli.args_template`、`health{probe,timeout_s}`、`installed_at`。
+- `sdk_version` 与后端支持版本不兼容时，必须返回 `ready=false` + 可读 `reasons[]`，**不得抛异常/崩溃/500**；缺失字段、venv 不可执行、入口/权重文件缺失同理。
+- 引擎 id 冻结为 `sovits_svc` / `seedvc` / `yingmusic`，默认引擎 `sovits_svc`；零样本引擎的参数以 manifest 的 `entry` / `args_template` 为准，禁止硬编码未经 `--help` 预检的 CLI。
+
+### 7.3 enginepack 与离线介质
+
+- 介质不入 git：`dist/enginepacks/`、`*.enginepack`、`engines/seed-vc/`、`engines/yingmusic-svc/`、`engines/*/{checkpoints,.venv,engine.json}` 均在 `.gitignore`；`engines/demucs`、`engines/AudioSep` 保持原状。
+- 包内 `engine.lock.json` 受 `contracts/enginepack-lock.schema.json`（1.0.0）约束；`pack.meta.json` 承载 synthetic/tier/compression 等非契约字段（lock 为 `additionalProperties=false`，不得扩字段）。
+- 验签/哈希失败必须**拒绝安装或更新**并返回非 0 退出码，且不得写 `engine.json`（不允许假 ready）；安装/差分应用必须走 staging + 原子 rename，失败清理 staging 并回滚。
+- 分层 T0–T3 与文件级差分包语义冻结：差分包应用后必须校验「逐文件哈希 = 目标整包」。
+
+### 7.4 契约现状
+
+- `contracts/` 目录现有 **11 份契约文件 + `README.md`**：6 份既有冻结（`score-v2` / `command-protocol` / `music-inventory` / `music-config` / `voicews_music.pyi` + 冻结说明 `README.md`）、既有 3 份（`voicews_protocols.pyi` / `audio-project.schema.json` / `workstation-config.schema.json`）、本次新增 3 份（`voice-ref.schema.json` / `svc-engine-manifest.schema.json` / `enginepack-lock.schema.json`，均 1.0.0）。
+- 本次将 `workstation-config.schema.json` 与 `voicews_protocols.pyi` 升至 **1.1.0（MINOR，只增不改）**；新增 `svc` / `voice_library` / `desktop` / `updater` / `enginepack` 段与 4 个新签名，旧字段与旧签名保留。后续因 `enginepack.require_signature`（默认 true）将 config 追加升至 **1.2.0**。
+- `contracts/README.md` 为 2026-07-24 原始 5 契约的**冻结说明（历史）**，不是最新清单；当前 11 契约 + README 的权威清单以本节为准。
+- **既有 6 份冻结契约不得修改**；任何契约变更走 s0601，并同步下游 Mock、前端类型与测试。
+
+### 7.5 工具面
+
+- 工具总数仍为 **18**，工具名不变；`svc` action 由 2 个扩为 **3 个**（`list_models` / `list_engines` / `infer`），`infer` 新增 `engine` / `voice_ref_id` / `reference_audio_path` / `engine_params` 透传，旧参数保持兼容。
+- MCP 与 CXFC `/call` 结果同构（共用 `tool_registry`）；`/tools` 的 `tool_scope` 只影响发现面，不改变 `/call` 的全量分发。
+- 旧 REST `/api/sovits-svc/infer`、`/api/sovits-svc/models` 保留为 `engine=sovits_svc` 兼容别名，响应形状不变。
+
+### 7.6 未实跑项口径（强制）
+
+- 以下项目在证据中**必须显式标注「未实跑」及原因，不得记为 PASS**：Linux 桌面 GUI（无 DISPLAY，仅打包 + 静态校验）、真实 SVC 引擎联网安装与推理（未下载权重、`engines/` 未安装）、Windows Authenticode 代码签名（无证书）、systemd 真实加载与 NSSM 真实安装（本机无 systemd/NSSM）、卸载 `--clean-data` 分支（会删除真实用户数据，未授权）、真实（非 synthetic）enginepack 构建（无真实 wheelhouse/权重/minisign）。
+- 未实跑项统一登记在 `.trae/documents/test_reports/svc_dist_20261107/summary.json` 的 `not_executed`；静态校验、`--dry-run`、synthetic 链路只能证明链路形状，不得替代运行时证据。
+

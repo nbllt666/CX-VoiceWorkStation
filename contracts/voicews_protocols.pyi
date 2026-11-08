@@ -1,9 +1,12 @@
 """
 VoiceWorkStation 协议层接口契约（tool_registry / MCP / HTTP 入口签名）
 
-@version 1.0.0
+@version 1.1.0
 @changelog 1.0.0：新增协议层契约——18 工具注册表（core 6 + 扩展 12）、
              3 prompts、3 resources 的公开函数签名，以及 MCP/HTTP 入口签名。
+           1.1.0 MINOR（只增）：新增 SVC 多引擎与音色库入口声明
+             （list_svc_engines / svc_infer / list_voice_refs / create_voice_ref）；
+             既有声明保持不变。
 
 本存根为「零实现声明」，唯一实现位于 workstation/protocols/tool_registry.py；
 签名必须严格匹配，否则 tests/test_protocol_contract.py 契约测试不通过。
@@ -80,6 +83,65 @@ async def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[
 
     Raises:
         无（处理器内部异常统一转为 success=false）
+    """
+    ...
+
+
+# ---------------------------------------------------------------------------
+# SVC 多引擎与音色库入口（T5 在 tool_registry 中薄委托实现；本版本仅契约声明）
+# ---------------------------------------------------------------------------
+
+
+def list_svc_engines() -> list[dict[str, Any]]:
+    """返回三引擎就绪列表（sovits_svc / seedvc / yingmusic）。
+
+    Returns:
+        [{"id", "name", "kind", "ready", "reasons", "models_count",
+          "install_hint", "sdk_version"}, ...]
+
+    Raises:
+        无（未就绪引擎以 ready=false + reasons 表达）
+    """
+    ...
+
+
+def svc_infer(request: dict[str, Any]) -> dict[str, Any]:
+    """统一 SVC 推理入口（委托 workstation.services.svc.registry）。
+
+    Args:
+        request: {engine?, audio_path, model_path?, speaker_id?, transpose?,
+                  reference_audio_path?, voice_ref_id?, engine_params?}
+
+    Returns:
+        {status, output_filename, audio_url, engine}
+
+    Raises:
+        SvcError: SVC_ENGINE_UNKNOWN(400) / SVC_ENGINE_NOT_READY(503) /
+                  SVC_INFER_FAILED(502) / SVC_INFER_TIMEOUT(504)
+    """
+    ...
+
+
+def list_voice_refs() -> list[dict[str, Any]]:
+    """返回音色卡摘要列表（见 contracts/voice-ref.schema.json）。
+
+    Raises:
+        无
+    """
+    ...
+
+
+def create_voice_ref(payload: dict[str, Any]) -> dict[str, Any]:
+    """创建音色卡（归一化参考音频并生成画像/质量分）。
+
+    Args:
+        payload: {name, source, audio_path | upload_id, tags?, rating?}
+
+    Returns:
+        voice-ref 对象（见 contracts/voice-ref.schema.json）
+
+    Raises:
+        ValueError: 参考音频不符合规范（VOICE_REF_INVALID，400）
     """
     ...
 

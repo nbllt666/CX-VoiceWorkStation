@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 from dataclasses import dataclass, field, fields
@@ -142,10 +143,89 @@ class AudioEditConfig:
     mixdown_timeout_seconds: float = 600.0
 
 
+# 引擎参数结构默认值（具体取值由 config.default.json 提供，测试保证两边一致）
+_SVC_ENGINE_DEFAULTS: dict[str, dict] = {
+    "sovits_svc": {
+        "dir": "",
+        "venv_python": "",
+        "entry": "",
+        "checkpoints": "",
+        "device": "auto",
+        "timeout_seconds": 300.0,
+    },
+    "seedvc": {
+        "dir": "engines/seed-vc",
+        "venv_python": "",
+        "entry": "engines/seed-vc/inference.py",
+        "checkpoints": "engines/seed-vc/checkpoints",
+        "device": "auto",
+        "timeout_seconds": 900.0,
+    },
+    "yingmusic": {
+        "dir": "engines/yingmusic-svc",
+        "venv_python": "",
+        "entry": "",
+        "checkpoints": "engines/yingmusic-svc/checkpoints",
+        "device": "auto",
+        "timeout_seconds": 900.0,
+    },
+}
+
+
+@dataclass
+class SvcConfig:
+    default_engine: str = "sovits_svc"
+    engine_root: str = str(_BASE_DIR / "engines")
+    data_root: str = str(_BASE_DIR / "data")
+    reference_root: str = str(_BASE_DIR / "data" / "voice_refs")
+    # 嵌套引擎参数保持项目根相对口径，由 svc.manifest 在运行期解析
+    engines: dict = field(default_factory=lambda: copy.deepcopy(_SVC_ENGINE_DEFAULTS))
+
+
+@dataclass
+class VoiceLibraryConfig:
+    data_dir: str = str(_BASE_DIR / "data" / "voice_refs")
+    min_duration_seconds: float = 8.0
+    max_duration_seconds: float = 60.0
+    sample_rate: int = 44100
+    max_upload_mb: int = 50
+
+
+@dataclass
+class DesktopConfig:
+    enabled: bool = False
+    tray: bool = True
+    autostart: bool = False
+    port_range: list = field(default_factory=lambda: [8200, 8210])
+    restart: dict = field(
+        default_factory=lambda: {
+            "backoff_seconds": [1, 2, 4, 8],
+            "max_retries": 3,
+            "window_seconds": 60,
+        }
+    )
+
+
+@dataclass
+class UpdaterConfig:
+    channel: str = "stable"
+    feed_url: str = ""
+    public_key: str = ""
+
+
+@dataclass
+class EnginepackConfig:
+    dist_dir: str = str(_BASE_DIR / "dist" / "enginepacks")
+    index_path: str = str(_BASE_DIR / "dist" / "enginepacks" / "INDEX.json")
+    allow_diff: bool = True
+    require_signature: bool = True
+
+
 @dataclass
 class WorkstationSettings:
     server: ServerConfig = field(default_factory=ServerConfig)
     sovits_svc: SoVitSSVCConfig = field(default_factory=SoVitSSVCConfig)
+    svc: SvcConfig = field(default_factory=SvcConfig)
     audio_upload: AudioUploadConfig = field(default_factory=AudioUploadConfig)
     music: MusicConfig = field(default_factory=MusicConfig)
     cxfc: CXFCConfig = field(default_factory=CXFCConfig)
@@ -156,6 +236,10 @@ class WorkstationSettings:
     events: EventsConfig = field(default_factory=EventsConfig)
     projects: ProjectsConfig = field(default_factory=ProjectsConfig)
     audio_edit: AudioEditConfig = field(default_factory=AudioEditConfig)
+    voice_library: VoiceLibraryConfig = field(default_factory=VoiceLibraryConfig)
+    desktop: DesktopConfig = field(default_factory=DesktopConfig)
+    updater: UpdaterConfig = field(default_factory=UpdaterConfig)
+    enginepack: EnginepackConfig = field(default_factory=EnginepackConfig)
 
 
 # ---------------------------------------------------------------------------
@@ -179,6 +263,10 @@ _ENV_MAP: dict[str, tuple[str, str]] = {
     "CXO_VWS_CXFC_TOOL_SCOPE": ("cxfc", "tool_scope"),
     "CXO_VWS_FFMPEG_PATH": ("audio_edit", "ffmpeg_path"),
     "CXO_VWS_PROJECTS_DIR": ("projects", "data_dir"),
+    "CXO_VWS_SVC_DEFAULT_ENGINE": ("svc", "default_engine"),
+    "CXO_VWS_ENGINE_ROOT": ("svc", "engine_root"),
+    "CXO_VWS_DATA_ROOT": ("svc", "data_root"),
+    "CXO_VWS_VOICE_LIBRARY_DIR": ("voice_library", "data_dir"),
 }
 
 
@@ -199,6 +287,11 @@ _PATH_FIELD_NAMES = {
     "voice_profiles_dir",
     "ffmpeg_path",
     "data_dir",
+    "engine_root",
+    "data_root",
+    "reference_root",
+    "dist_dir",
+    "index_path",
 }
 
 
@@ -247,6 +340,18 @@ def _coerce(value: Any, current: Any, target_type: type) -> Any:
     return value
 
 
+def _deep_merge(current: dict, incoming: dict) -> dict:
+    """字典字段深合并（保留未覆盖键），用于 svc.engines 与 desktop.restart。"""
+    merged = dict(current)
+    for key, value in incoming.items():
+        base = merged.get(key)
+        if isinstance(base, dict) and isinstance(value, dict):
+            merged[key] = _deep_merge(base, value)
+        else:
+            merged[key] = value
+    return merged
+
+
 def _merge_section(instance: Any, data: dict) -> None:
     for f in fields(instance):
         if f.name not in data:
@@ -254,8 +359,12 @@ def _merge_section(instance: Any, data: dict) -> None:
         value = data[f.name]
         if f.name in _PATH_FIELD_NAMES and isinstance(value, str):
             value = _resolve_path(value)
-        target_type = type(getattr(instance, f.name))
-        setattr(instance, f.name, _coerce(value, getattr(instance, f.name), target_type))
+        current = getattr(instance, f.name)
+        if isinstance(current, dict) and isinstance(value, dict):
+            setattr(instance, f.name, _deep_merge(current, value))
+            continue
+        target_type = type(current)
+        setattr(instance, f.name, _coerce(value, current, target_type))
 
 
 def _apply_file(settings: WorkstationSettings, data: dict) -> None:

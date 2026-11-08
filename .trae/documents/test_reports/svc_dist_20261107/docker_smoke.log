@@ -1,0 +1,95 @@
+=== docker build 2026-11-07T20:44:51 ===
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 4.18kB 0.0s done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/python:3.11-slim
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 1.51kB done
+#3 DONE 0.0s
+
+#4 [internal] load build context
+#4 DONE 0.0s
+
+#5 [1/9] FROM docker.io/library/python:3.11-slim@sha256:db3ff2e1800a8581e2c48a27c3995339d47bdf046da21c7627accd3d51053a93
+#5 resolve docker.io/library/python:3.11-slim@sha256:db3ff2e1800a8581e2c48a27c3995339d47bdf046da21c7627accd3d51053a93 0.0s done
+#5 DONE 0.0s
+
+#4 [internal] load build context
+#4 transferring context: 2.36MB 0.1s done
+#4 DONE 0.2s
+
+#6 [3/9] WORKDIR /app
+#6 CACHED
+
+#7 [4/9] COPY requirements.txt /app/requirements.txt
+#7 CACHED
+
+#8 [2/9] RUN apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=60 update     && apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=60 install -y --no-install-recommends         ffmpeg         fluidsynth         libsndfile1         curl     && rm -rf /var/lib/apt/lists/*
+#8 CACHED
+
+#9 [5/9] RUN pip install -r requirements.txt
+#9 CACHED
+
+#10 [6/9] COPY workstation /app/workstation
+#10 DONE 0.1s
+
+#11 [7/9] COPY contracts /app/contracts
+#11 DONE 0.0s
+
+#12 [8/9] COPY frontend/dist /app/frontend/dist
+#12 DONE 0.1s
+
+#13 [9/9] RUN mkdir -p /app/engines         /app/data/voice_refs /app/data/songs /app/data/svc-results         /app/data/input /app/data/separation /app/data/voice_profiles         /app/data/projects         /app/dist/enginepacks
+#13 DONE 0.3s
+
+#14 exporting to image
+#14 exporting layers
+#14 exporting layers 0.3s done
+#14 exporting manifest sha256:89e89c7f0e9ae7309bc61742b9995850d5eaae6bed6efadea213a702a32d6339 0.0s done
+#14 exporting config sha256:7f1b2d3d9fe4c80ee1520688e1c2a42ea930342f48d815dd300d78a204c0207b 0.0s done
+#14 exporting attestation manifest sha256:11b51a55cb22bf252da7d4a05af16e560d6f1d23cce4d1e132129532d34df47f 0.0s done
+#14 exporting manifest list sha256:71c09d0ca2a9b499cc07da044280d55051f7f22564dd112593c5d8b3b3fff3c4 0.0s done
+#14 naming to docker.io/library/cx-vws-svc-test:latest done
+#14 unpacking to docker.io/library/cx-vws-svc-test:latest
+#14 unpacking to docker.io/library/cx-vws-svc-test:latest 15.3s done
+#14 DONE 15.8s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/zf70vv8d1oxqvprc6gp6mgij6
+BUILD_EXIT=0
+=== docker run 2026-11-07T20:45:14 ===
+4ec8a4ea39d601adff104ff1fbe8879c5f584e02fe2d62c551df6034262172f9
+container_health_ready=True
+[PASS] /health 200 且含 instance_id=bbccdfa9e7404e17a89d41373e3828bb
+[PASS] /ui/ 200 且含 root 容器
+[PASS] /tools 200
+[PASS] /mcp initialize 200 且建立会话 723adccf…
+[PASS] /api/svc/engines 200 三引擎 ['sovits_svc', 'seedvc', 'yingmusic']
+[PASS] /api/voice-refs 200
+[PASS] /api/voice-refs/{未知 id}/preview 404
+汇总: PASS=7 FAIL=0
+SMOKE_EXIT=0
+=== docker logs (tail) ===
+INFO:     Started server process [1]
+INFO:     172.17.0.1:44228 - "GET /health HTTP/1.1" 200 OK
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8200 (Press CTRL+C to quit)
+CXFC 注册/心跳失败（第 1 次）: All connection attempts failed；15.0s 后重试
+INFO:     172.17.0.1:44238 - "GET /health HTTP/1.1" 200 OK
+INFO:     172.17.0.1:44246 - "GET /ui/ HTTP/1.1" 200 OK
+INFO:     172.17.0.1:44250 - "GET /tools HTTP/1.1" 200 OK
+INFO:     172.17.0.1:44266 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     172.17.0.1:44276 - "GET /api/svc/engines HTTP/1.1" 200 OK
+INFO:     172.17.0.1:44280 - "GET /api/voice-refs HTTP/1.1" 200 OK
+INFO:     172.17.0.1:44286 - "GET /api/voice-refs/nonexistent-t12/preview HTTP/1.1" 404 Not Found
+=== cleanup 2026-11-07T20:45:25 ===
+cx-vws-svc-test
+Untagged: cx-vws-svc-test:latest
+Deleted: sha256:71c09d0ca2a9b499cc07da044280d55051f7f22564dd112593c5d8b3b3fff3c4
+CLEANUP_EXIT=0
+containers_svc_test=

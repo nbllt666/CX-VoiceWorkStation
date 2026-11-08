@@ -3,9 +3,11 @@ CX-O-VoiceWorkStation 作曲/翻唱CXFC 服务
 
 瘦身后职责（spec：split-audio-workstation-cxfc-modelstation）：
 - 作曲/歌曲合成：/api/music/*（score/validate、import-musicxml、synthesize、tasks、songs、drafts）
-- 翻唱变声：/api/sovits-svc/infer（推理）与 /api/sovits-svc/models（模型列表，只读）
+- 翻唱变声：/api/sovits-svc/infer（推理，引擎 sovits_svc 兼容别名）与 /api/sovits-svc/models
+- 多引擎 SVC：/api/svc/engines、/api/svc/engines/{id}/models、/api/svc/infer、/api/svc/diagnostics
 - 受控上传：POST /api/audio-uploads（翻唱音频入口，落盘 infer 白名单根）
 - 音频文件服务：/api/audio-files/*（songs + svc-results）
+- 音色库：/api/voice-refs/*（音色卡 CRUD、导入导出、A/B）
 - CXFC 插件：/tools /skills /call（面向 agent 的作曲演唱工具面）
 - 翻唱增强（enhance-cover-pitch-analysis-duet）：/api/cover/*（音域分析 + 双人合唱）
 
@@ -15,6 +17,8 @@ CX-O-VoiceWorkStation 作曲/翻唱CXFC 服务
 from __future__ import annotations
 
 import logging
+import os
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -27,6 +31,10 @@ from fastapi.staticfiles import StaticFiles
 from workstation.config import get_settings
 
 logger = logging.getLogger(__name__)
+
+# 进程实例标记：桌面壳通过 CXO_VWS_DESKTOP_INSTANCE_ID 注入，
+# 用于“复用自己拉起的后端”与“端口被其他服务占用”的区分。
+_INSTANCE_ID = os.environ.get("CXO_VWS_DESKTOP_INSTANCE_ID") or uuid.uuid4().hex
 
 
 @asynccontextmanager
@@ -86,6 +94,7 @@ def create_app() -> FastAPI:
     )
 
     from workstation.api.sovits_svc import router as sovits_svc_router
+    from workstation.api.svc import router as svc_router
     from workstation.api.audio_files import router as audio_files_router
     from workstation.api.audio_uploads import router as audio_uploads_router
     from workstation.api.music import router as music_router
@@ -97,8 +106,11 @@ def create_app() -> FastAPI:
     from workstation.events.sse import router as events_router
     from workstation.mcp.http_router import router as mcp_http_router
     from workstation.api.projects import router as projects_router
+    from workstation.api.voice_refs import router as voice_refs_router
 
     app.include_router(sovits_svc_router, prefix="/api/sovits-svc", tags=["So-VITS-SVC 推理"])
+    # 统一 SVC 引擎（spec R5/R6）：/api/svc/engines、/infer、/diagnostics
+    app.include_router(svc_router, prefix="/api/svc", tags=["SVC 多引擎"])
     app.include_router(audio_files_router, prefix="/api/audio-files", tags=["音频文件服务"])
     app.include_router(audio_uploads_router, prefix="/api/audio-uploads", tags=["受控音频上传"])
     app.include_router(music_router, prefix="/api/music", tags=["音乐作曲与演唱"])
@@ -117,6 +129,8 @@ def create_app() -> FastAPI:
     app.include_router(events_router, prefix="/api", tags=["事件流"])
     # 音频工程（spec R19）：/api/projects CRUD、资产上传、mixdown
     app.include_router(projects_router, prefix="/api/projects", tags=["音频工程"])
+    # 音色库（spec §3.5 / Task 4）：/api/voice-refs CRUD、导入导出、A/B
+    app.include_router(voice_refs_router, prefix="/api/voice-refs", tags=["音色库"])
     # MCP Streamable HTTP（spec R6）：POST/GET/DELETE /mcp（prefix 由 settings.mcp.http_path 决定）
     app.include_router(
         mcp_http_router,
@@ -131,6 +145,9 @@ def create_app() -> FastAPI:
             "service": "CX-VoiceWorkStation 作曲/翻唱CXFC",
             "name": settings.cxfc.plugin_name,
             "version": "1.0.0",
+            # 桌面壳用实例标记避免误连其他本机服务
+            "instance_id": _INSTANCE_ID,
+            "pid": os.getpid(),
         }
 
     # 前端托管（spec R14）：/ui 挂载 dist，/ 重定向；未构建时给出可读指引。

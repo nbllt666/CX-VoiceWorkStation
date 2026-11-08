@@ -39,3 +39,133 @@
 - 交付前 [V]：AskUserQuestion 被用户跳过（视为采用推荐口径）——R19 浏览器全链路 E2E 作为后续增强；内存采用 renderer 305MB 口径；生产性能采用 dev 385ms + 生产壳层 685ms 证据。
 - S6 合流交付：已闭合（2026-11-01）。
 
+## SVC 多引擎 T1 交接（2026-11-07，spec `add-seedvc-yingmusic-engines-and-desktop-distribution`）
+
+1. **做到哪了**：Task 1 已闭合——`workstation/services/svc/`（base/manifest/sovits/registry）、配置五新段、契约 config 1.1.0 + pyi 1.1.0 + 3 份新增 1.0.0、安装器骨架、3 个新测试文件。
+2. **为什么**：D6/D8 要求默认引擎保持 `sovits_svc` 且以薄封装 + manifest 就绪检测统一三引擎；旧配置/旧 API 零改动，T5 前不触碰 `api/`。
+3. **未闭合项**：GN-004 独立审查需主线程拉起；T2/T3 适配器与插件、T11 离线安装、T5 API/流水线接入均未开始；`sovits_svc` 适配器尚未被旧 API 调用。
+4. **接续入口**：`.trae/documents/20261107_模块2_SVC引擎抽象.md`；`.trae/specs/add-seedvc-yingmusic-engines-and-desktop-distribution/tasks.md` Task 1；`workstation/services/svc/registry.py`。
+5. **状态**：T1 已闭合；T2–T13 未闭合。
+6. **证据**：pytest `653 passed, 2 skipped`；`tools/verify_migration.py` PASS；`git status` 无引擎/enginepack 产物。
+7. **裁决追踪**：契约 1.1.0 与 3 份新增契约由人类在 spec 批准时一并授权（T1.3）；GN-004 检查点/交付前审查仍待主线程执行。
+
+## SVC 多引擎 T4 交接（2026-11-07，spec `add-seedvc-yingmusic-engines-and-desktop-distribution`）
+
+1. **做到哪了**：Task 4 已闭合——`workstation/services/voice_refs/`（store/analyze/quality/recommend/abtest）、`workstation/api/voice_refs.py`、`main.py` 注册、`tests/test_voice_refs.py`（23 用例）。
+2. **为什么**：音色卡契约已冻结但无消费方；音域画像复用 `vocal_analysis`（不重复实现 pyin），跨段稳定性用 3s 片段多次 `analyze_pitch`；A/B 只经 `services/svc/registry`，未就绪统一 503 可读原因。
+3. **未闭合项**：GN-004 独立审查需主线程拉起；A/B 真实双引擎端到端未验证（T2/T3 适配器已落地，但本机 `engines/seed-vc`、`engines/yingmusic-svc` 与 `engine.json` 未安装，就绪=false，仅验证 503 路径）；`preview.wav` 与 A/B 产物播放 URL 未暴露（T5/T6）；`derived_from` 仅写 index 摘要（契约 additionalProperties=false，meta 用 `source.origin_id`）。
+4. **接续入口**：`.trae/documents/20261107_模块3_音色库后端.md`；`.trae/specs/add-seedvc-yingmusic-engines-and-desktop-distribution/tasks.md` Task 4；`workstation/services/voice_refs/store.py` 的 `resolve_path()`。
+5. **状态**：T4 已闭合；T1–T3 已闭合；T5/T6–T13 未闭合。
+6. **证据**：`pytest tests/test_voice_refs.py -q` 23 passed；全量 `700 passed, 2 skipped`；`tools/verify_migration.py` PASS。
+7. **裁决追踪**：本任务无新增 [V] 节点；符号链接用例在无权限环境以确定性注入覆盖拒绝分支（真实 symlink 可行时使用真实链路）。
+
+## SVC 多引擎 T3 交接（2026-11-07，spec `add-seedvc-yingmusic-engines-and-desktop-distribution`）
+
+1. **做到哪了**：Task 3 已闭合——`svc/yingmusic.py`（manifest 驱动适配器：就绪/预检缓存/白名单/模板渲染/超时映射）、`tools/svc_engines/yingmusic.py`（`YingMusicPlugin` + `PLUGIN`）、安装器 dry-run `--json-events` step 事件、`tests/test_svc_yingmusic.py`（12 用例）。
+2. **为什么**：R3 要求入口/参数以 `engine.json` 为准、不硬编码；预检 `--help` 60s 超时并缓存，避免就绪接口加载权重；零样本必须校验参考音色与输入白名单。
+3. **未闭合项**：在线安装动作未执行（`install()` 抛 NotImplementedError，离线待 T11）；`v1.0.0` tag 与权重文件名需联网安装时探测回写真实 commit/revision/SHA256；GN-004 需主线程拉起。
+4. **接续入口**：`.trae/documents/20261107_模块2_YingMusic.md`；`workstation/services/svc/yingmusic.py`；`tools/svc_engines/yingmusic.py`；`tests/test_svc_yingmusic.py`。
+5. **状态**：T3 已闭合（全量 `699 passed, 3 skipped`（含并行 T2 用例）；`verify_migration PASS`）；T4/T5–T13 未闭合。
+6. **证据**：`tests/test_svc_yingmusic.py`、`tests/test_install_svc_engine.py`（YingMusic pending 断言已更新）、`.trae/documents/20261107_模块2_YingMusic.md`；`git status` 无 `engines/yingmusic-svc/`。
+7. **裁决追踪**：无新增人类裁决；安装插件固定 revision 的联网校准列为遗留项，随 T11/T12 复验。
+
+## SVC 多引擎 T2 交接（2026-11-07，spec `add-seedvc-yingmusic-engines-and-desktop-distribution`）
+
+1. **做到哪了**：Task 2 已闭合（自测）——`workstation/services/svc/seedvc.py`（manifest 就绪三条件、音色卡/参考音频解析、固定 CLI、子进程超时/失败映射、`seedvc_<uuid8>.wav` 产物）、`tools/svc_engines/seedvc.py`（`SeedVCPlugin` + `PLUGIN` + dry-run pip/weights 说明）、`tools/svc_engines/__init__.py`（统一导出，保持动态发现）、`tests/test_svc_seedvc.py`（13 用例）。
+2. **为什么**：R2 要求零样本歌唱变声且接受音色卡或参考音频；索引/命令参数以 spec §3.2 冻结值为准；子进程工厂注入使单测不启动 torch；不修改 registry/base 核心逻辑，保持向后兼容。
+3. **未闭合项**：`SeedVCPlugin.install()` 仍抛 NotImplementedError（联网 clone/venv/pip/权重下载待 T11）；`voice_ref_id` 当前按 `data/voice_refs/<id>/ref.wav` 读取，与 T4 store/API 的集成待 T5；GN-004 需主线程拉起。
+4. **接续入口**：`.trae/documents/20261107_模块2_SeedVC.md`；`workstation/services/svc/seedvc.py`；`tools/svc_engines/seedvc.py`；`tests/test_svc_seedvc.py`。
+5. **状态**：T2 已闭合（自测；全量 `700 passed, 2 skipped`；`verify_migration PASS`）；T5–T13 未闭合。
+6. **证据**：`tests/test_svc_seedvc.py` 13 passed；`tools/install_svc_engine.py --engine seedvc --dry-run` 退出 0；`.trae/documents/20261107_模块2_SeedVC.md`；`git status` 无 `engines/seed-vc/`。
+7. **裁决追踪**：本任务无新增人类裁决；commit 占位常量与 HF revision 需在联网安装时校准，随 T11/T12 复验。
+
+## SVC 多引擎 T5 交接（2026-11-07，spec `add-seedvc-yingmusic-engines-and-desktop-distribution`）
+
+1. **做到哪了**：Task 5 已闭合（自测）——`workstation/api/svc.py`（engines/models/infer/diagnostics）、`main.py` 挂载 `/api/svc`、`api/sovits_svc.py` 重写为注册表兼容别名、`song_pipeline`/`duet_pipeline` 接入 `svc_engine`/`voice_ref_id`/`reference_audio_path`（合唱分路字段）、`tool_registry` 的 `svc` 增 `list_engines` 与四个模块级薄委托；新增 `tests/test_svc_api.py`（9）与 `tests/test_svc_pipeline.py`（11），适配 3 个既有测试。
+2. **为什么**：R1 要求除 `sovits.py` 外不得直接实例化引擎；R5–R8 要求统一 `/api/svc/*`、旧别名形状不变、流水线与工具面同构。注册表新增 `infer()` 统一入口并把诊断环放在注册表层，使 REST/流水线/工具面三条路径共享诊断。
+3. **未闭合项**：GN-004 独立审查需主线程拉起；T6 前端与 T8 诊断页 UI；零样本引擎真实安装/推理（依赖 T11/引擎包）。`svc_infer` 为契约 1.1.0 的同步签名，在运行中的事件循环内会显式拒绝，异步链路须走 `call_tool`。
+4. **接续入口**：`.trae/documents/20261107_模块2_SVC接入.md`；`.trae/specs/add-seedvc-yingmusic-engines-and-desktop-distribution/tasks.md` Task 5；`workstation/services/svc/registry.py` 的 `infer()`；`workstation/api/svc.py`。
+5. **状态**：T5 已闭合（自测）；T1–T4 已闭合；T6–T13 未闭合。
+6. **证据**：全量 `pytest -q` → `724 passed, 2 skipped`；`tools/verify_migration.py` → PASS（T5 有意修改的 6 个文件已加入 `MODIFIED_ALLOWLIST` 并注明理由）；真实探测 `/api/svc/engines` 200 三引擎（未装 ready=false）。
+7. **裁决追踪**：本任务无新增 [V]/人类裁决；GN-004 检查点审查待主线程执行。
+
+## SVC 多引擎 T7 交接（2026-11-07，spec `add-seedvc-yingmusic-engines-and-desktop-distribution`）
+
+1. **做到哪了**：Task 7 已闭合（自测）——`Dockerfile`（COPY contracts + frontend/dist、预建 engines/data/enginepacks、`--workers 1`、apt 重试）、`.dockerignore`、`deploy/compose.yml`、`deploy/systemd/cx-voiceworkstation.service`、`deploy/windows/install-service.ps1`；Docker 实测 RESULT=PASS。
+2. **为什么**：`workstation/contracts.py` 以 `<项目根>/contracts` 为唯一真相源，镜像缺契约会在运行时失败；`/ui/` 依赖 `frontend/dist`；`main()` 绑 127.0.0.1 不可用于容器/systemd，故统一用 uvicorn CLI 显式 `--host`。
+3. **未闭合项**：GN-004 独立审查需主线程拉起；systemd unit 未在 Linux 真实加载（本机 Windows）；Windows 服务脚本未真实安装/卸载（本机无 NSSM，安装系统服务未获授权）；compose `up` 未实跑（用 `docker run -p 8299:8200` 等价验证）。
+4. **接续入口**：`.trae/documents/20261107_模块5_服务态分发.md`；`.trae/documents/test_reports/service_deploy_20261107.log`；`deploy/`；`.trae/specs/add-seedvc-yingmusic-engines-and-desktop-distribution/tasks.md` Task 7。
+5. **状态**：T1–T5、T7 已闭合（自测）；T6、T8–T13 未闭合。
+6. **证据**：`docker build` BUILD_EXIT=0；容器六项断言全 PASS（`/health` 200、`/ui/` 200、`/mcp` initialize 200 + tools/list 200/18、`/api/svc/engines` 200 三引擎 ready=false、`/api/voice-refs` 200）；容器与镜像已清理无残留；`docker compose config` 通过；PowerShell Parser 0 错误。
+7. **裁决追踪**：本任务无新增 [V]/人类裁决；GN-004 检查点审查待主线程执行。
+
+## Linux 桌面 T10 交接（2026-11-07，spec `add-seedvc-yingmusic-engines-and-desktop-distribution`）
+
+1. **做到哪了**：Task 10 已闭合（自测）——`electron-builder.yml` 新增 linux 目标（AppImage + deb，category AudioVideo，executableName cx-voiceworkstation，desktop/icon 完整）；`package.json` 增加 `dist:linux` 与 deb 必需 `homepage`；`lib/python.js` 增加 Linux 五候选解释器链与 apt/PPA 指引；新增 `scripts/validate-linux-package.sh`；README 增 Linux 段。
+2. **为什么**：electron-builder 25 的 `linux.desktop` 是扁平键（`entry` 嵌套会写出 `entry=[object Object]`）；`extraResources` 顶层与平台段是追加关系，故把 Windows 运行时移入 `win.extraResources`，Linux 包只带跨平台资源，避免 643MB 不可用运行时。
+3. **未闭合项**：GUI 未实跑（无 DISPLAY）；deb 未真实安装/卸载；ldd 容器内缺 18 个 GUI 库（deb Depends 已声明，待目标机复验）；`electron-builder.yml` 与并行 T9 共用，需 T9 收束后复核 `win.extraResources`；GN-004 需主线程拉起。
+4. **接续入口**：`.trae/documents/20261107_模块5_Linux桌面.md`；`.trae/documents/test_reports/linux_packaging_20261107_summary.json`；`desktop/electron-builder.yml`；`desktop/lib/python.js`；`desktop/scripts/validate-linux-package.sh`。
+5. **状态**：T10 已闭合（自测）；T9/T12/T13 见各自交接，未闭合。
+6. **证据**：`desktop/dist/CX-VoiceWorkStation-0.1.0-x86_64.AppImage`（109,593,849 B，sha256 a1264dcc…d230）、`CX-VoiceWorkStation-0.1.0-amd64.deb`（99,939,140 B，sha256 d2ac1270…16ac）；`linux_packaging_20261107.log`（含 run1 deb homepage 失败与修正全过程）；`linux_static_validation_20261107.log`（RESULT=PASS）；`linux_packaging_20261107_summary.json`。
+7. **裁决追踪**：本任务无新增人类裁决；未实跑项已显式列入 summary.json 的 `not_executed`。
+
+## Windows 打包 T9 交接（2026-11-07，spec `add-seedvc-yingmusic-engines-and-desktop-distribution`）
+
+1. **做到哪了**：Task 9 已闭合（自测）——`electron-builder.yml`（NSIS/portable、asar、files、`win.extraResources` 运行时、`compression: store`、`nsis.include`）、`assets/installer.nsh`（`--clean-data`）、`main.js` 数据根与更新 IPC、`lib/config.js` dataRoot 覆盖、`lib/updater.js`（Ed25519/SHA256/整包/备份/回滚/config 迁移）、`scripts/test-updater.js`（31 断言 PASS）、`scripts/test-uninstall.ps1`（7 断言 PASS）、README 打包/更新/卸载章节。
+2. **为什么**：安装版必须从 `resources/python` 启动且数据写 `%APPDATA%`；portable 写程序目录 `data/`；更新需验签与可回滚；卸载默认保留数据。自研更新器避免引入 electron-updater 运行时依赖，并便于本地静态源实测。
+3. **未闭合项**：GN-004 独立审查需主线程拉起；标准 `npm run dist` 在本机被 app-builder rcedit→winCodeSign 符号链接解包阻塞（已用 `--dir` + rcedit + `--prepackaged` 等价产出）；安装版默认 `%APPDATA%` 数据根未在真实安装后启动验证（win-unpacked 打包态已实跑）；`--clean-data` 分支未实跑（会删真实用户数据）；无 Authenticode 证书。
+4. **接续入口**：`.trae/documents/20261107_模块5_Windows打包.md`；`.trae/documents/test_reports/windows_packaging_20261107.log`；`desktop/electron-builder.yml`；`desktop/lib/updater.js`；`desktop/scripts/test-uninstall.ps1`。
+5. **状态**：T9 已闭合（自测）；T10 已闭合，`win.extraResources` 合并后本机 Windows 目录构建实测通过（resources 含 python/wheelhouse/workstation/tools/contracts/frontend）；T12/T13 未闭合。
+6. **证据**：`CX-VoiceWorkStation-Setup-0.1.0-x64.exe`（382,551,311 B，sha256 A6C3D029…5D45DF9A）、`CX-VoiceWorkStation-0.1.0-portable-x64.exe`（381,637,037 B，sha256 397A3BB9…7A368024）、blockmap 395,415 B；`windows_packaging_20261107_summary.json`、`windows_packaging_20261107.updater.log`、`windows_packaging_20261107.uninstall.log`、`windows_packaging_20261107.packaged_boot.log`、`windows_packaging_20261107.portable_path.log`；打包态 win-unpacked 启动 READY + `/health` 200；`git check-ignore` 确认 desktop/dist、desktop/node_modules 不入库。
+7. **裁决追踪**：本任务无新增 [V]/人类裁决；未实跑项已在变更文档「未实跑项」与 summary.json `not_run` 中登记。
+
+## SVC 多引擎 T12 交接（2026-11-07，spec `add-seedvc-yingmusic-engines-and-desktop-distribution`）
+
+1. **做到哪了**：Task 12 全量回归与证据已完成（自测）。最终代码实测：后端 `733 passed, 2 skipped`；契约 rubric 子集 `128 passed`；`verify_migration` PASS；`verify_offline --no-smoke` PASS（FAIL=0，WARN=enginepack 未交付）；前端 typecheck 0 错 / 单测 147 / build 成功 / Mock 147 / E2E 13；后端 8299 真实冒烟 7/7；Docker 构建+运行 7/7；Windows Electron E2E 1 test（窗口/READY+/health/托盘/退出无残留）；构建后重建清单并复跑 `verify_offline` PASS（FAIL=0，WARN=enginepack）。
+2. **为什么**：T12 需以最终代码复跑全部闸门并落盘可验证证据；期间发现并修复 3 项：①真实缺陷 `GET /api/voice-refs/{id}/preview` 调用不存在的 `store.resolve` → 任意请求 500（改为 `store.resolve_path` + preview/ref 回落，并补 API 回归用例）；②`MANIFEST.sha256` 中 `tools/verify_migration.py` 哈希过期（T5 有意修改后未重建）→ 首轮 verify_offline FAIL（保留 `verify_offline_pre_manifest_fix.log`）；③桌面 E2E 用临时数据根启动后把绝对临时路径写入仓库根 `config.json`（gitignored），导致后续 pytest 4 项路径断言失败（E2E 增加 beforeAll 备份/afterAll 恢复，复跑后无残留）。
+3. **未闭合项**：enginepack 断网安装未在 T12 复跑（T11 已 PASS）；Linux GUI 实跑、真实 SVC 引擎联网安装、Authenticode 签名、卸载 `--clean-data`、systemd 实跑均未执行（已登记 summary.json `not_executed`）；桌面 E2E 当前 spec 未覆盖「杀后端重启」「端口占用」两项；GN-004 检查点/交付前审查与交付前 [V] 待主线程；T13 的 README/AGENTS 文档项未复验。
+4. **接续入口**：`.trae/documents/test_reports/svc_dist_20261107/summary.json`；`.trae/specs/add-seedvc-yingmusic-engines-and-desktop-distribution/checklist.md` L 段；`.trae/documents/20261107_模块3_修复音色试听500.md`。
+5. **状态**：T1–T12 已闭合（T12 为自测闭合）；T13 未闭合；整体交付前 [V] 未闭合。
+6. **证据**：`.trae/documents/test_reports/svc_dist_20261107/` 下 `backend_pytest.log`、`contracts_svc.log`、`verify_migration.log`、`verify_offline.log`、`verify_offline_after_build.log`、`frontend_{typecheck,unit,build,mock,e2e}.log`、`backend_smoke.log`、`docker_smoke.log`、`desktop_e2e.log`、`summary.json`；修复前失败证据保留为 `*_pre_fix.log` / `desktop_e2e_run1.log` / `polluted_config_before_desktop_rerun.json`。
+7. **裁决追踪**：本任务无新增 [V]/人类裁决；T12 属回归证据，不触达契约/架构变更。
+
+## 在线安装实装 T2/T11 交接（2026-11-07，spec `add-seedvc-yingmusic-engines-and-desktop-distribution`）
+
+1. **做到哪了**：在线安装已实装——`tools/svc_engines/base.py` 通用执行器（git clone/venv/pip/weights/manifest/原子提交/失败清理/进程树超时终止）、SeedVC 与 YingMusic 真实 pin、`install_svc_engine` 在线分支与 `--no-deps/--no-weights`、enginepack 签名 fail-closed（配置 1.2.0）、测试扩展到 17 项安装用例。
+2. **为什么**：原 `install()` 抛 `NotImplementedError` 与 spec/README 声称不一致；占位 commit/tag 无法产生可验证 manifest；未签名包默认放行违反安全边界。
+3. **未闭合项**：真实联网 `clone/pip/weights` 因本机网络 `Connection was reset` 未完成（退出 1、无 manifest、无 staging 残留）；YingMusic `my_inference.py` 无 `--output`，`args_template` 与适配器仍未对齐；真实签名包未构建；GN-004 需主线程拉起。
+4. **接续入口**：`.trae/documents/20261107_模块2_在线安装.md`；`tools/svc_engines/base.py`；`tools/svc_engines/{seedvc,yingmusic}.py`；`tools/verify_enginepack.py`。
+5. **状态**：实装与单测已闭合；真实安装未闭合（网络阻塞）；enginepack 真实签名未闭合。
+6. **证据**：全量 `pytest -q` → `741 passed, 2 skipped`；`tools/verify_migration.py` → PASS；两次 `--dry-run` 输出真实 40 位 commit/HF revision/sha256；真实安装失败日志与清理结果见在线安装文档。
+7. **裁决追踪**：`workstation-config.schema.json` 1.1.0 → 1.2.0（MINOR，只增 `enginepack.require_signature`）由本次任务书显式要求；无新增 [V] 人类裁决。
+
+## SVC 多引擎交付前最终交接（2026-11-07 晚，spec `add-seedvc-yingmusic-engines-and-desktop-distribution`）
+
+1. **做到哪了**：Task 1–13 全部闭合（2026-11-08 blockmap 差分补实现，48/48 断言 PASS）；checklist A–L 可执行项已验证；修复轮完成：在线安装实装、桌面 E2E 缺口与 `instance_id` 严格断言、YingMusic 固定输出目录/非 wav/transpose 告警、enginepack 签名 fail-closed、草稿提交测试隔离、用最终代码重建 Windows/Linux 安装包、blockmap 块级差分；后端 venv 3.13 `747 passed / 2 skipped`（系统 3.14 `748 / 1`）；前端三重闸门 147 / 13 / 147；桌面 E2E 6 passed / 1 skipped；打包态启动 READY + `/health` 200 + `instance_id` 相等；NSIS 安装/卸载 7/7；Linux 静态校验 PASS（GUI 依赖装齐后 ldd 缺失=0）；`verify_migration` PASS；`verify_offline` PASS=8 WARN=1 FAIL=0。
+2. **为什么**：GN-004 交付前审查两轮阻断“假闭合/契约漂移/缺口无测试/交付包与源码不一致”；用户 2026-11-07 交付 [V] 裁决「明天继续」并要求补实现 blockmap；本轮已完成块级差分（buildDelta/applyDelta + CLI + 差分成功/篡改拒绝用例），并按最终代码重建安装包。
+3. **未闭合项**：无交付阻断；未实跑项（Linux GUI、真实引擎联网安装/推理、Authenticode、systemd/NSSM 真实安装、`--clean-data`、真实 enginepack 物料、托盘点击自动化、干净机启动、开机自启注册表、首启向导自动化、compose up、Docker 最终源码重建）已逐条标注，不记 PASS，交付 [V] 已知悉。
+4. **接续入口**：`.trae/specs/add-seedvc-yingmusic-engines-and-desktop-distribution/{spec,tasks,checklist}.md`；`.trae/documents/test_reports/svc_dist_20261107/summary.json`（含 `final_regression_after_gn004_fixes`）；`final_*.log`。
+5. **状态**：S0–S5 已闭合；S6 合流交付 **已闭合**（2026-11-08 交付 [V] 批准）。
+6. **证据**：`final_backend_pytest.log`（系统 3.14：748 passed / 1 skipped）、`final_backend_pytest_venv313.log`（交付 venv 3.13：747 passed / 2 skipped）、`final_frontend_{typecheck,unit,e2e,mock}.log`、`final_desktop_e2e.log`（6 passed / 1 skipped）、`final_{windows_dir,windows_installers,windows_packaged_boot,windows_uninstall,windows_updater,linux_packaging,linux_static_validation,artifacts}.log/txt`、`final_verify_migration.log`、`final_verify_offline.log`、`final_enginepack_pytest.log`；blockmap 差分见 `20261108_模块5_blockmap差分更新.md`。
+7. **裁决追踪**：契约 config 1.2.0 / pyi 1.1.0 / 3 份新契约已由交付 [V] 确认（ASK-20261107-03）；blockmap 裁决「要求补实现」已闭合（48/48 PASS）；交付 [V] 2026-11-08 批准（ASK-20261108-01）。
+
+## 请示闭环
+
+| 标识 | 问题 | 人类裁决 | 落点 | 状态 |
+|------|------|---------|------|------|
+| ASK-20261107-01 | 交付前最终裁决 | 「明天继续」 | tasks §0 / 本节 | 已闭合（交付顺延） |
+| ASK-20261107-02 | blockmap 差分如何处理 | 「要求补实现」 | `20261108_模块5_blockmap差分更新.md` | 已闭合（48/48 PASS） |
+| ASK-20261107-03 | Task 1.3 契约 [V] 授权 | 「确认授权」 | tasks 1.3 / checklist A / 本节 | 已闭合 |
+| ASK-20261108-01 | blockmap 完成后的交付裁决 | 「批准交付」 | spec S6 / tasks §0 / checklist §0 | 已闭合 |
+
+## 终态处理
+
+- 本 note 中 T1–T13 各历史交接块保留为过程证据，不再修改；当前状态以「交付前最终交接」为准。
+- 阅读记录：spec/README/AGENTS/变更文档与 `test_reports/svc_dist_20261107/` 已核对。
+- 审查记录：GN-004 五轮（融合 + 交付前 4 轮）结论依次为警示放行 / 阻断 / 阻断 / 警示放行 / 警示放行（0 硬阻断，观察项已处置）。
+- 待交付 [V] 已完成（2026-11-08 批准），本 note 可归档。
+
+
+
+
+

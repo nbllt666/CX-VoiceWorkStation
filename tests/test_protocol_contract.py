@@ -1,8 +1,9 @@
 """
-协议契约测试（T2：新增 3 契约 + 18 工具集合）
+协议契约测试（T2：新增 3 契约 + 18 工具集合；T1：契约升级 1.1.0）
 
 覆盖：
-- contracts/voicews_protocols.pyi：@version 1.0.0；已实现函数签名与存根声明一致
+- contracts/voicews_protocols.pyi：@version 1.1.0；已实现函数签名与存根声明一致；
+  新增 SVC/音色库声明存在且旧声明保持不变
 - 工具集合 = 18（core 6 + 扩展 12）；prompts = 3；resources = 3
 - contracts/workstation-config.schema.json：合法（draft-07）+ 覆盖 config.default.json
   全段蛇形键 + 每个字段 default 与 config.default.json 实际值一致
@@ -82,15 +83,28 @@ _IMPLEMENTED_FUNCTIONS = [
     "get_prompt_definitions",
     "get_resource_definitions",
     "call_tool",
+    # 1.1.0 新增声明（T5 薄委托实现）
+    "list_svc_engines",
+    "svc_infer",
+    "list_voice_refs",
+    "create_voice_ref",
 ]
 
 _DECLARED_ENTRY_POINTS = ["cxfc_list_tools", "cxfc_list_skills", "cxfc_call", "handle_mcp_request"]
 
+# 1.1.0 新增声明：签名形状固定（T5 已接实现，见 _IMPLEMENTED_FUNCTIONS）
+_DECLARED_SVC_FUNCTIONS = [
+    "list_svc_engines",
+    "svc_infer",
+    "list_voice_refs",
+    "create_voice_ref",
+]
+
 
 def test_pyi_version_and_declarations():
-    """pyi 版本 1.0.0，且声明了注册表函数 + HTTP/MCP 入口。"""
+    """pyi 版本 1.1.0，且声明了注册表函数 + HTTP/MCP 入口 + SVC/音色库入口。"""
     text = (_CONTRACTS_DIR / "voicews_protocols.pyi").read_text(encoding="utf-8")
-    assert "@version 1.0.0" in text
+    assert "@version 1.1.0" in text
     tree = ast.parse(text)
     declarations = {
         node.name: node
@@ -101,6 +115,22 @@ def test_pyi_version_and_declarations():
         assert name in declarations, f"pyi 缺少注册表函数声明: {name}"
     for name in _DECLARED_ENTRY_POINTS:
         assert name in declarations, f"pyi 缺少入口声明: {name}"
+    for name in _DECLARED_SVC_FUNCTIONS:
+        assert name in declarations, f"pyi 缺少 1.1.0 新增声明: {name}"
+
+
+def test_pyi_new_svc_signatures_declared():
+    """1.1.0 新增声明参数形状固定（均为同步函数，dict payload 入参）。"""
+    tree = ast.parse((_CONTRACTS_DIR / "voicews_protocols.pyi").read_text(encoding="utf-8"))
+    declarations = {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    assert declarations["list_svc_engines"].args.args == []
+    assert [arg.arg for arg in declarations["svc_infer"].args.args] == ["request"]
+    assert [arg.arg for arg in declarations["list_voice_refs"].args.args] == []
+    assert [arg.arg for arg in declarations["create_voice_ref"].args.args] == ["payload"]
 
 
 @pytest.mark.parametrize("name", _IMPLEMENTED_FUNCTIONS)
@@ -135,10 +165,12 @@ def test_tool_set_is_18():
 
 
 def test_config_schema_is_valid_draft7_and_accepts_defaults():
-    """配置契约本身合法，且能校验通过 config.default.json。"""
+    """配置契约本身合法（1.2.0），且能校验通过 config.default.json。"""
     schema = _load_json("workstation-config.schema.json")
     Draft7Validator.check_schema(schema)
     assert "draft-07" in schema["$schema"]
+    assert schema["x-version"] == "1.2.0"
+    assert "@version 1.2.0" in schema["$comment"]
     config = _load_default_config()
     errors = sorted(Draft7Validator(schema).iter_errors(config), key=lambda e: list(e.path))
     assert errors == [], [f"{list(e.path)}: {e.message}" for e in errors]
@@ -240,3 +272,113 @@ def test_audio_project_schema_required_fields():
     missing_asset = json.loads(json.dumps(_SAMPLE_PROJECT))
     del missing_asset["assets"][0]["channels"]
     assert list(validator.iter_errors(missing_asset))
+
+
+# ---------------------------------------------------------------------------
+# voice-ref.schema.json（1.0.0）
+# ---------------------------------------------------------------------------
+
+_SAMPLE_VOICE_REF = {
+    "id": "vr-20261107-abcd",
+    "name": "测试音色",
+    "created_at": "2026-11-07T00:00:00+00:00",
+    "source": {"kind": "upload", "filename": "ref.wav"},
+    "audio": {
+        "path": "vr-20261107-abcd/ref.wav",
+        "preview_path": "vr-20261107-abcd/preview.wav",
+        "duration_seconds": 12.0,
+        "sample_rate": 44100,
+        "channels": 1,
+        "bit_depth": 16,
+    },
+    "pitch": {
+        "median_hz": 220.0,
+        "p10_hz": 165.0,
+        "p90_hz": 330.0,
+        "voiced_ratio": 0.72,
+    },
+    "quality": {"score": 88.5, "issues": []},
+    "tags": ["女声"],
+    "rating": 4,
+    "compatible_engines": ["sovits_svc", "seedvc"],
+    "schema_version": "1.0.0",
+}
+
+
+def test_voice_ref_schema_accepts_sample_and_rejects_unknown_field():
+    schema = _load_json("voice-ref.schema.json")
+    Draft7Validator.check_schema(schema)
+    assert schema["x-version"] == "1.0.0"
+    validator = Draft7Validator(schema)
+
+    errors = sorted(validator.iter_errors(_SAMPLE_VOICE_REF), key=lambda e: list(e.path))
+    assert errors == [], [f"{list(e.path)}: {e.message}" for e in errors]
+
+    invalid = json.loads(json.dumps(_SAMPLE_VOICE_REF))
+    invalid["unknown"] = "x"
+    assert list(validator.iter_errors(invalid))
+
+
+def test_voice_ref_schema_required_fields_and_enum():
+    schema = _load_json("voice-ref.schema.json")
+    validator = Draft7Validator(schema)
+
+    missing = json.loads(json.dumps(_SAMPLE_VOICE_REF))
+    del missing["pitch"]
+    assert list(validator.iter_errors(missing))
+
+    bad_engine = json.loads(json.dumps(_SAMPLE_VOICE_REF))
+    bad_engine["compatible_engines"] = ["unknown_engine"]
+    assert list(validator.iter_errors(bad_engine))
+
+    bad_audio = json.loads(json.dumps(_SAMPLE_VOICE_REF))
+    bad_audio["audio"]["bit_depth"] = 24
+    assert list(validator.iter_errors(bad_audio))
+
+
+# ---------------------------------------------------------------------------
+# enginepack-lock.schema.json（1.0.0）
+# ---------------------------------------------------------------------------
+
+_SAMPLE_ENGINEPACK_LOCK = {
+    "pack_id": "seedvc-0.1.0-win-x64-cpu",
+    "engine_id": "seedvc",
+    "version": "0.1.0",
+    "platform": "win-x64",
+    "torch": "cpu",
+    "repo_commit": "abc1234",
+    "hf_revision": "main",
+    "files": [
+        {"path": "engine/inference.py", "sha256": "a" * 64, "size": 1234}
+    ],
+    "pip": {"torch": "2.5.1", "numpy": "2.1.0"},
+    "created_at": "2026-11-07T00:00:00+00:00",
+}
+
+
+def test_enginepack_lock_schema_accepts_sample():
+    schema = _load_json("enginepack-lock.schema.json")
+    Draft7Validator.check_schema(schema)
+    assert schema["x-version"] == "1.0.0"
+    errors = sorted(
+        Draft7Validator(schema).iter_errors(_SAMPLE_ENGINEPACK_LOCK),
+        key=lambda e: list(e.path),
+    )
+    assert errors == [], [f"{list(e.path)}: {e.message}" for e in errors]
+
+
+def test_enginepack_lock_schema_rejects_bad_hash_and_missing_files():
+    schema = _load_json("enginepack-lock.schema.json")
+    validator = Draft7Validator(schema)
+
+    bad_hash = json.loads(json.dumps(_SAMPLE_ENGINEPACK_LOCK))
+    bad_hash["files"][0]["sha256"] = "not-a-hash"
+    assert list(validator.iter_errors(bad_hash))
+
+    missing_files = json.loads(json.dumps(_SAMPLE_ENGINEPACK_LOCK))
+    del missing_files["files"]
+    assert list(validator.iter_errors(missing_files))
+
+    bad_version = json.loads(json.dumps(_SAMPLE_ENGINEPACK_LOCK))
+    bad_version["version"] = "v1"
+    assert list(validator.iter_errors(bad_version))

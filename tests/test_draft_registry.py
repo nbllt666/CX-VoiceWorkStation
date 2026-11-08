@@ -27,6 +27,7 @@ from unittest import mock
 
 import pytest
 
+from workstation.config import get_settings
 from workstation.music import draft_registry as dr
 
 
@@ -37,9 +38,18 @@ from workstation.music import draft_registry as dr
 
 @pytest.fixture(autouse=True)
 def _isolate_registry(tmp_path, monkeypatch):
-    """每测试隔离：清空内存注册表 + drafts_dir 指向 tmp_path"""
+    """每测试隔离：清空内存注册表 + drafts_dir/songs/svc 输出指向 tmp_path。
+
+    ``submit_draft`` 会延迟调用真实 ``get_song_pipeline().submit()``；若不隔离
+    ``music.songs_dir``，两个提交用例会把「测试歌」写进仓库 ``data/songs``。
+    """
+    settings = get_settings()
     dr._REGISTRY.clear()
     monkeypatch.setattr(dr, "_drafts_dir_abs", lambda: str(tmp_path))
+    monkeypatch.setattr(settings.music, "songs_dir", str(tmp_path / "songs"))
+    monkeypatch.setattr(settings.music, "singing_engine", "mock")
+    monkeypatch.setattr(settings.music, "soundfont_path", "")
+    monkeypatch.setattr(settings.sovits_svc, "infer_output_dir", str(tmp_path / "svc_results"))
     yield
     dr._REGISTRY.clear()
 

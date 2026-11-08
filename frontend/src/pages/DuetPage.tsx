@@ -2,11 +2,14 @@ import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Users, Zap } from 'lucide-react'
 import { duetApi } from '@/api/duet'
-import { useDuetCapabilityQuery, useSvcModelsQuery } from '@/api/queries'
-import type { AudioUploadResult, DuetTask } from '@/api/types'
+import { useDuetCapabilityQuery, useSvcEnginesQuery, useSvcModelsQuery } from '@/api/queries'
+import type { AudioUploadResult, DuetTask, SvcEngine, SvcModel } from '@/api/types'
 import { Button, Empty, Input, Loading, Panel, Slider } from '@/components/ui'
 import { AudioUploader } from '@/components/audio/AudioUploader'
 import { DuetTaskPanel } from '@/components/duet/DuetTaskProgress'
+import { EngineSelect, isZeroShot } from '@/components/svc/EngineSelect'
+import { VoiceRefSelect } from '@/components/svc/VoiceRefSelect'
+import type { VoiceRefChoice } from '@/components/svc/VoiceRefSelect'
 import { describeApiError, isServiceUnavailable } from '@/components/common/describeApiError'
 import { useI18n } from '@/i18n'
 import { useToastStore } from '@/stores/toastStore'
@@ -15,9 +18,24 @@ import { cn } from '@/lib/cn'
 
 const DUET_TASK_KEY = 'vws-duet-task'
 
+interface VoiceRefChoiceState {
+  voiceRefId: string
+  referenceAudioPath: string
+}
+
+const EMPTY_VOICE_REF: VoiceRefChoice = { voiceRefId: '', referenceAudioPath: '' }
+
+function routeZeroShot(engine: SvcEngine | undefined): boolean {
+  return isZeroShot(engine)
+}
+
+function missingVoiceRef(engine: SvcEngine | undefined, voiceRef: VoiceRefChoiceState): boolean {
+  return routeZeroShot(engine) && !voiceRef.voiceRefId && !voiceRef.referenceAudioPath
+}
+
 /**
- * 双人合唱页（T8）：参数 → 提交 → 轮询六阶段进度/实际 transpose → 成品播放。
- * 分离未就绪时禁用提交并展示 503 指引（能力端点与提交错误双通道）。
+ * 双人合唱页（T8 + Task 6）：参数 → 提交 → 轮询六阶段进度/实际 transpose → 成品播放。
+ * 分离未就绪、引擎未就绪或零样本缺音色时禁用提交并给出指引。
  */
 export function DuetPage() {
   const { t } = useI18n()
@@ -25,11 +43,17 @@ export function DuetPage() {
 
   const capability = useDuetCapabilityQuery()
   const modelsQuery = useSvcModelsQuery()
+  const enginesQuery = useSvcEnginesQuery()
   const models = modelsQuery.data?.models ?? []
+  const engines = enginesQuery.data?.engines ?? []
 
   const [audio, setAudio] = useState<AudioUploadResult | null>(null)
+  const [engineAId, setEngineAId] = useState('')
+  const [engineBId, setEngineBId] = useState('')
   const [modelA, setModelA] = useState('')
   const [modelB, setModelB] = useState('')
+  const [voiceRefA, setVoiceRefA] = useState<VoiceRefChoiceState>(EMPTY_VOICE_REF)
+  const [voiceRefB, setVoiceRefB] = useState<VoiceRefChoiceState>(EMPTY_VOICE_REF)
   const [transposeA, setTransposeA] = useState(0)
   const [transposeB, setTransposeB] = useState(0)
   const [autoTranspose, setAutoTranspose] = useState(true)
@@ -43,14 +67,19 @@ export function DuetPage() {
 
   const separationReady = capability.data?.separation_ready === true
   const capabilityHint = capability.data?.hint
+  const defaultEngine = enginesQuery.data?.default_engine || 'sovits_svc'
+  const engineA = engines.find((engine) => engine.id === (engineAId || defaultEngine))
+  const engineB = engines.find((engine) => engine.id === (engineBId || defaultEngine))
+  const engineNotReady = Boolean((engineA && !engineA.ready) || (engineB && !engineB.ready))
+  const zeroShotMissing = missingVoiceRef(engineA, voiceRefA) || missingVoiceRef(engineB, voiceRefB)
 
   const createMutation = useMutation({
     mutationFn: () => {
       if (!audio) throw new Error(t('duet.audioNeeded'))
       return duetApi.create({
         audio_path: audio.audio_path,
-        model_a: modelA || null,
-        model_b: modelB || null,
+        model_a: routeZeroShot(engineA) ? null : modelA || null,
+        model_b: routeZeroShot(engineB) ? null : modelB || null,
         transpose_a: autoTranspose ? null : transposeA,
         transpose_b: autoTranspose ? null : transposeB,
         auto_transpose: autoTranspose,
@@ -59,6 +88,12 @@ export function DuetPage() {
         gain_a: gainA,
         gain_b: gainB,
         accompaniment_gain: accompanimentGain,
+        engine_a: engineA?.id ?? defaultEngine,
+        engine_b: engineB?.id ?? defaultEngine,
+        voice_ref_a: routeZeroShot(engineA) ? voiceRefA.voiceRefId || null : null,
+        voice_ref_b: routeZeroShot(engineB) ? voiceRefB.voiceRefId || null : null,
+        reference_audio_a: routeZeroShot(engineA) ? voiceRefA.referenceAudioPath || null : null,
+        reference_audio_b: routeZeroShot(engineB) ? voiceRefB.referenceAudioPath || null : null,
       })
     },
     onSuccess: (response) => {
@@ -82,9 +117,20 @@ export function DuetPage() {
     },
   })
 
-  const submitDisabled = !audio || !separationReady || createMutation.isPending
+  const submitDisabled =
+    !audio ||
+    !separationReady ||
+    enginesQuery.isPending ||
+    engineNotReady ||
+    zeroShotMissing ||
+    createMutation.isPending
   const showSeparationGuidance =
     (capability.isSuccess && !separationReady) || isServiceUnavailable(createMutation.error)
+  const engineHint = engineNotReady
+    ? t('svc.notReadySubmit')
+    : zeroShotMissing
+      ? t('svc.zeroShotNeedsVoice')
+      : undefined
 
   return (
     <PageShell title={t('duet.title')} description={t('duet.subtitle')}>
@@ -99,23 +145,43 @@ export function DuetPage() {
               }}
             />
 
-            <div className="grid gap-2 sm:grid-cols-2">
-              <ModelSelect
-                id="duet-model-a"
-                label={t('duet.modelA')}
-                value={modelA}
-                models={models}
-                emptyLabel={t('duet.modelOptional')}
-                onChange={setModelA}
-              />
-              <ModelSelect
-                id="duet-model-b"
-                label={t('duet.modelB')}
-                value={modelB}
-                models={models}
-                emptyLabel={t('duet.modelOptional')}
-                onChange={setModelB}
-              />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-2 rounded-md border border-border bg-surface-2/40 p-2">
+                <EngineSelect
+                  id="duet-engine-a"
+                  label={t('duet.engineA')}
+                  value={engineA?.id ?? defaultEngine}
+                  onChange={setEngineAId}
+                />
+                <RouteSourceSelect
+                  idPrefix="duet-a"
+                  engine={engineA}
+                  models={models}
+                  modelValue={modelA}
+                  onModelChange={setModelA}
+                  voiceRef={voiceRefA}
+                  onVoiceRefChange={setVoiceRefA}
+                  modelEmptyLabel={t('duet.modelOptional')}
+                />
+              </div>
+              <div className="flex flex-col gap-2 rounded-md border border-border bg-surface-2/40 p-2">
+                <EngineSelect
+                  id="duet-engine-b"
+                  label={t('duet.engineB')}
+                  value={engineB?.id ?? defaultEngine}
+                  onChange={setEngineBId}
+                />
+                <RouteSourceSelect
+                  idPrefix="duet-b"
+                  engine={engineB}
+                  models={models}
+                  modelValue={modelB}
+                  onModelChange={setModelB}
+                  voiceRef={voiceRefB}
+                  onVoiceRefChange={setVoiceRefB}
+                  modelEmptyLabel={t('duet.modelOptional')}
+                />
+              </div>
             </div>
 
             <div className="flex items-center gap-2">
@@ -214,7 +280,7 @@ export function DuetPage() {
                     ? t('duet.audioNeeded')
                     : !separationReady
                       ? capabilityHint ?? t('duet.notReadyTitle')
-                      : undefined
+                      : engineHint
                 }
               >
                 {createMutation.isPending ? t('duet.submitting') : t('duet.submit')}
@@ -222,6 +288,7 @@ export function DuetPage() {
               {!audio ? (
                 <span className="text-[10px] text-warning">{t('duet.audioNeeded')}</span>
               ) : null}
+              {engineHint ? <span className="text-[10px] text-warning">{engineHint}</span> : null}
             </div>
 
             {submitError ? (
@@ -311,28 +378,52 @@ export function DuetPage() {
   )
 }
 
-interface ModelSelectProps {
-  id: string
-  label: string
-  value: string
-  models: Array<{ name: string; path: string }>
-  emptyLabel: string
-  onChange: (value: string) => void
+interface RouteSourceSelectProps {
+  idPrefix: string
+  engine: SvcEngine | undefined
+  models: SvcModel[]
+  modelValue: string
+  onModelChange: (value: string) => void
+  voiceRef: VoiceRefChoiceState
+  onVoiceRefChange: (value: VoiceRefChoiceState) => void
+  modelEmptyLabel: string
 }
 
-function ModelSelect({ id, label, value, models, emptyLabel, onChange }: ModelSelectProps) {
+function RouteSourceSelect({
+  idPrefix,
+  engine,
+  models,
+  modelValue,
+  onModelChange,
+  voiceRef,
+  onVoiceRefChange,
+  modelEmptyLabel,
+}: RouteSourceSelectProps) {
+  const { t } = useI18n()
+
+  if (isZeroShot(engine)) {
+    return (
+      <VoiceRefSelect
+        id={`${idPrefix}-voice-ref`}
+        label={t('duet.voiceRef')}
+        value={voiceRef}
+        onChange={onVoiceRefChange}
+      />
+    )
+  }
+
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <label htmlFor={id} className="text-xs font-medium text-muted">
-        {label}
+      <label htmlFor={`${idPrefix}-model`} className="text-xs font-medium text-muted">
+        {t('duet.model')}
       </label>
       <select
-        id={id}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
+        id={`${idPrefix}-model`}
+        value={modelValue}
+        onChange={(event) => onModelChange(event.target.value)}
         className="h-9 w-full rounded-md border border-border bg-surface px-2 text-xs text-fg"
       >
-        <option value="">{emptyLabel}</option>
+        <option value="">{modelEmptyLabel}</option>
         {models.map((model) => (
           <option key={model.path} value={model.path}>
             {model.name}

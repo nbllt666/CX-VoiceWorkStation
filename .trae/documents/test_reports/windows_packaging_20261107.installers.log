@@ -1,0 +1,12 @@
+  • electron-builder  version=25.1.8 os=10.0.26200
+  • artifacts will be published if draft release exists  reason=CI detected
+  • loaded configuration  file=C:\CX-VoiceWorkStation\desktop\electron-builder.yml
+  • building        target=nsis file=dist\CX-VoiceWorkStation-Setup-0.1.0-x64.exe archs=x64 oneClick=false perMachine=false
+  • signing with signtool.exe  path=dist\__uninstaller-nsis-cx-voiceworkstation-desktop.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\CX-VoiceWorkStation-Setup-0.1.0-x64.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • building block map  blockMapFile=dist\CX-VoiceWorkStation-Setup-0.1.0-x64.exe.blockmap
+  • building        target=portable file=dist\CX-VoiceWorkStation-0.1.0-portable-x64.exe archs=x64
+  • signing with signtool.exe  path=dist\CX-VoiceWorkStation-0.1.0-portable-x64.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null

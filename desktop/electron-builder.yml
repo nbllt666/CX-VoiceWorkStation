@@ -1,0 +1,113 @@
+appId: com.cxo.voiceworkstation
+productName: CX-VoiceWorkStation
+copyright: CX-VoiceWorkStation
+
+directories:
+  output: dist
+  buildResources: assets
+
+# 800MB 级运行时（vendor/python-3.13 643MB + wheelhouse 157MB）已超过 700MB 阈值。
+# 默认 store（不压缩）保证打包可在可接受时间内完成，产物更大；
+# 需要更小体积时改用：npm run dist -- --config.compression=normal（或 maximum，耗时显著增加）。
+compression: store
+
+asar: true
+
+# 只打包桌面壳本身；后台代码、前端、契约由 extraResources 注入 resources/。
+files:
+  - main.js
+  - preload.js
+  - package.json
+  - lib/**/*
+  - renderer/**/*
+  - assets/icon.png
+  - assets/icon.ico
+  - "!**/*.map"
+  - "!**/__pycache__/**"
+
+# 打包后 projectRoot = <install>/resources（__dirname 为 app.asar，其上级即 resources）。
+# 跨平台共享资源：契约、前端产物、后端代码、工具与默认配置。
+extraResources:
+  - from: ../contracts
+    to: contracts
+  - from: ../frontend/dist
+    to: frontend/dist
+  - from: ../workstation
+    to: workstation
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+  - from: ../tools
+    to: tools
+    filter:
+      - "**/*"
+      - "!ffmpeg/**"
+      - "!ffmpeg-tmp/**"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+  - from: ../config.default.json
+    to: config.default.json
+
+win:
+  icon: assets/icon.ico
+  # Windows 便携运行时（Anaconda 3.13.9 子集）与 wheelhouse 仅注入 Windows 包；
+  # Linux 包使用系统 / .venv 的 CPython 3.13（见 lib/python.js）。
+  extraResources:
+    - from: ../vendor/python-3.13
+      to: python
+      filter:
+        - "**/*"
+        - "!**/__pycache__/**"
+    - from: ../vendor/wheelhouse
+      to: wheelhouse
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: ${productName}-${version}-${arch}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: CX-VoiceWorkStation
+  # 卸载默认保留 %APPDATA%\CX-VoiceWorkStation（用户数据）。
+  # 需要连数据一起清理时执行卸载器并追加 --clean-data（见 assets/installer.nsh）。
+  deleteAppDataOnUninstall: false
+  artifactName: ${productName}-Setup-${version}-${arch}.${ext}
+  include: assets/installer.nsh
+
+portable:
+  artifactName: ${productName}-${version}-portable-${arch}.${ext}
+
+# Linux：AppImage + deb。共享资源（契约/前端/后端/工具）随包注入；Windows 便携运行时不在
+# Linux 包内，解释器链为 resources/python/bin/python3 → .venv/bin/python →
+# vendor/python-3.13/bin/python3 → python3.13 → python3（见 lib/python.js）；
+# 未安装 CPython 3.13 时窗口给出 apt 指引。
+linux:
+  icon: assets/icon.png
+  executableName: cx-voiceworkstation
+  category: AudioVideo
+  maintainer: CX-VoiceWorkStation Team <dev@cx-voiceworkstation.local>
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+  artifactName: ${productName}-${version}-${arch}.${ext}
+  # electron-builder 25 的 linux.desktop 为扁平键（无 entry 嵌套）。
+  # Comment 由 package.json description 自动写入；Categories 由 linux.category 生成。
+  desktop:
+    Name: CX-VoiceWorkStation
+    StartupWMClass: CX-VoiceWorkStation
+    Terminal: "false"
+

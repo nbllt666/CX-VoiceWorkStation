@@ -1,0 +1,6 @@
+[2026-11-07 20:38:51] [INFO] 写入 vendor/npm-cache-manifest.json（tarball=382）
+[2026-11-07 20:38:51] [INFO] 写入 frontend/build-info.json（dist 文件=6，指纹=b37076f53a107418…）
+[2026-11-07 20:38:51] [INFO] 写入 MANIFEST.sha256（18479 条）
+[2026-11-07 20:38:51] [INFO] 写入 checksums.sha256（91 条）
+[2026-11-07 20:38:51] [INFO] build_offline_manifest 完成，耗时 40.18s
+EXIT=0

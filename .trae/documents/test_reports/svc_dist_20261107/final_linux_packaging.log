@@ -1,0 +1,20 @@
+debconf: delaying package configuration, since apt-utils is not installed
+  • electron-builder  version=25.1.8 os=6.18.33.2-microsoft-standard-WSL2
+  • loaded configuration  file=/src/desktop/electron-builder.yml
+  • executing @electron/rebuild  electronVersion=33.4.11 arch=x64 buildFromSource=false appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=linux arch=x64 electron=33.4.11 appOutDir=dist/linux-unpacked
+  • downloading     url=https://npmmirror.com/mirrors/electron/v33.4.11/electron-v33.4.11-linux-x64.zip size=106 MB parts=8
+  • downloaded      url=https://npmmirror.com/mirrors/electron/v33.4.11/electron-v33.4.11-linux-x64.zip duration=8.092s
+  • building        target=AppImage arch=x64 file=dist/CX-VoiceWorkStation-0.1.0-x86_64.AppImage
+  • downloading     url=https://npmmirror.com/mirrors/electron-builder-binaries/appimage-12.0.1/appimage-12.0.1.7z size=1.6 MB parts=1
+  • downloaded      url=https://npmmirror.com/mirrors/electron-builder-binaries/appimage-12.0.1/appimage-12.0.1.7z duration=1.061s
+  • building        target=deb arch=x64 file=dist/CX-VoiceWorkStation-0.1.0-amd64.deb
+  • downloading     url=https://npmmirror.com/mirrors/electron-builder-binaries/fpm-1.9.3-2.3.1-linux-x86_64/fpm-1.9.3-2.3.1-linux-x86_64.7z size=5.0 MB parts=1
+  • downloaded      url=https://npmmirror.com/mirrors/electron-builder-binaries/fpm-1.9.3-2.3.1-linux-x86_64/fpm-1.9.3-2.3.1-linux-x86_64.7z duration=1.097s
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.2
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.2
+npm notice To update run: npm install -g npm@12.2.2
+npm notice

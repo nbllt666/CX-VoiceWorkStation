@@ -1,0 +1,11 @@
+server_pid=20940 health_ready=True
+[PASS] /health 200 且含 instance_id=27405c14c96d4c828736f43822e10002
+[PASS] /ui/ 200 且含 root 容器
+[PASS] /tools 200
+[PASS] /mcp initialize 200 且建立会话 7658e04f…
+[PASS] /api/svc/engines 200 三引擎 ['sovits_svc', 'seedvc', 'yingmusic']
+[PASS] /api/voice-refs 200
+[PASS] /api/voice-refs/{未知 id}/preview 404
+汇总: PASS=7 FAIL=0
+SMOKE_EXIT=0
+server_alive_after_stop=False

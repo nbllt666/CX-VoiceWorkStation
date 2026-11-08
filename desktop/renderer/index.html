@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:;" />
+  <title>CX-VoiceWorkStation · 启动中</title>
+  <link rel="stylesheet" href="theme.css" />
+</head>
+<body>
+  <header>
+    <h1>CX-VoiceWorkStation</h1>
+    <span class="sub">Windows 桌面壳</span>
+    <span class="spacer"></span>
+    <span id="state" class="badge STARTING">STARTING</span>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>运行状态</h2>
+      <p id="detail" class="footer-note">正在启动后端服务…</p>
+      <pre id="error" class="error hidden"></pre>
+    </section>
+
+    <section class="card">
+      <h2>服务信息</h2>
+      <dl class="grid">
+        <dt>服务地址</dt><dd id="url">—</dd>
+        <dt>端口</dt><dd id="port">—</dd>
+        <dt>解释器</dt><dd id="python">—</dd>
+        <dt>数据根</dt><dd id="data-root">—</dd>
+        <dt>日志文件</dt><dd id="log-file">—</dd>
+        <dt>桌面目录</dt><dd id="home">—</dd>
+      </dl>
+    </section>
+
+    <section class="card">
+      <h2>操作</h2>
+      <div class="actions">
+        <button id="open-ui" class="primary">打开工作站界面</button>
+        <button id="restart">重启后端</button>
+        <button id="open-log">查看日志</button>
+        <button id="export">导出诊断包</button>
+        <button id="open-data">打开数据目录</button>
+        <button id="quit">退出</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="status.js"></script>
+</body>
+</html>

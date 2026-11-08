@@ -1,0 +1,75 @@
+# CX-O VoiceWorkStation systemd 服务单元
+# change-id: 服务态分发（Task 7）
+#
+# 安装步骤（root 权限执行）：
+#   1. 将整个仓库放到 /opt/cx-voiceworkstation（或改下方路径）：
+#        sudo mkdir -p /opt/cx-voiceworkstation
+#        sudo rsync -a --exclude .git ./ /opt/cx-voiceworkstation/
+#   2. 准备解释器（二选一）：
+#        a) venv：cd /opt/cx-voiceworkstation && python3 -m venv .venv \
+#                 && ./.venv/bin/pip install -r requirements.txt
+#        b) 可移植运行时：将 vendor/python-* 放到 /opt/cx-voiceworkstation/vendor/，
+#           并把下方 ExecStart 改为 .../vendor/python-<版本>/bin/python -m uvicorn ...
+#      说明：vendor 内为 Windows 便携运行时，Linux 请使用系统 python3.11+ 或 venv。
+#   3. 建服务账号并授权数据目录：
+#        sudo useradd --system --home /opt/cx-voiceworkstation --shell /usr/sbin/nologin cxvws
+#        sudo mkdir -p /opt/cx-voiceworkstation/data /opt/cx-voiceworkstation/engines
+#        sudo chown -R cxvws:cxvws /opt/cx-voiceworkstation/data
+#        （engines 建议只读：chown -R root:cxvws engines && chmod -R g+rX engines）
+#   4. 安装单元：
+#        sudo cp deploy/systemd/cx-voiceworkstation.service /etc/systemd/system/
+#        sudo systemctl daemon-reload
+#        sudo systemctl enable --now cx-voiceworkstation
+#   5. 校验与日志：
+#        curl -fsS http://127.0.0.1:8200/health
+#        journalctl -u cx-voiceworkstation -f
+#   6. 卸载：
+#        sudo systemctl disable --now cx-voiceworkstation
+#        sudo rm /etc/systemd/system/cx-voiceworkstation.service && sudo systemctl daemon-reload
+#
+# 说明：
+#   - 单 worker（--workers 1）：MCP 会话、草稿注册表、诊断环均为进程内状态。
+#   - 默认仅绑定回环地址 127.0.0.1；需要局域网访问时把 ExecStart 的 --host 改为 0.0.0.0，
+#     并在防火墙层做白名单（服务无鉴权，不要暴露到不可信网络）。
+#   - 引擎与权重不随仓库分发：把引擎放到 <WorkingDirectory>/engines，或改
+#     CXO_VWS_ENGINE_ROOT 指向挂载点。
+
+[Unit]
+Description=CX-O VoiceWorkStation 作曲/翻唱CXFC 服务
+Documentation=file:///opt/cx-voiceworkstation/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cxvws
+Group=cxvws
+WorkingDirectory=/opt/cx-voiceworkstation
+
+# venv 运行时（可移植运行时见文件头注释 b 项）
+ExecStart=/opt/cx-voiceworkstation/.venv/bin/python -m uvicorn workstation.main:app \
+    --host 127.0.0.1 --port 8200 --workers 1 --proxy-headers
+
+Environment=PYTHONPATH=/opt/cx-voiceworkstation
+Environment=PYTHONUNBUFFERED=1
+Environment=CXO_VWS_DATA_ROOT=/opt/cx-voiceworkstation/data
+Environment=CXO_VWS_ENGINE_ROOT=/opt/cx-voiceworkstation/engines
+
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+# 日志进入 journald：journalctl -u cx-voiceworkstation -f
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cx-voiceworkstation
+
+# 资源与安全基线（按机器规模调整）
+LimitNOFILE=65535
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

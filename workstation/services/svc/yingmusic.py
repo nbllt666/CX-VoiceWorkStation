@@ -1,0 +1,645 @@
+"""YingMusic-SVC 引擎适配器：manifest 驱动的零样本变声。
+
+入口与参数不硬编码：以 ``engines/yingmusic-svc/engine.json`` 的
+``runtime.entry`` / ``cli.args_template`` 为准（安装脚本探测后写入）。
+就绪检测额外执行 ``health.probe``（默认 ``--help``，子进程 60s 超时、
+结果缓存 60s），预检不加载权重，也不在本进程 import torch。
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+from workstation.services.security_utils import _WS_ROOT
+from workstation.services.svc.base import (
+    ENGINE_KINDS,
+    SvcError,
+    SvcReadiness,
+    SvcRequest,
+    SvcResult,
+)
+from workstation.services.svc.manifest import (
+    MANIFEST_FILENAME,
+    _missing_runtime_files,
+    engine_settings,
+    resolve_engine_dir,
+    resolve_manifest_path,
+    resolve_project_path,
+    validate_manifest,
+)
+
+logger = logging.getLogger(__name__)
+
+_SDK_VERSION = "1.0"
+_INSTALL_HINT = "python tools/install_svc_engine.py --engine yingmusic"
+
+# 模板占位符：{audio}/{reference}/{output}/{transpose}/{engine_params.<key>}
+_PLACEHOLDER_RE = re.compile(r"\{([^{}]+)\}")
+# audio/reference 必需；output 可选——部分引擎 CLI（如 YingMusic）固定写入 outputs/，
+# 此时由 runtime.output_dir（缺省 <entry 同级>/outputs）事后收集产物。
+_REQUIRED_PLACEHOLDERS: tuple[str, ...] = ("audio", "reference")
+_SUPPORTED_PLACEHOLDERS: frozenset[str] = frozenset(
+    {"audio", "reference", "output", "transpose"}
+)
+_ENGINE_PARAM_PREFIX = "engine_params."
+
+_PRECHECK_TTL_SECONDS = 60.0
+_PRECHECK_MAX_TIMEOUT_SECONDS = 60.0
+_DEFAULT_TIMEOUT_SECONDS = 900.0
+_MAX_TIMEOUT_SECONDS = 1800.0
+
+# (engine_id, python, entry, probe, timeout) → (时间戳, 是否通过, 失败原因)
+_precheck_cache: dict[tuple[Any, ...], tuple[float, bool, str]] = {}
+
+
+def _now() -> float:
+    """时钟注入点（测试 monkeypatch 以验证 60s 预检缓存）。"""
+    return time.monotonic()
+
+
+def invalidate_precheck(engine_id: str | None = None) -> None:
+    """清空预检缓存；安装/卸载引擎后由调用方触发。"""
+    if engine_id is None:
+        _precheck_cache.clear()
+        return
+    for key in [item for item in _precheck_cache if item[0] == engine_id]:
+        _precheck_cache.pop(key, None)
+
+
+def _venv_python(venv_dir: Path) -> Path:
+    """返回 venv 解释器路径（Windows / POSIX 约定）。"""
+    if os.name == "nt":
+        return venv_dir / "Scripts" / "python.exe"
+    return venv_dir / "bin" / "python"
+
+
+def _is_executable(path: Path) -> bool:
+    """解释器必须是文件；POSIX 下额外检查执行位（Windows 无 X_OK 语义）。"""
+    if not path.is_file():
+        return False
+    if os.name == "nt":
+        return True
+    return os.access(path, os.X_OK)
+
+
+def _iter_placeholders(template: list[str]) -> list[str]:
+    """按出现顺序收集模板占位符名（含 ``engine_params.<key>``）。"""
+    names: list[str] = []
+    for item in template:
+        names.extend(_PLACEHOLDER_RE.findall(item))
+    return names
+
+
+def _unknown_placeholders(template: list[str]) -> list[str]:
+    """返回不被适配器支持的占位符（去重、保持出现顺序）。"""
+    unknown: list[str] = []
+    for name in _iter_placeholders(template):
+        if name in _SUPPORTED_PLACEHOLDERS:
+            continue
+        if name.startswith(_ENGINE_PARAM_PREFIX):
+            key = name[len(_ENGINE_PARAM_PREFIX) :]
+            if key and "." not in key:
+                continue
+        if name not in unknown:
+            unknown.append(name)
+    return unknown
+
+
+def _missing_required_placeholders(template: list[str]) -> list[str]:
+    """返回缺失的必需占位符。"""
+    present = set(_iter_placeholders(template))
+    return [name for name in _REQUIRED_PLACEHOLDERS if name not in present]
+
+
+def _render_template(
+    template: list[str],
+    context: dict[str, Any],
+    *,
+    engine_id: str,
+) -> list[str]:
+    """按上下文渲染参数模板；未知占位符视为引擎未就绪。"""
+    unknown = _unknown_placeholders(template)
+    if unknown:
+        raise SvcError(
+            "SVC_ENGINE_NOT_READY",
+            "YingMusic-SVC args_template 含未知占位符: "
+            + ", ".join(f"{{{name}}}" for name in unknown),
+            details={"engine": engine_id, "unknown_placeholders": unknown},
+        )
+
+    engine_params = context.get("engine_params") or {}
+
+    def _replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name in _SUPPORTED_PLACEHOLDERS:
+            return str(context[name])
+        key = name[len(_ENGINE_PARAM_PREFIX) :]
+        if key not in engine_params:
+            raise SvcError(
+                "SVC_INFER_FAILED",
+                f"args_template 引用了未提供的 engine_params.{key}",
+                details={"engine": engine_id, "param": key},
+            )
+        return str(engine_params[key])
+
+    return [_PLACEHOLDER_RE.sub(_replace, item) for item in template]
+
+
+async def _run_subprocess(
+    args: list[str],
+    *,
+    cwd: Path,
+    timeout: float,
+) -> tuple[bytes, bytes]:
+    """执行子进程；超时先 terminate 再 kill，非 0 退出抛 RuntimeError。"""
+    process = await asyncio.create_subprocess_exec(
+        *args,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        cwd=str(cwd),
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0,
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
+    except asyncio.TimeoutError:
+        try:
+            process.terminate()
+        except ProcessLookupError:
+            pass
+        try:
+            await asyncio.wait_for(process.wait(), timeout=5.0)
+        except asyncio.TimeoutError:
+            logger.error("YingMusic-SVC subprocess did not exit after terminate, killing")
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            try:
+                await asyncio.wait_for(process.wait(), timeout=5.0)
+            except asyncio.TimeoutError:
+                pass
+        raise
+
+    if process.returncode != 0:
+        error_msg = stderr.decode("utf-8", errors="replace").strip()
+        raise RuntimeError(
+            f"return code {process.returncode}: {error_msg[:500] or '<no stderr>'}"
+        )
+    return stdout, stderr
+
+
+def _cleanup(path: Path) -> None:
+    """best-effort 删除失败推理留下的半成品。"""
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+_AUDIO_SUFFIXES = {".wav", ".flac", ".mp3", ".m4a", ".ogg"}
+
+
+def _collect_latest_audio(directory: Path, started_at: float) -> Path | None:
+    """在固定输出目录收集本次推理产生的最新音频文件。"""
+    if not directory.is_dir():
+        return None
+    candidates = [
+        item
+        for item in directory.iterdir()
+        if item.is_file()
+        and item.suffix.lower() in _AUDIO_SUFFIXES
+        and item.stat().st_mtime >= started_at - 1.0
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda item: item.stat().st_mtime)
+
+
+def _move_or_convert(source: Path, target: Path) -> None:
+    """把引擎产物归一到目标 wav；非 wav 优先 soundfile 转写，失败回退复制。"""
+    if source.suffix.lower() == ".wav":
+        shutil.move(str(source), str(target))
+        return
+    try:
+        import soundfile as sf  # 局部导入，避免引擎未安装时拖慢启动
+
+        data, samplerate = sf.read(str(source), always_2d=True)
+        sf.write(str(target), data, samplerate, subtype="PCM_16")
+        source.unlink(missing_ok=True)
+        return
+    except Exception:  # noqa: BLE001 - 转换失败时保留原始文件副本
+        logger.warning("YingMusic-SVC 产物转换失败，回退复制: %s", source)
+        shutil.copyfile(str(source), str(target))
+
+
+class YingMusicEngine:
+    """YingMusic-SVC（zero_shot）适配器。"""
+
+    id = "yingmusic"
+    display_name = "YingMusic-SVC"
+    kind = ENGINE_KINDS["yingmusic"]
+
+    def __init__(self, settings: Any | None = None):
+        self._settings = settings
+
+    def _settings_or_default(self) -> Any:
+        """延迟取配置，避免测试注入时触发单例读取。"""
+        if self._settings is not None:
+            return self._settings
+        from workstation.config import get_settings
+
+        return get_settings()
+
+    def _options(self) -> dict[str, Any]:
+        return engine_settings(self.id, self._settings_or_default())
+
+    def _engine_dir(self) -> Path:
+        return resolve_engine_dir(self.id, self._settings_or_default())
+
+    def _read_manifest(self) -> tuple[dict[str, Any] | None, list[str]]:
+        """读取并校验引擎目录下的 ``engine.json``，返回 ``(数据, 未就绪原因)``。"""
+        path = self._engine_dir() / MANIFEST_FILENAME
+        if not path.is_file():
+            return None, [f"未找到引擎清单: {path}"]
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            return None, [f"引擎清单读取失败: {path}: {exc}"]
+        if not isinstance(data, dict):
+            return None, [f"引擎清单必须是 JSON 对象: {path}"]
+
+        reasons = validate_manifest(data, self.id)
+        if reasons:
+            return data, reasons
+        # 复用 T1 的运行时文件存在性检查（venv 目录 / entry / 权重）
+        return data, _missing_runtime_files(data)
+
+    def _resolve_python(self, data: dict[str, Any]) -> Path | None:
+        """解析并可执行性校验解释器：配置优先，回退 manifest runtime.venv。"""
+        configured = (self._options().get("venv_python") or "").strip()
+        if configured:
+            candidate = Path(configured)
+            if candidate.is_absolute() or "\\" in configured or "/" in configured:
+                resolved = resolve_project_path(configured)
+                return resolved if _is_executable(resolved) else None
+            found = shutil.which(configured)
+            return Path(found) if found else None
+
+        venv = ((data.get("runtime") or {}).get("venv") or "").strip()
+        if not venv:
+            return None
+        resolved = _venv_python(resolve_manifest_path(venv))
+        return resolved if _is_executable(resolved) else None
+
+    async def _precheck(
+        self,
+        data: dict[str, Any],
+        python_path: Path,
+    ) -> tuple[bool, str]:
+        """``health.probe`` 轻量预检（60s 超时、结果缓存 60s，不加载权重）。"""
+        entry = resolve_manifest_path(str((data.get("runtime") or {}).get("entry") or ""))
+        health = data.get("health") or {}
+        probe = [str(item) for item in (health.get("probe") or ["--help"])]
+        try:
+            raw_timeout = float(health.get("timeout_s") or _PRECHECK_MAX_TIMEOUT_SECONDS)
+        except (TypeError, ValueError):
+            raw_timeout = _PRECHECK_MAX_TIMEOUT_SECONDS
+        timeout = min(max(raw_timeout, 1.0), _PRECHECK_MAX_TIMEOUT_SECONDS)
+
+        key = (self.id, str(python_path), str(entry), tuple(probe), timeout)
+        now = _now()
+        cached = _precheck_cache.get(key)
+        if cached is not None and now - cached[0] < _PRECHECK_TTL_SECONDS:
+            return cached[1], cached[2]
+
+        args = [str(python_path), str(entry), *probe]
+        try:
+            await _run_subprocess(args, cwd=entry.parent, timeout=timeout)
+        except asyncio.TimeoutError:
+            ok, message = False, f"预检超时（{timeout:g}s）: {entry.name} {' '.join(probe)}".strip()
+        except Exception as exc:  # noqa: BLE001 - 预检失败必须转为可读原因
+            ok, message = False, f"预检失败: {exc}"
+        else:
+            ok, message = True, ""
+
+        _precheck_cache[key] = (now, ok, message)
+        return ok, message
+
+    async def probe(self) -> SvcReadiness:
+        """就绪检测：清单/权重/解释器/占位符齐全且 ``--help`` 预检通过。"""
+        data, reasons = self._read_manifest()
+        weights = data.get("weights") if isinstance(data, dict) else None
+        models_count = len(weights) if isinstance(weights, list) else 0
+        sdk_version = str(data.get("sdk_version") or "") if isinstance(data, dict) else ""
+
+        if not reasons and isinstance(data, dict):
+            python_path = self._resolve_python(data)
+            if python_path is None:
+                reasons.append(
+                    "venv python 不可执行（runtime.venv 或 "
+                    "svc.engines.yingmusic.venv_python）"
+                )
+
+            template = [str(item) for item in ((data.get("cli") or {}).get("args_template") or [])]
+            missing = _missing_required_placeholders(template)
+            if missing:
+                reasons.append(
+                    "args_template 缺少必需占位符: "
+                    + ", ".join(f"{{{name}}}" for name in missing)
+                )
+            unknown = _unknown_placeholders(template)
+            if unknown:
+                reasons.append(
+                    "args_template 含未知占位符: "
+                    + ", ".join(f"{{{name}}}" for name in unknown)
+                )
+
+            if not reasons and python_path is not None:
+                ok, message = await self._precheck(data, python_path)
+                if not ok:
+                    reasons.append(message)
+
+        return SvcReadiness(
+            id=self.id,
+            name=self.display_name,
+            kind=self.kind,
+            ready=not reasons,
+            reasons=reasons,
+            models_count=models_count,
+            install_hint="" if not reasons else _INSTALL_HINT,
+            sdk_version=sdk_version,
+        )
+
+    async def list_models(self) -> list[dict[str, Any]]:
+        """列出 manifest 声明的权重（只读，不下载）。"""
+        data, _ = self._read_manifest()
+        if not isinstance(data, dict):
+            return []
+        models: list[dict[str, Any]] = []
+        for item in data.get("weights") or []:
+            if not isinstance(item, dict):
+                continue
+            path = resolve_manifest_path(str(item.get("path") or ""))
+            models.append(
+                {
+                    "id": item.get("id"),
+                    "revision": item.get("revision"),
+                    "sha256": item.get("sha256") or "",
+                    "path": str(path),
+                    "exists": path.is_file(),
+                }
+            )
+        return models
+
+    def _whitelist_roots(self) -> list[Path]:
+        """输入白名单：``data/input``、``data/music/songs``、``data/voice_refs``。"""
+        settings = self._settings_or_default()
+        svc = getattr(settings, "svc", None)
+        data_root_value = (getattr(svc, "data_root", "") or "") if svc is not None else ""
+        data_root = (
+            resolve_project_path(data_root_value)
+            if data_root_value
+            else (_WS_ROOT / "data")
+        )
+        reference_value = (
+            (getattr(svc, "reference_root", "") or "") if svc is not None else ""
+        )
+        reference_root = (
+            resolve_project_path(reference_value)
+            if reference_value
+            else (data_root / "voice_refs")
+        )
+        return [
+            (data_root / "input").resolve(),
+            (data_root / "music" / "songs").resolve(),
+            reference_root.resolve(),
+        ]
+
+    def _validate_audio(self, audio_path: str) -> Path:
+        """校验输入音频落在白名单与 ``realpath`` 之内。"""
+        if not audio_path:
+            raise SvcError(
+                "SVC_INFER_FAILED",
+                "YingMusic-SVC 需要 audio_path",
+                details={"engine": self.id},
+            )
+        resolved = Path(audio_path).resolve()
+        roots = self._whitelist_roots()
+        if not any(resolved.is_relative_to(root) for root in roots):
+            raise SvcError(
+                "SVC_INFER_FAILED",
+                f"audio_path 不在白名单内: {resolved}",
+                details={"engine": self.id, "allowed": [str(root) for root in roots]},
+            )
+        if not resolved.is_file():
+            raise SvcError(
+                "SVC_INFER_FAILED",
+                f"audio_path 不存在: {resolved}",
+                details={"engine": self.id},
+            )
+        return resolved
+
+    def _resolve_reference(self, request: SvcRequest) -> Path:
+        """参考音色解析：``voice_ref_id`` 优先，其次 ``reference_audio_path``。"""
+        voice_ref_id = (request.voice_ref_id or "").strip()
+        if voice_ref_id:
+            root = self._whitelist_roots()[-1]
+            candidate = (root / voice_ref_id / "ref.wav").resolve()
+            if not candidate.is_relative_to(root):
+                raise SvcError(
+                    "VOICE_REF_INVALID",
+                    f"voice_ref_id 越界: {voice_ref_id}",
+                    details={"engine": self.id, "voice_ref_id": voice_ref_id},
+                )
+            if not candidate.is_file():
+                raise SvcError(
+                    "VOICE_REF_INVALID",
+                    f"音色卡不存在或缺少 ref.wav: {voice_ref_id}",
+                    details={"engine": self.id, "voice_ref_id": voice_ref_id},
+                )
+            return candidate
+
+        reference_path = (request.reference_audio_path or "").strip()
+        if reference_path:
+            resolved = Path(reference_path).resolve()
+            roots = self._whitelist_roots()
+            if not any(resolved.is_relative_to(root) for root in roots):
+                raise SvcError(
+                    "VOICE_REF_INVALID",
+                    f"reference_audio_path 不在白名单内: {resolved}",
+                    details={"engine": self.id, "allowed": [str(root) for root in roots]},
+                )
+            if not resolved.is_file():
+                raise SvcError(
+                    "VOICE_REF_INVALID",
+                    f"参考音色不存在: {resolved}",
+                    details={"engine": self.id},
+                )
+            return resolved
+
+        raise SvcError(
+            "VOICE_REF_INVALID",
+            "YingMusic-SVC 需要参考音色（voice_ref_id 或 reference_audio_path）",
+            details={"engine": self.id},
+        )
+
+    def _output_dir(self) -> Path:
+        """推理产物目录：沿用 ``sovits_svc.infer_output_dir``（data/svc-results）。"""
+        settings = self._settings_or_default()
+        legacy = getattr(settings, "sovits_svc", None)
+        configured = (getattr(legacy, "infer_output_dir", "") or "") if legacy is not None else ""
+        if configured:
+            return resolve_project_path(configured)
+        svc = getattr(settings, "svc", None)
+        data_root_value = (getattr(svc, "data_root", "") or "") if svc is not None else ""
+        data_root = (
+            resolve_project_path(data_root_value)
+            if data_root_value
+            else (_WS_ROOT / "data")
+        )
+        return data_root / "svc-results"
+
+    def _timeout(self, request: SvcRequest) -> float:
+        """推理超时：配置默认 900s，``engine_params.timeout_seconds`` 上限 1800s。"""
+        engine_params = request.engine_params or {}
+        override = engine_params.get("timeout_seconds")
+        try:
+            base = float(
+                override
+                if override is not None
+                else (self._options().get("timeout_seconds") or _DEFAULT_TIMEOUT_SECONDS)
+            )
+        except (TypeError, ValueError):
+            base = _DEFAULT_TIMEOUT_SECONDS
+        return min(max(base, 1.0), _MAX_TIMEOUT_SECONDS)
+
+    async def infer(self, request: SvcRequest) -> SvcResult:
+        """执行推理；超时映射 504，其余失败映射 502。"""
+        readiness = await self.probe()
+        if not readiness.ready:
+            raise SvcError(
+                "SVC_ENGINE_NOT_READY",
+                "YingMusic-SVC 引擎未就绪: " + "; ".join(readiness.reasons),
+                details={"engine": self.id, "reasons": readiness.reasons},
+            )
+
+        data, reasons = self._read_manifest()
+        if not isinstance(data, dict) or reasons:
+            raise SvcError(
+                "SVC_ENGINE_NOT_READY",
+                "YingMusic-SVC 引擎未就绪: " + "; ".join(reasons or ["引擎清单不可用"]),
+                details={"engine": self.id, "reasons": reasons},
+            )
+
+        audio = self._validate_audio(request.audio_path)
+        reference = self._resolve_reference(request)
+
+        entry = resolve_manifest_path(str((data.get("runtime") or {}).get("entry") or ""))
+        python_path = self._resolve_python(data)
+        if python_path is None:
+            raise SvcError(
+                "SVC_ENGINE_NOT_READY",
+                "YingMusic-SVC venv python 不可执行",
+                details={"engine": self.id},
+            )
+
+        template = [str(item) for item in ((data.get("cli") or {}).get("args_template") or [])]
+        if request.transpose and not any("{transpose}" in str(item) for item in template):
+            logger.warning(
+                "YingMusic-SVC CLI 无变调参数，已忽略 transpose=%s", request.transpose
+            )
+        output_dir = self._output_dir()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = output_dir / f"yingmusic_{uuid.uuid4().hex[:8]}.wav"
+
+        context: dict[str, Any] = {
+            "audio": str(audio),
+            "reference": str(reference),
+            "output": str(output_path),
+            "transpose": request.transpose,
+            "engine_params": dict(request.engine_params or {}),
+        }
+        rendered = _render_template(template, context, engine_id=self.id)
+        args = [str(python_path), str(entry), *rendered]
+        timeout = self._timeout(request)
+        writes_output = any("{output}" in str(item) for item in template)
+        collect_dir = self._collect_dir(entry)
+        started_at = time.time()
+
+        logger.info(
+            "YingMusic-SVC inference: audio=%s reference=%s transpose=%s timeout=%ss",
+            audio,
+            reference,
+            request.transpose,
+            timeout,
+        )
+        try:
+            await _run_subprocess(args, cwd=entry.parent, timeout=timeout)
+        except asyncio.TimeoutError as exc:
+            _cleanup(output_path)
+            raise SvcError(
+                "SVC_INFER_TIMEOUT",
+                f"YingMusic-SVC 推理超时（{timeout:g}s）",
+                details={"engine": self.id},
+            ) from exc
+        except SvcError:
+            _cleanup(output_path)
+            raise
+        except Exception as exc:  # noqa: BLE001 - 统一映射为领域错误
+            _cleanup(output_path)
+            logger.error("YingMusic-SVC inference failed: %s", exc)
+            raise SvcError(
+                "SVC_INFER_FAILED",
+                f"YingMusic-SVC 推理失败: {exc}",
+                details={"engine": self.id},
+            ) from exc
+
+        if not writes_output:
+            collected = _collect_latest_audio(collect_dir, started_at)
+            if collected is None:
+                _cleanup(output_path)
+                raise SvcError(
+                    "SVC_INFER_FAILED",
+                    f"推理完成但未在 {collect_dir} 找到新音频产物",
+                    details={"engine": self.id, "collect_dir": str(collect_dir)},
+                )
+            _move_or_convert(collected, output_path)
+
+        if not output_path.is_file():
+            _cleanup(output_path)
+            raise SvcError(
+                "SVC_INFER_FAILED",
+                f"推理完成但未找到产物: {output_path}",
+                details={"engine": self.id},
+            )
+
+        return SvcResult(
+            status="success",
+            output_filename=output_path.name,
+            audio_url=f"/api/audio-files/svc-results/{output_path.name}",
+            engine=self.id,
+        )
+
+    def _collect_dir(self, entry: Path) -> Path:
+        """固定输出目录：``<entry 同级>/outputs``。
+
+        真实 CLI 无 ``--output``，产物固定写入 ``./outputs``；适配器以
+        ``cwd=entry.parent`` 启动子进程，故收集目录与 CLI 的 CWD 一致。
+        manifest 契约（1.0）的 ``runtime`` 只有 ``venv``/``entry``，不承载该字段。
+        """
+        return entry.parent / "outputs"
+
+
+def create_engine(settings: Any | None = None) -> YingMusicEngine:
+    """工厂函数（registry 统一入口；注册表以无参方式调用）。"""
+    return YingMusicEngine(settings)
