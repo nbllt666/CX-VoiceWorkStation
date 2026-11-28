@@ -19,10 +19,12 @@ test('谱面编辑闭环：选中→时值→歌词→撤销→重做→删除',
   const version = page.getByTestId('compose-version')
   await expect(version).toContainText('v1')
 
-  // 点击第 0 行首拍位置选中第 0 个旋律音符（命中容差 0.35 拍）
+  // 点击第 0 行第 1 个音符的排版锚点选中它（命中按 VexFlow 实际 x，而不是线性拍位）
   const hit = page.getByTestId('staff-row-hit-0')
   await expect(hit).toBeVisible()
-  await hit.click({ position: { x: 50, y: 60 } })
+  const anchors = (await hit.getAttribute('data-melody-anchors')) ?? ''
+  const firstX = Number(anchors.split(',')[0]?.split(':')[1] ?? 96)
+  await hit.click({ position: { x: firstX, y: 60 } })
 
   const duration = page.getByTestId('staff-duration-select')
   await expect(duration).toBeEnabled()
@@ -55,4 +57,12 @@ test('谱面编辑闭环：选中→时值→歌词→撤销→重做→删除',
   await expect(page.getByLabel('第 0 个音符歌词')).toHaveValue('夜')
   await expect(page.getByTestId('staff-duration-select')).toBeDisabled()
   await expect(version).toContainText('v4')
+
+  // 走带 BPM 写回草稿：命令 set_bpm 成功 → 版本 +1，谱面标题 BPM 同步
+  const bpmInput = page.getByLabel('BPM')
+  await expect(bpmInput).toHaveValue('96')
+  await bpmInput.fill('90')
+  await bpmInput.blur()
+  await expect(version).toContainText('v5')
+  await expect(page.getByTestId('workspace-dockview')).toContainText('BPM 90')
 })

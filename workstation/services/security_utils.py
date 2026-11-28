@@ -10,6 +10,10 @@ from pathlib import Path
 # 相对进程 CWD 解析，启动目录不同会指向错误位置（误拒合法音频或放大允许范围）。
 _WS_ROOT = Path(__file__).resolve().parents[2]
 
+
+class UploadPathError(ValueError):
+    """上传产物白名单校验失败（可读中文原因；不携带服务端绝对路径）。"""
+
 # 训练数据目录允许的根目录
 _TRAINING_DATA_ROOT = (_WS_ROOT / "data" / "training").resolve()
 
@@ -54,4 +58,38 @@ def validate_training_data_dir(path: str) -> Path:
             f"training_data_dir must be located under {_TRAINING_DATA_ROOT}, got: {resolved}"
         )
 
+    return resolved
+
+
+def resolve_input_audio_path(audio_path: str, input_dir: str | Path) -> Path:
+    """校验「上传产物」音频路径：resolve 后必须位于 data/input 白名单根内且文件存在。
+
+    本函数是 `/api/cover/analyze`、`/api/cover/duet` 等端点的唯一白名单口径
+    （原实现只在 api/cover.py 内，duet 侧漂移为仅 is_file()，见 2026-11-28 审查 P1 #5）。
+    仅做路径判定，不抛 HTTPException——由调用方（API 层）映射为 400。
+
+    Args:
+        audio_path: 用户提供的音频路径（相对或绝对）
+        input_dir: 白名单根目录（settings.audio_upload.input_dir）
+
+    Returns:
+        resolve 后的安全路径
+
+    Raises:
+        UploadPathError: 路径为空 / 解析失败 / 越出白名单根 / 白名单内文件不存在。
+    """
+    if not str(audio_path or "").strip():
+        raise UploadPathError("audio_path 不能为空")
+    input_root = Path(input_dir).resolve()
+    try:
+        resolved = Path(audio_path).resolve()
+    except (OSError, ValueError) as e:
+        raise UploadPathError(f"非法 audio_path: {audio_path}（解析失败）") from e
+    if not resolved.is_relative_to(input_root):
+        raise UploadPathError(
+            f"audio_path 不在白名单目录内（仅允许 data/input 上传产物）: {audio_path}"
+        )
+    if not resolved.is_file():
+        # 只回显文件名，避免把服务端绝对目录结构透给客户端
+        raise UploadPathError(f"audio_path 文件不存在（白名单目录内）: {resolved.name}")
     return resolved

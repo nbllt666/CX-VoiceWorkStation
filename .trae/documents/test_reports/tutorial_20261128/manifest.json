@@ -1,0 +1,170 @@
+[
+  {
+    "name": "01-workspace-overview",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\01-workspace-overview.png",
+    "note": "作曲工作区总览（默认五面板布局）",
+    "bytes": 108148
+  },
+  {
+    "name": "02-new-draft",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\02-new-draft.png",
+    "note": "新建草稿后的空白总谱（C4 全音符占位）",
+    "bytes": 113131
+  },
+  {
+    "name": "03-layout-widen",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\03-layout-widen.png",
+    "note": "拖动竖向分隔条把谱面拉宽（比例自动保存）",
+    "bytes": 116520
+  },
+  {
+    "name": "04-note-editing",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\04-note-editing.png",
+    "note": "点击音符图形即选中，在检查器改音高 / 拍数 / 歌词",
+    "bytes": 117501
+  },
+  {
+    "name": "05-insert-note",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\05-insert-note.png",
+    "note": "点击谱面空白按拍位插入新音符",
+    "bytes": 117267
+  },
+  {
+    "name": "06-add-chords",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\06-add-chords.png",
+    "note": "在检查器新增 C / G / Am 和弦骨架（谱面顶部显示和弦标记）",
+    "bytes": 120005
+  },
+  {
+    "name": "07-add-track-form",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\07-add-track-form.png",
+    "note": "轨道面板展开「新增轨道」表单（音色 / 模式 / 节奏型）",
+    "bytes": 129553
+  },
+  {
+    "name": "08-track-arranged",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\08-track-arranged.png",
+    "note": "钢琴轨自动编排：低音区和弦自动使用低音谱号并完整可见",
+    "bytes": 128018
+  },
+  {
+    "name": "09-validate",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\09-validate.png",
+    "note": "草稿校验通过",
+    "bytes": 127166
+  },
+  {
+    "name": "10-loop-bpm",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\10-loop-bpm.png",
+    "note": "开启循环区间并把 BPM 改为 96",
+    "bytes": 128093
+  },
+  {
+    "name": "11-playing",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\11-playing.png",
+    "note": "播放中：谱面游标移动、破坏性编辑被锁定",
+    "bytes": 131540
+  },
+  {
+    "name": "12-export-midi",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\12-export-midi.png",
+    "note": "导出 MIDI（浏览器/桌面端打开下载链接）",
+    "bytes": 133221
+  },
+  {
+    "name": "13-draft-library",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\13-draft-library.png",
+    "note": "谱面面板内展开草稿库（载入 / 新建 / 导入 MusicXML）",
+    "bytes": 145374
+  },
+  {
+    "name": "14-jianpu",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\14-jianpu.png",
+    "note": "切到简谱视图：数字级数、高低音点、时值线、歌词与和弦",
+    "bytes": 126238
+  },
+  {
+    "name": "15-jianpu-edit",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\15-jianpu-edit.png",
+    "note": "简谱可编辑：点数字选中、左右拖动改拍位、上下拖动改八度",
+    "bytes": 125430
+  },
+  {
+    "name": "16-panel-hide",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\16-panel-hide.png",
+    "note": "用右上角面板开关关闭检查器（开关文字变为删除线）",
+    "bytes": 114830
+  },
+  {
+    "name": "17-panel-restore",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\17-panel-restore.png",
+    "note": "再次点击开关恢复检查器面板",
+    "bytes": 121131
+  },
+  {
+    "name": "18-last-panel-toast",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\18-last-panel-toast.png",
+    "note": "关到最后一个面板时的兜底提示",
+    "bytes": 68953
+  },
+  {
+    "name": "19-reset-layout",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\19-reset-layout.png",
+    "note": "重置布局恢复到默认五面板预设",
+    "bytes": 137518
+  },
+  {
+    "name": "20-reload-restore",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\20-reload-restore.png",
+    "note": "刷新页面后自动恢复上次编辑的草稿与布局",
+    "bytes": 125600
+  },
+  {
+    "name": "21-page-cover",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\21-page-cover.png",
+    "note": "翻唱页",
+    "bytes": 103381
+  },
+  {
+    "name": "22-page-duet",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\22-page-duet.png",
+    "note": "合唱页",
+    "bytes": 144207
+  },
+  {
+    "name": "23-page-voices",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\23-page-voices.png",
+    "note": "音色库页",
+    "bytes": 44787
+  },
+  {
+    "name": "24-page-library",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\24-page-library.png",
+    "note": "歌曲库页",
+    "bytes": 43803
+  },
+  {
+    "name": "25-page-models",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\25-page-models.png",
+    "note": "模型页",
+    "bytes": 94803
+  },
+  {
+    "name": "26-page-protocol",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\26-page-protocol.png",
+    "note": "协议页",
+    "bytes": 132852
+  },
+  {
+    "name": "27-page-settings",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\27-page-settings.png",
+    "note": "设置页",
+    "bytes": 128490
+  },
+  {
+    "name": "28-command-palette",
+    "file": "C:\\CX-VoiceWorkStation\\.trae\\documents\\test_reports\\tutorial_20261128\\28-command-palette.png",
+    "note": "Ctrl+K 打开命令面板",
+    "bytes": 137773
+  }
+]

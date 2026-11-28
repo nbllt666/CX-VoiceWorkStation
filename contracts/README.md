@@ -128,3 +128,19 @@ Python 层异常约定（.pyi）：pitch_to_midi/resolve_drum_key/arrange_events
 - 原因：作曲工作区需要轨道重命名；此前协议无对应命令，UI 只能禁用。
 - 影响：后端命令总线与 CXFC/MCP 工具描述同步（21 命令）；歌谱 v2、错误码与其余契约不变。
 - 回滚：删除枚举 `rename_track`、`definitions.args_rename_track` 与 x-notes 条目，版本回 1.0.0。
+
+- `command-protocol.schema.json`：**1.1.0 → 1.2.0（MINOR，只增不改）**。`rename_track` 的 `track_id` 语义扩展为「伴奏轨 id 或 `"melody"`」；`track_id="melody"` 时改写 `score.melody_name`，同名重复仍为空操作；未知 id 继续报 `TRACK_NOT_FOUND`。
+- `score-v2.schema.json`：**2.0.0 → 2.1.0（MINOR，只增不改）**。新增可选属性 `melody_name`（`string`，`minLength=1`，无默认值；缺省视为「主旋律」）。不参与必填校验，不改变既有字段与迁移语义。
+- 原因：真实创作流程中主旋律名为固定「主旋律」，用户无法命名；且长标题/多角色作品需要区分主唱。改名走既有 `rename_track` 命令，故无需新增命令或错误码。
+- 影响：后端 `workstation/music/score.py` 内嵌 schema 与 `draft_registry._cmd_rename_track`、CXFC 工具描述、前端 `Score` 类型 / 轨道面板 / Mock 同步；`tests/test_score.py` 的契约逐字比对守护两处副本一致。
+- 回滚：删除 `melody_name` 属性与 `track_id="melody"` 分支，版本回退至 1.1.0 / 2.0.0。
+
+## 变更注记（2026-11-28，s0601，第二轮）
+
+- **版本**：`command-protocol.schema.json` 1.3.0 → **1.4.0**；`workstation-config.schema.json` 1.2.0 → **1.2.1**。
+- **变更内容**：
+  - `args_submit_draft` 新增 4 个可选字段 `engine` / `voice_ref_id` / `reference_audio_path` / `voice_bank`（MINOR，只增不改）；`engine` 由服务端映射为流水线形参 `svc_engine`。
+  - `server.cors_origins` 默认值移除 `"null"`（PATCH，仅默认值；字段与类型不变）。
+- **变更原因**：作曲页提交合成时携带引擎与音色参数，旧 `args_submit_draft` + 注册表白名单会丢弃这些参数导致通道错配；`"null"` 是沙箱 iframe / `file://` 页面的 Origin，在无鉴权前提下等于向任意网页开放本机 API。
+- **影响范围**：`workstation/music/draft_registry.py`（`_SUBMIT_PARAM_MAP`）、`workstation/config.py`、`config.default.json`、`tests/test_draft_registry.py`、`tests/test_config_contract.py`；前端 `SynthesizeParams` 已含对应键，无需改调用形状。
+- **回滚锚点**：删除 4 个新增字段、`_SUBMIT_PARAM_MAP` 还原为 5 键白名单，版本回 1.3.0；`cors_origins` 三处默认值恢复 `"null"`，版本回 1.2.0。回滚后 P0-1/P0-4 重新开放。

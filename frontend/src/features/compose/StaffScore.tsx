@@ -1,10 +1,10 @@
 /**
- * StaffScore：VexFlow 受控渲染的总谱。
+ * StaffScore：VexFlow 受控渲染的总谱（五线谱 / 简谱双视图）。
  *
- * - 主旋律置顶（和弦标记 + 逐字歌词），伴奏轨纵向堆叠
- * - 行级分段渲染 + 横向滚动 + 缩放（0.7–1.8）
- * - 点击空白按拍位插入音符；点击/拖动音符发出命令映射回调
- * - 歌词在行内直接编辑（失焦 / Enter 提交）
+ * - 主旋律置顶（和弦标记 + 逐字歌词），伴奏轨纵向堆叠（同拍事件合并为和弦）
+ * - 谱号按实际音高自动选择，行高按加线数量扩张，低音区不会被裁掉
+ * - 命中测试用 VexFlow 排版后的真实 x：点音符头=选中，点空白=按拍位插入
+ * - 简谱视图由 JianpuScore 承担，共用同一套回调（可编辑）
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
@@ -12,6 +12,7 @@ import {
   Accidental,
   Annotation,
   Formatter,
+  GhostNote,
   Renderer,
   Stave,
   StaveNote,
@@ -23,31 +24,56 @@ import type { Selection } from '@/stores/composerStore'
 import { cn } from '@/lib/cn'
 import { useI18n } from '@/i18n'
 import {
-  beatAtX,
   buildScoreRows,
   DEFAULT_BEATS_PER_ROW,
   drumKeyFromY,
-  findNoteIndexAtBeat,
-  pitchFromY,
-  xForBeat,
 } from './music/scoreLayout'
 import type { ScoreRow } from './music/scoreLayout'
-import { drumPitchToPitchName, durationFromBeats, parsePitch, toVexKey } from './music/pitch'
+import {
+  durationFromBeats,
+  drumPitchToPitchName,
+  parsePitch,
+  toVexKey,
+} from './music/pitch'
+import {
+  bandAtY,
+  beatToX,
+  computeRowLayout,
+  ghostBeatsPlan,
+  groupTrackEvents,
+  mergeTicksByBeat,
+  noteAtPoint,
+  pitchForY,
+  xToBeat,
+  xToBeatWithTicks,
+} from './staffLayout'
+import type { NoteAnchor, RowLayout, StaffGeometry } from './staffLayout'
+import { JianpuScore } from './JianpuScore'
 
 const NOTE_LEFT = 44
 const NOTE_RIGHT_PAD = 36
-const MELODY_TOP = 26
-const MELODY_BLOCK = 100
-const TRACK_BLOCK = 82
-const ROW_TOP_PAD = 18
-const ROW_BOTTOM_PAD = 10
-const MELODY_CLICK_TOP = 8
-const MELODY_CLICK_HEIGHT = 66
-const TRACK_CLICK_TOP_OFFSET = 12
-const TRACK_CLICK_HEIGHT = 56
 const BEAT_PX = 56
+const VIEW_STORAGE_KEY = 'vws.score.view'
 
-const INSERT_BEATS: Array<{ value: number; key: 'compose.durationWhole' | 'compose.durationHalf' | 'compose.durationQuarter' | 'compose.durationEighth' | 'compose.durationSixteenth' }> = [
+type ScoreView = 'staff' | 'jianpu'
+
+function readStoredView(): ScoreView {
+  try {
+    return window.localStorage.getItem(VIEW_STORAGE_KEY) === 'jianpu' ? 'jianpu' : 'staff'
+  } catch {
+    return 'staff'
+  }
+}
+
+const INSERT_BEATS: Array<{
+  value: number
+  key:
+    | 'compose.durationWhole'
+    | 'compose.durationHalf'
+    | 'compose.durationQuarter'
+    | 'compose.durationEighth'
+    | 'compose.durationSixteenth'
+}> = [
   { value: 4, key: 'compose.durationWhole' },
   { value: 2, key: 'compose.durationHalf' },
   { value: 1, key: 'compose.durationQuarter' },
@@ -93,6 +119,38 @@ export interface StaffScoreProps {
   onEditLyric: (noteIndex: number, lyric: string) => void
 }
 
+/**
+ * 把「音符序列 + 补白」组装成声部：补白用幽灵音符占位，
+ * 使音符的横向位置与实际拍位一致（否则短声部会被拉伸到整行）。
+ */
+function buildVoice(
+  tickables: Array<{ node: StaveNote | GhostNote; beat: number }>,
+  totalBeats: number,
+  cursor: number,
+): Voice {
+  const voice = new Voice({ numBeats: Math.max(1, totalBeats), beatValue: 4 })
+  voice.setMode(Voice.Mode.SOFT)
+  let beat = cursor
+  ghostBeatsPlan(totalBeats - cursor).forEach((value) => {
+    tickables.push({ node: new GhostNote({ duration: durationFromBeats(value) }), beat })
+    beat += value
+  })
+  voice.addTickables(tickables.map((item) => item.node))
+  return voice
+}
+
+function accidentalOf(pitch: string): string | null {
+  const parsed = parsePitch(pitch)
+  if (!parsed || !parsed.accidental) return null
+  return parsed.accidental
+}
+
+function styleNote(note: StaveNote, selected: boolean): void {
+  if (selected) {
+    note.setStyle({ fillStyle: '#5a9eff', strokeStyle: '#5a9eff' })
+  }
+}
+
 export function StaffScore({
   score,
   selection,
@@ -111,9 +169,20 @@ export function StaffScore({
   const { t } = useI18n()
   const [zoom, setZoom] = useState(1)
   const [insertBeats, setInsertBeats] = useState(1)
+  const [view, setView] = useState<ScoreView>(readStoredView)
   const rows = useMemo(() => buildScoreRows(score, beatsPerRow), [score, beatsPerRow])
+  const layouts = useMemo(() => rows.map((row) => computeRowLayout(row)), [rows])
   const rowRefs = useRef<Record<number, HTMLDivElement | null>>({})
   const lastFollowRowRef = useRef<number | null>(null)
+
+  const changeView = (next: ScoreView) => {
+    setView(next)
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, next)
+    } catch {
+      // 本地存储不可用时仅本会话生效
+    }
+  }
 
   const changeZoom = (delta: number) => {
     setZoom((value) => Math.min(1.8, Math.max(0.7, Math.round((value + delta) * 10) / 10)))
@@ -142,6 +211,30 @@ export function StaffScore({
   return (
     <div className="flex min-h-0 flex-col gap-2" aria-label={t('compose.score')}>
       <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2/50 px-2 py-1.5 text-[11px]">
+        <span
+          className="flex items-center gap-0.5 rounded border border-border p-0.5"
+          role="group"
+          aria-label={t('compose.viewLabel')}
+        >
+          {(['staff', 'jianpu'] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              data-testid={`score-view-${item}`}
+              aria-pressed={view === item}
+              onClick={() => changeView(item)}
+              className={cn(
+                'rounded px-1.5 py-0.5 text-[10px] transition-colors',
+                view === item
+                  ? 'bg-accent/15 font-medium text-accent'
+                  : 'text-muted hover:bg-surface-3 hover:text-fg',
+              )}
+            >
+              {t(item === 'staff' ? 'compose.viewStaff' : 'compose.viewJianpu')}
+            </button>
+          ))}
+        </span>
+
         <span className="flex items-center gap-1">
           <button
             type="button"
@@ -209,46 +302,68 @@ export function StaffScore({
         </label>
 
         <span className="ml-auto text-[10px] text-muted/80">
-          {disabled ? t('compose.playingLocked') : t('compose.staffHint')}
+          {disabled
+            ? t('compose.playingLocked')
+            : view === 'jianpu'
+              ? t('compose.jianpuHint')
+              : t('compose.staffHint')}
         </span>
       </div>
 
-      <div
-        className="min-h-0 flex-1 overflow-x-auto overflow-y-auto rounded-md border border-border bg-surface"
-        data-testid="staff-scroll"
-      >
-        {rows.map((row) => {
-          const width = Math.max(560, row.beats * BEAT_PX) * zoom
-          return (
-            <ScoreRowView
-              key={`${row.index}-${row.start}`}
-              row={row}
-              width={width}
-              zoom={zoom}
-              timeSignature={score.time_signature ?? '4/4'}
-              selection={selection}
-              beat={beat}
-              insertBeats={insertBeats}
-              disabled={disabled}
-              onSeek={onSeek}
-              registerRef={(element) => {
-                rowRefs.current[row.index] = element
-              }}
-              onSelectNote={onSelectNote}
-              onSelectChord={onSelectChord}
-              onAddNote={onAddNote}
-              onMoveNote={onMoveNote}
-              onEditLyric={onEditLyric}
-            />
-          )
-        })}
-      </div>
+      {view === 'jianpu' ? (
+        <JianpuScore
+          score={score}
+          selection={selection}
+          beat={beat}
+          zoom={zoom}
+          insertBeats={insertBeats}
+          disabled={disabled}
+          onSelectNote={onSelectNote}
+          onSelectChord={onSelectChord}
+          onAddNote={onAddNote}
+          onMoveNote={onMoveNote}
+          onEditLyric={onEditLyric}
+        />
+      ) : (
+        <div
+          className="min-h-0 flex-1 overflow-x-auto overflow-y-auto rounded-md border border-border bg-surface"
+          data-testid="staff-scroll"
+        >
+          {rows.map((row) => {
+            const width = Math.max(560, row.beats * BEAT_PX) * zoom
+            return (
+              <ScoreRowView
+                key={`${row.index}-${row.start}`}
+                row={row}
+                layout={layouts[row.index]}
+                width={width}
+                zoom={zoom}
+                timeSignature={score.time_signature ?? '4/4'}
+                selection={selection}
+                beat={beat}
+                insertBeats={insertBeats}
+                disabled={disabled}
+                onSeek={onSeek}
+                registerRef={(element) => {
+                  rowRefs.current[row.index] = element
+                }}
+                onSelectNote={onSelectNote}
+                onSelectChord={onSelectChord}
+                onAddNote={onAddNote}
+                onMoveNote={onMoveNote}
+                onEditLyric={onEditLyric}
+              />
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
 
 interface ScoreRowViewProps {
   row: ScoreRow
+  layout: RowLayout
   width: number
   zoom: number
   timeSignature: string
@@ -273,16 +388,9 @@ interface DragState {
   moved: boolean
 }
 
-function rowHeight(row: ScoreRow): number {
-  return ROW_TOP_PAD + MELODY_BLOCK + row.tracks.length * TRACK_BLOCK + ROW_BOTTOM_PAD
-}
-
-function trackStaveTop(index: number): number {
-  return ROW_TOP_PAD + MELODY_BLOCK + index * TRACK_BLOCK
-}
-
 function ScoreRowView({
   row,
+  layout,
   width,
   zoom,
   timeSignature,
@@ -301,18 +409,24 @@ function ScoreRowView({
   const { t } = useI18n()
   const vexRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<DragState | null>(null)
-  const noteWidth = Math.max(120, width - NOTE_LEFT - NOTE_RIGHT_PAD)
-  const height = rowHeight(row)
+  const [geometry, setGeometry] = useState<StaffGeometry | null>(null)
+  const staveWidth = Math.max(160, width - NOTE_LEFT - NOTE_RIGHT_PAD)
+  const height = layout.height
 
   useEffect(() => {
     if (!vexRef.current) return
     try {
-      drawRow(vexRef.current, row, width, timeSignature, selection)
-    } catch {
-      // 测试环境 / 字体缺失时保持行容器可用（交互层与渲染层解耦）
+      const geo = drawRow(vexRef.current, row, layout, staveWidth, height, timeSignature, selection)
+      setGeometry(geo)
+    } catch (error) {
+      // 渲染失败时退化为线性近似，保证谱面仍可查看（开发态给出提示便于排障）
+      if (import.meta.env.DEV) {
+        console.warn('[StaffScore] 谱面渲染失败，已回退线性命中：', error)
+      }
       vexRef.current.innerHTML = ''
+      setGeometry(null)
     }
-  }, [row, width, timeSignature, selection])
+  }, [row, layout, staveWidth, height, timeSignature, selection])
 
   const localPoint = (event: ReactPointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
@@ -323,28 +437,21 @@ function ScoreRowView({
     }
   }
 
-  const trackPitchAt = (trackIndex: number, y: number): string => {
-    const track = row.tracks[trackIndex]
-    const top = trackStaveTop(trackIndex) + TRACK_CLICK_TOP_OFFSET
-    if (track.isPercussion) return drumKeyFromY(y, top, TRACK_CLICK_HEIGHT)
-    return pitchFromY(y, top, TRACK_CLICK_HEIGHT)
-  }
-
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const { x, y } = localPoint(event)
-    const targetBeat = beatAtX(x, NOTE_LEFT, noteWidth, row)
+    const zone = bandAtY(layout, y)
 
-    if (y < MELODY_TOP + MELODY_BLOCK) {
-      const noteIndex = findNoteIndexAtBeat(row.melody, targetBeat)
-      if (noteIndex !== null) {
-        onSelectNote('melody', noteIndex)
+    if (zone === 'melody') {
+      const anchor = noteAtPoint(geometry?.melodyNotes, x)
+      if (anchor) {
+        onSelectNote('melody', anchor.index)
         if (!disabled) {
-          dragRef.current = { trackId: 'melody', noteIndex, startX: x, startY: y, moved: false }
+          dragRef.current = { trackId: 'melody', noteIndex: anchor.index, startX: x, startY: y, moved: false }
           event.currentTarget.setPointerCapture?.(event.pointerId)
         }
         return
       }
-      // 播放中：空白点击只定位，不新增
+      const targetBeat = xToBeat(x, geometry, row)
       if (disabled) {
         onSeek?.(targetBeat)
         return
@@ -352,37 +459,44 @@ function ScoreRowView({
       onAddNote({
         trackId: 'melody',
         beat: targetBeat,
-        pitch: pitchFromY(y, MELODY_CLICK_TOP, MELODY_CLICK_HEIGHT),
+        pitch: pitchForY(y, layout.melody),
         beats: insertBeats,
       })
       return
     }
 
-    const trackIndex = Math.floor((y - MELODY_TOP - MELODY_BLOCK) / TRACK_BLOCK)
-    const track = row.tracks[trackIndex]
-    if (!track) return
-    const noteIndex = findNoteIndexAtBeat(
-      track.events.map((event) => ({ index: event.index, start: event.offset })),
-      targetBeat,
-    )
-    if (noteIndex !== null) {
-      onSelectNote(track.id, noteIndex)
-      if (!disabled) {
-        dragRef.current = { trackId: track.id, noteIndex, startX: x, startY: y, moved: false }
-        event.currentTarget.setPointerCapture?.(event.pointerId)
+    if (typeof zone === 'number') {
+      const track = row.tracks[zone]
+      const band = layout.tracks[zone]
+      if (!track || !band) return
+      const anchor = noteAtPoint(geometry?.trackNotes[track.id], x)
+      if (anchor) {
+        onSelectNote(track.id, anchor.index)
+        if (!disabled) {
+          dragRef.current = { trackId: track.id, noteIndex: anchor.index, startX: x, startY: y, moved: false }
+          event.currentTarget.setPointerCapture?.(event.pointerId)
+        }
+        return
       }
-      return
+      const targetBeat = xToBeatWithTicks(
+        x,
+        geometry?.trackTicks[track.id],
+        geometry?.area ?? { left: 0, width: 0 },
+        row,
+      )
+      if (disabled) {
+        onSeek?.(targetBeat)
+        return
+      }
+      onAddNote({
+        trackId: track.id,
+        beat: targetBeat,
+        pitch: track.isPercussion
+          ? drumKeyFromY(y, band.top + 10, Math.max(20, band.height - 20))
+          : pitchForY(y, band),
+        beats: insertBeats,
+      })
     }
-    if (disabled) {
-      onSeek?.(targetBeat)
-      return
-    }
-    onAddNote({
-      trackId: track.id,
-      beat: targetBeat,
-      pitch: trackPitchAt(trackIndex, y),
-      beats: insertBeats,
-    })
   }
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -397,19 +511,32 @@ function ScoreRowView({
     dragRef.current = null
     if (!drag || !drag.moved) return
     const { x, y } = localPoint(event)
-    const targetBeat = beatAtX(x, NOTE_LEFT, noteWidth, row)
+    const ticks = drag.trackId === 'melody' ? geometry?.ticks : geometry?.trackTicks[drag.trackId]
+    const targetBeat = xToBeatWithTicks(x, ticks, geometry?.area ?? { left: 0, width: 0 }, row)
     let pitch: string | undefined
     if (drag.trackId === 'melody') {
-      pitch = pitchFromY(y, MELODY_CLICK_TOP, MELODY_CLICK_HEIGHT)
+      pitch = pitchForY(y, layout.melody)
     } else {
       const trackIndex = row.tracks.findIndex((item) => item.id === drag.trackId)
-      if (trackIndex >= 0) pitch = trackPitchAt(trackIndex, y)
+      const band = trackIndex >= 0 ? layout.tracks[trackIndex] : undefined
+      if (band && !row.tracks[trackIndex].isPercussion) pitch = pitchForY(y, band)
     }
     onMoveNote({ trackId: drag.trackId, noteIndex: drag.noteIndex, beat: targetBeat, pitch })
   }
 
   const playheadX =
-    beat >= row.start && beat <= row.end ? xForBeat(beat, NOTE_LEFT, noteWidth, row) : null
+    beat >= row.start && beat <= row.end ? beatToX(beat, geometry, row) : null
+
+  const anchorsAttr = geometry
+    ? geometry.melodyNotes.map((note) => `${note.index}:${Math.round(note.x)}`).join(',')
+    : ''
+  const trackAnchorsAttr = geometry
+    ? Object.entries(geometry.trackNotes)
+        .flatMap(([trackId, notes]) =>
+          notes.map((note) => `${trackId},${note.index},${Math.round(note.x)}`),
+        )
+        .join(';')
+    : ''
 
   return (
     <div
@@ -418,6 +545,8 @@ function ScoreRowView({
       style={{ width, minHeight: height }}
       data-testid={`score-row-${row.index}`}
       data-disabled={disabled || undefined}
+      data-clefs={[layout.melody.clef, ...layout.tracks.map((band) => band.clef)].join(',')}
+      data-row-height={Math.round(height)}
     >
       <div className="absolute left-1 top-1 text-[10px] font-mono text-muted/70">
         {row.index + 1}
@@ -436,7 +565,7 @@ function ScoreRowView({
                   ? 'border-accent bg-accent/15 text-accent'
                   : 'border-border bg-surface-2 text-muted hover:text-fg',
               )}
-              style={{ left: xForBeat(chord.start, NOTE_LEFT, noteWidth, row) }}
+              style={{ left: beatToX(chord.start, geometry, row) }}
               aria-label={t('compose.chordChip', { chord: chord.chord, index: chord.index })}
               onClick={() => onSelectChord(chord.index)}
             >
@@ -451,6 +580,10 @@ function ScoreRowView({
         tabIndex={0}
         aria-label={t('compose.staffRow', { row: row.index + 1 })}
         data-testid={`staff-row-hit-${row.index}`}
+        data-note-left={geometry ? Math.round(geometry.area.left) : undefined}
+        data-note-width={geometry ? Math.round(geometry.area.width) : undefined}
+        data-melody-anchors={anchorsAttr || undefined}
+        data-track-anchors={trackAnchorsAttr || undefined}
         className="absolute inset-0 cursor-crosshair focus:outline-none"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -500,42 +633,51 @@ function ScoreRowView({
   )
 }
 
-function accidentalOf(pitch: string): string | null {
-  const parsed = parsePitch(pitch)
-  if (!parsed || !parsed.accidental) return null
-  return parsed.accidental
-}
-
-function styleNote(note: StaveNote, selected: boolean): void {
-  if (selected) {
-    note.setStyle({ fillStyle: '#5a9eff', strokeStyle: '#5a9eff' })
-  }
-}
-
+/**
+ * 绘制一行：主旋律 + 各伴奏轨；返回拍位/音符的真实 x 锚点供命中与指针使用。
+ */
 function drawRow(
   container: HTMLDivElement,
   row: ScoreRow,
-  width: number,
+  layout: RowLayout,
+  staveWidth: number,
+  height: number,
   timeSignature: string,
   selection: Selection,
-): void {
+): StaffGeometry {
   container.innerHTML = ''
-  const height = rowHeight(row)
   const renderer = new Renderer(container, Renderer.Backends.SVG)
-  renderer.resize(Math.max(320, width), height)
+  renderer.resize(Math.max(320, staveWidth + NOTE_LEFT + NOTE_RIGHT_PAD), height)
   const ctx = renderer.getContext()
   ctx.setFont('Arial', 9)
-  const staveWidth = Math.max(160, width - NOTE_LEFT - NOTE_RIGHT_PAD)
 
-  const melodyStave = new Stave(NOTE_LEFT, ROW_TOP_PAD + 12, staveWidth)
-  melodyStave.addClef('treble').addTimeSignature(timeSignature)
+  const melodyStave = new Stave(NOTE_LEFT, layout.melody.staveTop, staveWidth)
+  const melodyClef =
+    layout.melody.clef === 'percussion' ? 'percussion' : layout.melody.clef
+  melodyStave.addClef(melodyClef).addTimeSignature(timeSignature)
   melodyStave.setContext(ctx).draw()
 
-  const notes: StaveNote[] = row.melody.map((note) => {
+  const noteStart = melodyStave.getNoteStartX()
+  const noteEnd = melodyStave.getNoteEndX()
+  const area = {
+    left: noteStart,
+    width: Math.max(60, noteEnd - noteStart),
+  }
+  const geometry: StaffGeometry = {
+    ticks: [],
+    trackTicks: {},
+    melodyNotes: [],
+    trackNotes: {},
+    area,
+  }
+
+  const melodyTickables: Array<{ node: StaveNote | GhostNote; beat: number; index?: number }> = []
+  let cursor = 0
+  row.melody.forEach((note) => {
     const vexNote = new StaveNote({
       keys: [toVexKey(note.pitch)],
       duration: durationFromBeats(note.beats),
-      clef: 'treble',
+      clef: melodyClef,
     })
     const accidental = accidentalOf(note.pitch)
     if (accidental) vexNote.addModifier(new Accidental(accidental), 0)
@@ -553,45 +695,134 @@ function drawRow(
       vexNote.addModifier(lyric, 0)
     }
     styleNote(vexNote, selection.trackId === 'melody' && selection.noteIndex === note.index)
-    return vexNote
+    melodyTickables.push({ node: vexNote, beat: cursor, index: note.index })
+    cursor += note.beats
   })
 
-  if (notes.length > 0) {
-    const voice = new Voice({ numBeats: Math.max(1, row.beats), beatValue: 4 })
-    voice.setMode(Voice.Mode.SOFT)
-    voice.addTickables(notes)
-    new Formatter().joinVoices([voice]).format([voice], Math.max(80, staveWidth - 48))
-    voice.draw(ctx, melodyStave)
+  interface TrackPart {
+    track: ScoreRow['tracks'][number]
+    band: (typeof layout.tracks)[number]
+    stave: Stave
+    tickables: Array<{
+      node: StaveNote | GhostNote
+      beat: number
+      index?: number
+      indices?: number[]
+    }>
+    voice: Voice
   }
 
-  row.tracks.forEach((track, trackIndex) => {
-    const top = trackStaveTop(trackIndex)
-    const clef = track.isPercussion
-      ? 'percussion'
-      : track.program >= 32 && track.program <= 47
-        ? 'bass'
-        : 'treble'
-    const trackStave = new Stave(NOTE_LEFT, top, staveWidth)
-    trackStave.addClef(clef)
-    trackStave.setContext(ctx).draw()
+  const voices: Voice[] = []
+  let melodyVoice: Voice | null = null
+  if (melodyTickables.length > 0) {
+    melodyVoice = buildVoice(melodyTickables, row.beats, cursor)
+    voices.push(melodyVoice)
+  }
 
-    if (track.events.length === 0) return
-    const trackNotes = track.events.map((event) => {
-      const pitchName = track.isPercussion ? drumPitchToPitchName(event.pitch) : event.pitch
+  const trackParts: TrackPart[] = []
+  row.tracks.forEach((track, trackIndex) => {
+    const band = layout.tracks[trackIndex]
+    if (!band) return
+    const clef = band.clef
+    const stave = new Stave(NOTE_LEFT, band.staveTop, staveWidth)
+    stave.addClef(clef)
+    // 与主旋律共用音符区起点：否则谱号宽度差会让伴奏谱表的拍位整体偏移
+    stave.setNoteStartX(noteStart)
+    stave.setContext(ctx).draw()
+
+    const groups = groupTrackEvents(track.events)
+    const tickables: TrackPart['tickables'] = []
+    let trackCursor = 0
+    groups.forEach((group) => {
+      const relativeOffset = group.offset - row.start
+      if (relativeOffset - trackCursor > 1e-6) {
+        ghostBeatsPlan(relativeOffset - trackCursor).forEach((value) => {
+          tickables.push({ node: new GhostNote({ duration: durationFromBeats(value) }), beat: trackCursor })
+          trackCursor += value
+        })
+      }
+      const keys = group.pitches.map((pitch) =>
+        toVexKey(track.isPercussion ? drumPitchToPitchName(pitch) : pitch),
+      )
       const vexNote = new StaveNote({
-        keys: [toVexKey(pitchName)],
-        duration: durationFromBeats(event.beats),
+        keys,
+        duration: durationFromBeats(group.beats),
         clef,
       })
-      const accidental = track.isPercussion ? null : accidentalOf(pitchName)
-      if (accidental) vexNote.addModifier(new Accidental(accidental), 0)
-      styleNote(vexNote, selection.trackId === track.id && selection.noteIndex === event.index)
-      return vexNote
+      if (!track.isPercussion) {
+        group.pitches.forEach((pitch, keyIndex) => {
+          const accidental = accidentalOf(pitch)
+          if (accidental) vexNote.addModifier(new Accidental(accidental), keyIndex)
+        })
+      }
+      const selected =
+        selection.trackId === track.id &&
+        selection.noteIndex !== null &&
+        group.indices.includes(selection.noteIndex)
+      styleNote(vexNote, selected)
+      tickables.push({
+        node: vexNote,
+        beat: relativeOffset,
+        index: group.indices[0],
+        indices: group.indices,
+      })
+      trackCursor += group.beats
     })
-    const voice = new Voice({ numBeats: Math.max(1, row.beats), beatValue: 4 })
-    voice.setMode(Voice.Mode.SOFT)
-    voice.addTickables(trackNotes)
-    new Formatter().joinVoices([voice]).format([voice], Math.max(80, staveWidth - 48))
-    voice.draw(ctx, trackStave)
+
+    if (tickables.length === 0) return
+    const voice = buildVoice(tickables, row.beats, trackCursor)
+    voices.push(voice)
+    trackParts.push({ track, band, stave, tickables, voice })
   })
+
+  // 所有声部一起排版：同一拍在不同谱表上共享 tick 上下文 → 音符与播放指针对齐
+  if (voices.length > 0) {
+    const formatter = new Formatter()
+    formatter.joinVoices(voices).format(voices, Math.max(80, area.width))
+  }
+  if (melodyVoice) {
+    melodyVoice.draw(ctx, melodyStave)
+    melodyTickables.forEach(({ node, beat, index }) => {
+      const x = node.getAbsoluteX()
+      geometry.ticks.push({ beat, x })
+      if (index !== undefined) {
+        const ys = node instanceof StaveNote ? node.getYs() : []
+        geometry.melodyNotes.push({
+          index,
+          beat,
+          x,
+          y: ys[0] ?? layout.melody.staveTop + layout.melody.staveHeight / 2,
+        })
+      }
+    })
+  }
+
+  trackParts.forEach(({ track, band, stave, tickables, voice }) => {
+    voice.draw(ctx, stave)
+    const anchors: NoteAnchor[] = []
+    const trackTicks: StaffGeometry['trackTicks'][string] = []
+    tickables.forEach(({ node, beat, index, indices }) => {
+      const x = node.getAbsoluteX()
+      trackTicks.push({ beat, x })
+      if (index === undefined) return
+      const ys = node instanceof StaveNote ? node.getYs() : []
+      const y = ys[0] ?? band.staveTop + band.staveHeight / 2
+      ;(indices ?? [index]).forEach((eventIndex) => {
+        anchors.push({ index: eventIndex, beat, x, y })
+      })
+    })
+    geometry.trackTicks[track.id] = trackTicks
+    geometry.trackNotes[track.id] = anchors
+  })
+
+  // 合并各谱表的真实拍位锚点：同一拍优先用真实音符位置，播放指针/和弦标记不再被单条声部带偏
+  const allTicks = [
+    ...geometry.ticks,
+    ...Object.values(geometry.trackTicks).flat(),
+  ]
+  if (allTicks.length > 0) {
+    geometry.ticks = mergeTicksByBeat(allTicks)
+  }
+
+  return geometry
 }

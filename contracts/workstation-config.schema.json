@@ -1,11 +1,11 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://cxo.local/voiceworkstation/workstation-config.schema.json",
-  "$comment": "workstation-config.schema.json @version 1.2.0",
+  "$comment": "workstation-config.schema.json @version 1.2.1",
   "title": "VoiceWorkStation 配置契约 v1.2",
   "description": "覆盖 config.default.json 全部 17 段（server/sovits_svc/svc/audio_upload/music/cxfc/separation/cover_analysis/mcp/protocols/events/projects/audio_edit/voice_library/desktop/updater/enginepack），键名蛇形，每个字段携带 default。",
-  "x-version": "1.2.0",
-  "x-changelog": "1.0.0 初版：对齐 config.default.json 全段字段与默认值；配置加载缺失字段自动补全。\n1.1.0 MINOR（只增）：新增 svc（默认引擎/引擎根/三引擎参数）、voice_library、desktop、updater、enginepack 五段；既有 12 段字段不变；sovits_svc 段保留为兼容来源。\n1.2.0 MINOR（只增）：enginepack 新增 require_signature（默认 true，未签名引擎包 fail-closed；显式 --allow-unsigned 才放行）。",
+  "x-version": "1.2.1",
+  "x-changelog": "1.0.0 初版：对齐 config.default.json 全段字段与默认值；配置加载缺失字段自动补全。\n1.1.0 MINOR（只增）：新增 svc（默认引擎/引擎根/三引擎参数）、voice_library、desktop、updater、enginepack 五段；既有 12 段字段不变；sovits_svc 段保留为兼容来源。\n1.2.0 MINOR（只增）：enginepack 新增 require_signature（默认 true，未签名引擎包 fail-closed；显式 --allow-unsigned 才放行）。\n1.2.1 PATCH（默认值调整）：server.cors_origins 默认值移除 \"null\"（任意网页可得的 Origin，叠加无鉴权即为越权入口）；仅默认值变化，字段与类型不变。",
   "type": "object",
   "required": [
     "server",
@@ -62,10 +62,9 @@
             "http://localhost:3100",
             "http://127.0.0.1:3100",
             "http://localhost:5173",
-            "http://127.0.0.1:5173",
-            "null"
+            "http://127.0.0.1:5173"
           ],
-          "description": "CORS 白名单（禁止通配 *）"
+          "description": "CORS 白名单（禁止通配 *；禁止 \"null\"——沙箱 iframe 与 file:// 页面的 Origin）"
         }
       }
     },

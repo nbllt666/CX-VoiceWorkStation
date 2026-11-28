@@ -1,0 +1,28 @@
+{
+  "draftId": "6aabb2d59b9b4b8a9037198c0dc91302",
+  "chords": 4,
+  "melody": [
+    {
+      "pitch": "G#3",
+      "beats": 1,
+      "lyric": ""
+    }
+  ],
+  "tracks": [
+    {
+      "program": 0,
+      "volume": 100,
+      "events": 12
+    },
+    {
+      "program": -1,
+      "volume": 80,
+      "events": 2
+    }
+  ],
+  "reloadRestored": true,
+  "reloadLyricVisible": true,
+  "lastNoteGuard": true,
+  "rawI18nKeys": [],
+  "consoleErrors": []
+}

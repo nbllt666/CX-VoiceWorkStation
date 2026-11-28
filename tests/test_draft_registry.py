@@ -430,6 +430,45 @@ class TestTrackCommands:
         assert track["volume"] == 80
         assert track["pan"] == 100
 
+    def test_set_bpm(self):
+        did = _create(_seed_score())
+        r = _exec(did, "set_bpm", draft_id=did, bpm=96)
+        assert r["success"] is True
+        assert r["snapshot"]["bpm"] == 96
+        assert r["changed_paths"] == ["bpm"]
+        assert r["version"] == 1
+
+    def test_set_bpm_same_value_is_noop(self):
+        """与当前 BPM 相同=空操作成功（幂等），version 不增、changed_paths 为空"""
+        did = _create(_seed_score())
+        r = _exec(did, "set_bpm", draft_id=did, bpm=120)
+        assert r["success"] is True
+        assert r["version"] == 0
+        assert r["changed_paths"] == []
+
+    def test_set_bpm_invalid_value_rejected(self):
+        did = _create(_seed_score())
+        r = _exec(did, "set_bpm", draft_id=did, bpm=0)
+        assert r["success"] is False
+        assert r["error"]["code"] == "COMMAND_ARGS_INVALID"
+
+    def test_set_bpm_upper_bound_accepted(self):
+        """契约上限 400 可接受；越界（401）拒绝"""
+        did = _create(_seed_score())
+        r = _exec(did, "set_bpm", draft_id=did, bpm=400)
+        assert r["success"] is True
+        assert r["snapshot"]["bpm"] == 400
+        r2 = _exec(did, "set_bpm", draft_id=did, bpm=401)
+        assert r2["success"] is False
+        assert r2["error"]["code"] == "COMMAND_ARGS_INVALID"
+
+    def test_set_bpm_undo_restores_old_value(self):
+        did = _create(_seed_score())
+        _exec(did, "set_bpm", draft_id=did, bpm=90)
+        r = _exec(did, "undo", draft_id=did)
+        assert r["success"] is True
+        assert r["snapshot"]["bpm"] == 120
+
     def test_rename_track(self):
         did = _create(_seed_score())
         r = _exec(did, "add_track", draft_id=did, name="钢琴", program=0, mode="manual")
@@ -474,6 +513,31 @@ class TestTrackCommands:
         assert undo["snapshot"]["accompaniment_tracks"][0]["name"] == "钢琴"
         redo = _exec(did, "redo", draft_id=did)
         assert redo["snapshot"]["accompaniment_tracks"][0]["name"] == "电钢琴"
+
+    def test_rename_melody(self):
+        """主旋律经 track_id=melody 写入 score.melody_name"""
+        did = _create(_seed_score())
+        r = _exec(did, "rename_track", draft_id=did, track_id="melody", name="主唱")
+        assert r["success"] is True
+        assert r["snapshot"]["melody_name"] == "主唱"
+        assert r["changed_paths"] == ["melody_name"]
+        assert r["version"] == 1
+
+    def test_rename_melody_default_name_is_noop(self):
+        """缺省 melody_name 视为「主旋律」：改回默认名=空操作，不写入字段"""
+        did = _create(_seed_score())
+        r = _exec(did, "rename_track", draft_id=did, track_id="melody", name="主旋律")
+        assert r["success"] is True
+        assert r["version"] == 0
+        assert "melody_name" not in r["snapshot"]
+
+    def test_rename_melody_undo(self):
+        """主旋律改名可撤销：undo 后 melody_name 消失"""
+        did = _create(_seed_score())
+        _exec(did, "rename_track", draft_id=did, track_id="melody", name="主唱")
+        r = _exec(did, "undo", draft_id=did)
+        assert r["success"] is True
+        assert "melody_name" not in r["snapshot"]
 
 
 # ---------------------------------------------------------------------------
@@ -904,6 +968,76 @@ class TestSubmitDraft:
         assert r["success"] is False
         assert r["error"]["code"] == "DRAFT_NOT_FOUND"
 
+    def test_submit_draft_forwards_engine_and_voice_params(self):
+        """P0-1 回归：engine/voice_ref_id/reference_audio_path/voice_bank 必须透传到流水线，
+        且 engine 映射为流水线形参 svc_engine（契约 1.4.0 args_submit_draft 四字段）。"""
+        did = _create(_seed_score())
+        captured: dict = {}
+
+        def _fake_submit(score, params):
+            captured.update(params)
+            return "song-1"
+
+        with mock.patch.object(dr, "_submit_to_pipeline", side_effect=_fake_submit):
+            r = _exec(
+                did,
+                "submit_draft",
+                draft_id=did,
+                engine="yingmusic",
+                voice_ref_id="card-1",
+                reference_audio_path="data/input/ref.wav",
+                voice_bank="bank-1",
+                transpose=2,
+            )
+        assert r["success"] is True, r
+        mapped = dr._map_submit_params(captured)  # noqa: SLF001
+        assert mapped["svc_engine"] == "yingmusic"
+        assert mapped["voice_ref_id"] == "card-1"
+        assert mapped["reference_audio_path"] == "data/input/ref.wav"
+        assert mapped["voice_bank"] == "bank-1"
+        assert mapped["transpose"] == 2
+        assert "engine" not in mapped  # 命令层键不外泄给流水线
+
+    def test_submit_draft_accepts_contract_args_without_error(self):
+        """契约 args_submit_draft（1.4.0）声明的全部字段都应通过 args 校验。"""
+        did = _create(_seed_score())
+        with mock.patch.object(dr, "_submit_to_pipeline", return_value="song-2"):
+            r = _exec(
+                did,
+                "submit_draft",
+                draft_id=did,
+                svc_model="m",
+                engine="seedvc",
+                speaker_id=1,
+                transpose=0,
+                vocal_gain=1.0,
+                accompaniment_gain=0.8,
+                voice_ref_id="",
+                reference_audio_path="",
+                voice_bank="",
+            )
+        assert r["success"] is True, r
+
+    def test_arrange_unsupported_chord_is_not_style_error(self):
+        """和弦无法解析时不得报 STYLE_UNKNOWN（错误码要指向真实原因）。"""
+        did = _create(
+            {
+                "title": "坏和弦",
+                "bpm": 120,
+                "melody": [{"pitch": "C4", "beats": 1.0, "lyric": "你"}],
+                "chords": [{"chord": "C4/H", "beats": 4}],
+                "accompaniment_tracks": [],
+            }
+        )
+        r = _exec(did, "add_track", draft_id=did, name="钢琴", program=0, mode="auto",
+                  style="block_chords")
+        tid = r["result"]["track_id"]
+        r2 = _exec(did, "arrange_track", draft_id=did, track_id=tid,
+                   style="block_chords")
+        assert r2["success"] is False
+        assert r2["error"]["code"] != "STYLE_UNKNOWN"
+        assert r2["error"]["details"].get("reason") == "CHORD_UNSUPPORTED"
+
 
 # ---------------------------------------------------------------------------
 # execute_command 顶层分发
@@ -922,7 +1056,7 @@ class TestExecuteCommandDispatch:
         r = _exec("x", "bogus")
         assert r["success"] is False
         assert r["error"]["code"] == "COMMAND_UNKNOWN"
-        assert len(r["error"]["details"]["available"]) == 21
+        assert len(r["error"]["details"]["available"]) == 22
 
     def test_args_validated_before_draft_lookup(self):
         """args 校验在 draft 查找之前（COMMAND_ARGS_INVALID 优先于 DRAFT_NOT_FOUND）"""
@@ -931,3 +1065,240 @@ class TestExecuteCommandDispatch:
         # 缺 pitch → COMMAND_ARGS_INVALID
         assert r["success"] is False
         assert r["error"]["code"] == "COMMAND_ARGS_INVALID"
+
+
+# ---------------------------------------------------------------------------
+# 回归：P0-3 删除草稿路径穿越
+# ---------------------------------------------------------------------------
+
+
+class TestDeleteDraftPathTraversal:
+    @pytest.mark.parametrize(
+        "bad_id",
+        [
+            "..",
+            "..%5C..%5Ctmp",
+            "..\\..\\..\\tmp",
+            "__ABS__",
+        ],
+    )
+    def test_traversal_ids_do_not_delete(self, bad_id, tmp_path, monkeypatch):
+        """穿越类 draft_id 一律返回 False 且目标目录不受影响（不触盘）"""
+        drafts_root = tmp_path / "drafts"
+        drafts_root.mkdir()
+        monkeypatch.setattr(dr, "_drafts_dir_abs", lambda: str(drafts_root))
+        # 目标夹具：drafts 根的兄弟目录（".." 会解析到 tmp_path）与独立绝对路径目录
+        secret = tmp_path / "secret"
+        secret.mkdir()
+        (secret / "keep.txt").write_text("keep", encoding="utf-8")
+        abs_target = tmp_path / "abs_target"
+        abs_target.mkdir()
+        (abs_target / "keep.txt").write_text("keep", encoding="utf-8")
+
+        draft_id = str(abs_target) if bad_id == "__ABS__" else bad_id
+        assert dr.delete_draft(draft_id) is False
+        # 目标仍在
+        assert (secret / "keep.txt").is_file()
+        assert abs_target.is_dir()
+        assert (abs_target / "keep.txt").is_file()
+        assert drafts_root.is_dir()
+
+    def test_unregistered_valid_id_does_not_touch_disk(self, tmp_path, monkeypatch):
+        """注册表未命中的合法 uuid：不删除磁盘目录（不扩大删除面）"""
+        drafts_root = tmp_path / "drafts"
+        orphan = drafts_root / ("a" * 32)
+        orphan.mkdir(parents=True)
+        (orphan / "draft.json").write_text("{}", encoding="utf-8")
+        monkeypatch.setattr(dr, "_drafts_dir_abs", lambda: str(drafts_root))
+
+        assert dr.delete_draft("a" * 32) is False
+        assert orphan.is_dir()
+
+    def test_valid_uuid_deleted(self):
+        """合法 uuid：内存 + 磁盘均清理"""
+        did = _create(_seed_score())
+        draft_dir = os.path.dirname(dr._draft_file_path(did))
+        assert os.path.isdir(draft_dir)
+        assert dr.delete_draft(did) is True
+        assert not os.path.exists(draft_dir)
+        assert did not in dr._REGISTRY
+
+
+# ---------------------------------------------------------------------------
+# 回归：P1 #8 undo/redo 落盘失败整体回滚
+# ---------------------------------------------------------------------------
+
+
+class TestUndoRedoPersistFailure:
+    def _snapshot(self, did: str) -> dict:
+        state = dr._REGISTRY[did]
+        return {
+            "score": copy.deepcopy(state["score"]),
+            "version": state["version"],
+            "undo_stack": copy.deepcopy(state["undo_stack"]),
+            "redo_stack": copy.deepcopy(state["redo_stack"]),
+            "updated_at": state["updated_at"],
+            "placeholder": state["placeholder"],
+        }
+
+    def test_undo_persist_failure_rolls_back(self):
+        did = _create(_seed_score())
+        _exec(did, "add_note", draft_id=did, track="melody", pitch="E4", beats=1, lyric="世")
+        before = self._snapshot(did)
+        with mock.patch.object(dr, "_persist", side_effect=OSError("disk full")):
+            r = _exec(did, "undo", draft_id=did)
+        assert r["success"] is False
+        assert r["error"]["code"] == "SCORE_VALIDATION_FAILED"
+        assert self._snapshot(did) == before
+
+    def test_redo_persist_failure_rolls_back(self):
+        did = _create(_seed_score())
+        _exec(did, "add_note", draft_id=did, track="melody", pitch="E4", beats=1, lyric="世")
+        assert _exec(did, "undo", draft_id=did)["success"] is True
+        before = self._snapshot(did)
+        assert len(before["redo_stack"]) == 1
+        with mock.patch.object(dr, "_persist", side_effect=OSError("disk full")):
+            r = _exec(did, "redo", draft_id=did)
+        assert r["success"] is False
+        assert self._snapshot(did) == before
+
+    def test_edit_persist_failure_restores_redo_stack(self):
+        """P1 #9：编辑命令落盘失败后 redo 栈与 updated_at 一并恢复"""
+        did = _create(_seed_score())
+        _exec(did, "add_note", draft_id=did, track="melody", pitch="E4", beats=1, lyric="世")
+        assert _exec(did, "undo", draft_id=did)["success"] is True
+        before = self._snapshot(did)
+        assert len(before["redo_stack"]) == 1
+        with mock.patch.object(dr, "_persist", side_effect=OSError("disk full")):
+            r = _exec(did, "add_note", draft_id=did, track="melody", pitch="G4", beats=1, lyric="界")
+        assert r["success"] is False
+        assert self._snapshot(did) == before
+
+
+# ---------------------------------------------------------------------------
+# 回归：P1 #10 占位符判定不得误清用户真实音符
+# ---------------------------------------------------------------------------
+
+
+class TestPlaceholderFlag:
+    def test_real_c4_note_survives_first_add_note(self):
+        """用户真实输入 [C4, 4] 与空白草稿占位形状相同，但不得被首个 add_note 清掉"""
+        seed = {"title": "测试歌", "bpm": 120, "melody": [{"pitch": "C4", "beats": 4}]}
+        r = dr.create_draft(seed)
+        assert r["success"] is True
+        did = r["draft_id"]
+        assert dr._REGISTRY[did]["placeholder"] is False
+        r2 = _exec(did, "add_note", draft_id=did, track="melody", pitch="D4", beats=1)
+        assert r2["success"] is True
+        assert [n["pitch"] for n in r2["snapshot"]["melody"]] == ["C4", "D4"]
+
+    def test_blank_draft_still_replaces_placeholder(self):
+        """空白草稿（placeholder=True）首个 add_note 仍替换占位"""
+        did = _create()
+        assert dr._REGISTRY[did]["placeholder"] is True
+        r = _exec(did, "add_note", draft_id=did, track="melody", pitch="D4", beats=2, lyric="好")
+        assert r["success"] is True
+        assert [n["pitch"] for n in r["snapshot"]["melody"]] == ["D4"]
+        assert dr._REGISTRY[did]["placeholder"] is False
+
+    def test_legacy_draft_without_meta_is_inferred(self, tmp_path, monkeypatch):
+        """旧草稿缺 meta.json：load_draft 按内容推断一次并落盘，之后按标记生效"""
+        drafts_root = tmp_path / "drafts"
+        legacy = drafts_root / ("b" * 32)
+        legacy.mkdir(parents=True)
+        (legacy / "draft.json").write_text(
+            json.dumps(
+                {
+                    "draft_id": "b" * 32,
+                    "score": {"title": "旧草稿", "bpm": 120,
+                              "melody": [{"pitch": "C4", "beats": 4, "lyric": ""}]},
+                    "version": 0,
+                    "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(dr, "_drafts_dir_abs", lambda: str(drafts_root))
+        state = dr.load_draft("b" * 32)
+        assert state is not None
+        assert state["placeholder"] is True
+        # 推断结果已落盘
+        meta = json.loads((legacy / "meta.json").read_text(encoding="utf-8"))
+        assert meta == {"placeholder": True}
+
+
+# ---------------------------------------------------------------------------
+# 回归：P1 #12 arrange 生成规模双闸
+# ---------------------------------------------------------------------------
+
+
+class TestArrangeSizeLimits:
+    def test_chords_beats_over_limit_rejected(self):
+        """和弦骨架总拍数超上限 → COMMAND_ARGS_INVALID，不产生事件、不调用 arranger"""
+        did = _create(_seed_score())
+        r = _exec(did, "add_track", draft_id=did, name="钢琴", program=0, mode="auto",
+                  style="block_chords")
+        track_id = r["result"]["track_id"]
+        # 单个和弦 5000 拍（契约只约束 >0，无上界）
+        assert _exec(did, "update_chord", draft_id=did, index=0, patch={"beats": 5000})["success"]
+        fake = _make_fake_arranger([{"pitch": "C4", "beats": 4, "offset": 0, "velocity": 64}])
+        with mock.patch.object(dr, "_import_arranger", return_value=fake):
+            r2 = _exec(did, "arrange_track", draft_id=did, track_id=track_id)
+        assert r2["success"] is False
+        assert r2["error"]["code"] == "COMMAND_ARGS_INVALID"
+        details = r2["error"]["details"]
+        assert details["reason"] == "arrange_beats_limit"
+        assert details["total_beats"] == 5000
+        assert details["limit"] == dr._MAX_TRACK_BEATS
+        # 未产生事件，且 arranger 根本没被调用
+        assert dr._REGISTRY[did]["score"]["accompaniment_tracks"][0]["events"] == []
+        fake.arrange_events.assert_not_called()
+
+    def test_generated_events_over_limit_rejected(self):
+        """拍数合规但生成事件数超上限 → COMMAND_ARGS_INVALID，events 不写入"""
+        did = _create(_seed_score())
+        r = _exec(did, "add_track", draft_id=did, name="钢琴", program=0, mode="auto",
+                  style="block_chords")
+        track_id = r["result"]["track_id"]
+        too_many = [{"pitch": "C4", "beats": 0.5, "offset": 0, "velocity": 64}] * (
+            dr._MAX_GENERATED_EVENTS + 1
+        )
+        fake = _make_fake_arranger(too_many)
+        with mock.patch.object(dr, "_import_arranger", return_value=fake):
+            r2 = _exec(did, "arrange_track", draft_id=did, track_id=track_id)
+        assert r2["success"] is False
+        assert r2["error"]["code"] == "COMMAND_ARGS_INVALID"
+        details = r2["error"]["details"]
+        assert details["reason"] == "arrange_events_limit"
+        assert details["generated_events"] == dr._MAX_GENERATED_EVENTS + 1
+        assert dr._REGISTRY[did]["score"]["accompaniment_tracks"][0]["events"] == []
+
+
+# ---------------------------------------------------------------------------
+# 回归：P2 注册表容量 / 读路径（LRU 淘汰 + list_drafts 不水合）
+# ---------------------------------------------------------------------------
+
+
+class TestRegistryCapacity:
+    def test_registry_evicts_oldest_beyond_limit(self, monkeypatch):
+        """超过容量上限按 LRU 淘汰最旧条目，最新草稿始终保留"""
+        monkeypatch.setattr(dr, "_REGISTRY_MAX_ENTRIES", 2)
+        did1 = _create(_seed_score())
+        did2 = _create(_seed_score())
+        did3 = _create(_seed_score())
+        assert len(dr._REGISTRY) == 2
+        assert did3 in dr._REGISTRY
+        assert did1 not in dr._REGISTRY
+        # 被淘汰的草稿仍在磁盘上，可按需重新载入
+        assert os.path.isfile(dr._draft_file_path(did1))
+        assert dr.load_draft(did1) is not None
+
+    def test_list_drafts_reads_disk_without_hydrating(self):
+        """list_drafts 不再把草稿水合进注册表（读路径只读摘要）"""
+        did = _create(_seed_score())
+        dr._REGISTRY.clear()
+        items = dr.list_drafts()
+        assert [item["draft_id"] for item in items] == [did]
+        assert dr._REGISTRY == {}
+

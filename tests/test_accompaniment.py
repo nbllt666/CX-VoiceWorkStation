@@ -899,3 +899,135 @@ class TestDependencyErrors:
     def test_check_render_dependencies_empty_soundfont(self):
         problems = check_render_dependencies("", self._MISSING_CMD)
         assert len(problems) == 2
+
+
+# ---------------------------------------------------------------------------
+# 通道容量（审查 P1 #13：轨数 >15 时 &0x0F 回绕导致通道互相覆盖）
+# ---------------------------------------------------------------------------
+
+
+class TestChannelCapacity:
+    """18 轨场景：旋律轨超限显式拒绝，混合 18 轨通道互不覆盖"""
+
+    @staticmethod
+    def _melodic_track(idx: int) -> dict:
+        return {
+            "id": f"trk_{idx}",
+            "name": f"旋律{idx}",
+            "program": idx % 128,
+            "mode": "manual",
+            "volume": 100,
+            "pan": 64,
+            "events": [{"pitch": "C3", "beats": 1, "offset": 0}],
+        }
+
+    @staticmethod
+    def _drum_track(idx: int, key: str) -> dict:
+        return {
+            "id": f"drum_{idx}",
+            "name": f"鼓{idx}",
+            "program": -1,
+            "mode": "manual",
+            "volume": 100,
+            "pan": 64,
+            "events": [{"pitch": key, "beats": 1, "offset": 0}],
+        }
+
+    def _score(self, tracks: list[dict]) -> dict:
+        return {
+            "title": "通道容量测试",
+            "bpm": 120,
+            "melody": [{"pitch": "C4", "beats": 1, "lyric": ""}],
+            "accompaniment_tracks": tracks,
+        }
+
+    def test_eighteen_melodic_tracks_rejected(self):
+        """18 条旋律轨 → AccompanimentError（可读中文原因，不再静默回绕到通道 0/1/2）"""
+        tracks = [self._melodic_track(i) for i in range(18)]
+        with pytest.raises(AccompanimentError, match="MIDI 通道上限"):
+            score_to_midi_bytes(self._score(tracks))
+
+    def test_fifteen_melodic_tracks_accepted(self):
+        """15 条旋律轨为上限，通道恰为 0-8 + 10-15（不含 9）"""
+        tracks = [self._melodic_track(i) for i in range(15)]
+        blocks = _parse_mtrk_blocks(score_to_midi_bytes(self._score(tracks)))
+        channels = []
+        for block in blocks[1:]:
+            pc = [e for e in _parse_track_events(block) if (e[1] & 0xF0) == 0xC0]
+            assert pc, "旋律轨必须有 program change"
+            channels.append(pc[0][1] & 0x0F)
+        assert channels == [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15]
+        assert 9 not in channels
+
+    def test_eighteen_mixed_tracks_no_channel_collision(self):
+        """18 轨（15 旋律 + 3 鼓）：旋律通道互不重复，鼓轨全部走 9，无同通道同时发声冲突"""
+        tracks = [self._melodic_track(i) for i in range(15)]
+        tracks += [
+            self._drum_track(0, "kick"),
+            self._drum_track(1, "snare"),
+            self._drum_track(2, "closed_hihat"),
+        ]
+        data = score_to_midi_bytes(self._score(tracks))
+        _, ntrks, _ = _parse_mthd(data)
+        assert ntrks == 19  # 1 元轨 + 18 乐器轨
+        blocks = _parse_mtrk_blocks(data)
+
+        melodic_channels: list[int] = []
+        drum_channels: list[int] = []
+        for block in blocks[1:]:
+            events = _parse_track_events(block)
+            pc = [e for e in events if (e[1] & 0xF0) == 0xC0]
+            note_ons = [e for e in events if (e[1] & 0xF0) == 0x90]
+            if pc:
+                melodic_channels.append(pc[0][1] & 0x0F)
+            else:
+                drum_channels.extend(e[1] & 0x0F for e in note_ons)
+
+        # 旋律通道唯一且不占用鼓通道 9
+        assert melodic_channels == [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15]
+        assert len(set(melodic_channels)) == len(melodic_channels) == 15
+        # 鼓轨全部走通道 9（GM 标准），且同通道内不同鼓键不互相覆盖
+        assert drum_channels == [9, 9, 9]
+        drum_pitches = {
+            e[2]
+            for block in blocks[16:]
+            for e in _parse_track_events(block)
+            if (e[1] & 0xF0) == 0x90
+        }
+        assert drum_pitches == {
+            resolve_drum_key("kick"),
+            resolve_drum_key("snare"),
+            resolve_drum_key("closed_hihat"),
+        }
+
+
+# ---------------------------------------------------------------------------
+# 拍号 meta 编码（审查 P1 #14：dd 由分母真实推导，非法分母显式拒绝）
+# ---------------------------------------------------------------------------
+
+
+class TestTimeSignatureMeta:
+    @staticmethod
+    def _ts_bytes(time_signature: str) -> bytes:
+        score = _score_v2(time_signature=time_signature)
+        blocks = _parse_mtrk_blocks(score_to_midi_bytes(score))
+        events = _parse_track_events(blocks[0])
+        ts_events = [e for e in events if e[1] == 0xFF and e[2] == 0x58]
+        assert ts_events, "元轨必须含拍号 meta"
+        return ts_events[0][3]
+
+    def test_four_four(self):
+        assert self._ts_bytes("4/4") == bytes([4, 2, 24, 8])
+
+    def test_six_eight(self):
+        """6/8 → nn=6, dd=3, cc=96/8=12, bb=8（修复前 cc 恒为 24 且不随分母联动）"""
+        assert self._ts_bytes("6/8") == bytes([6, 3, 12, 8])
+
+    def test_eight_eight(self):
+        assert self._ts_bytes("8/8") == bytes([8, 3, 12, 8])
+
+    @pytest.mark.parametrize("ts", ["4/0", "13/3", "0/4"])
+    def test_invalid_time_signature_rejected(self, ts):
+        """非法拍号显式抛 ValueError（修复前 4/0 被写成 dd=0、13/3 被向下取整为 dd=1）"""
+        with pytest.raises(ValueError, match="非法拍号"):
+            score_to_midi_bytes(_score_v2(time_signature=ts))

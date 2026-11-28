@@ -1,0 +1,62 @@
+[
+  {
+    "viewport": "1440x1080",
+    "groups": [
+      {
+        "title": "轨道",
+        "top": 202,
+        "height": 878
+      },
+      {
+        "title": "谱面",
+        "top": 202,
+        "height": 389
+      },
+      {
+        "title": "音频时间线",
+        "top": 591,
+        "height": 300
+      },
+      {
+        "title": "任务",
+        "top": 891,
+        "height": 189
+      },
+      {
+        "title": "检查器",
+        "top": 202,
+        "height": 878
+      }
+    ]
+  },
+  {
+    "viewport": "1280x720",
+    "groups": [
+      {
+        "title": "轨道",
+        "top": 202,
+        "height": 518
+      },
+      {
+        "title": "谱面",
+        "top": 202,
+        "height": 268
+      },
+      {
+        "title": "音频时间线",
+        "top": 470,
+        "height": 110
+      },
+      {
+        "title": "任务",
+        "top": 580,
+        "height": 140
+      },
+      {
+        "title": "检查器",
+        "top": 202,
+        "height": 518
+      }
+    ]
+  }
+]

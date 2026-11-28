@@ -257,7 +257,12 @@ class SvcInstallManager:
         task.events.append(event)
 
     def _finalize(self, task: InstallTask, exit_code: int) -> None:
-        """按退出码落定 succeeded/failed，并在成功时失效就绪缓存。"""
+        """按退出码落定 succeeded/failed，并在成功时失效就绪缓存。
+
+        ``registry.invalidate_readiness`` 同时清理注册表级就绪缓存与引擎适配器
+        自身的预检缓存（``yingmusic._precheck_cache`` 的 60s TTL），避免安装成功后
+        最长 60s 内仍报未就绪（P1 #20 假未就绪）。
+        """
         task.exit_code = exit_code
         task.finished_at = _now_iso()
         task.process = None

@@ -78,6 +78,13 @@ async def _shutdown_resources():
     except Exception as e:
         logger.warning(f"Shutdown: failed to stop SVC install tasks: {e}")
 
+    # 取消在跑的混音任务并把记录标记 failed（同步函数，见 api/projects.py）
+    try:
+        from workstation.api import projects
+        projects.shutdown_mixdowns()
+    except Exception as e:
+        logger.warning(f"Shutdown: failed to stop mixdown tasks: {e}")
+
 
 def create_app() -> FastAPI:
     settings = get_settings()

@@ -31,10 +31,47 @@ logger = logging.getLogger(__name__)
 DEFAULT_SAMPLE_RATE = 44100
 _PCM16_MAX = 32767
 _PCM16_MIN = -32768
+# 混音时长硬上限（秒）：numpy 回退按 duration × sample_rate 一次性分配，
+# clip.start 无上限时单请求可 OOM（2026-11-28 审查 P1 #6）。
+# 可由 settings.audio_edit 上的可选属性 max_mixdown_seconds 覆盖（缺省用本常量；
+# 契约未定义该字段，故用 getattr 读取而不是新增配置契约）。
+MAX_MIXDOWN_SECONDS = 3600.0
 
 
 class MixdownError(Exception):
-    """混音失败（工程无有效片段 / 素材缺失 / 渲染引擎失败），消息含可读原因。"""
+    """混音失败（工程无有效片段 / 素材缺失 / 时长超限 / 渲染引擎失败），消息含可读原因。"""
+
+
+def max_mixdown_seconds() -> float:
+    """读取混音时长上限（配置可选覆盖，非法值回落常量）。"""
+    try:
+        from workstation.config import get_settings
+
+        value = getattr(get_settings().audio_edit, "max_mixdown_seconds", None)
+    except Exception:  # noqa: BLE001 - 配置不可用时用常量兜底，不阻断混音
+        value = None
+    if (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+        and float(value) > 0
+    ):
+        return float(value)
+    return MAX_MIXDOWN_SECONDS
+
+
+def _ensure_duration_within_limit(duration: float) -> None:
+    """校验混音时长不超过上限。
+
+    Raises:
+        MixdownError: 超限（API 层映射为 400），信息含实际时长与上限。
+    """
+    limit = max_mixdown_seconds()
+    if float(duration) > limit:
+        raise MixdownError(
+            f"混音时长 {float(duration):.1f}s 超过上限 {limit:.0f}s"
+            f"（可调整工程片段的 start/trim，或由部署方配置 audio_edit.max_mixdown_seconds）"
+        )
 
 
 def _now_safe_float(value: object) -> Optional[float]:
@@ -151,6 +188,8 @@ def plan_timeline(project: dict, project_dir: str | Path) -> dict:
         raise MixdownError(f"工程 sample_rate 非法: {project.get('sample_rate')!r}")
 
     duration = max(entry["start"] + entry["duration"] for entry in entries)
+    # 硬上限：先判时长再返回计划（调用方据此在分配内存前拒绝请求）
+    _ensure_duration_within_limit(duration)
     return {
         "sample_rate": int(sample_rate),
         "duration": round(duration, 6),
@@ -220,6 +259,8 @@ def mix_project(
             ffmpeg_error = str(exc)
             logger.warning("ffmpeg 混音失败，回退 numpy/soundfile: %s", exc)
 
+    # numpy 回退前按计划时长预检（直接调用 mix_project 时同样受硬上限约束）
+    _ensure_duration_within_limit(duration)
     try:
         _render_with_numpy(plan["clips"], out, sample_rate=rate, duration=duration)
     except Exception as exc:  # noqa: BLE001 - 统一转为可读 MixdownError

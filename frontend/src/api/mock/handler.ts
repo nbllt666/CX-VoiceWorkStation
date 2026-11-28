@@ -166,6 +166,7 @@ const EDIT_COMMANDS = new Set([
   'rename_track',
   'arrange_track',
   'set_track_mix',
+  'set_bpm',
 ])
 
 function noteAt(record: MockDraftRecord, trackId: string, noteId: number): MutableNote | undefined {
@@ -179,6 +180,11 @@ function applyEdit(record: MockDraftRecord, command: string, args: Record<string
   const score = record.score
   const trackId = typeof args.track === 'string' ? args.track : 'melody'
   const noteId = Number(args.note_id)
+
+  if (command === 'set_bpm') {
+    score.bpm = Number(args.bpm ?? score.bpm)
+    return
+  }
 
   if (command === 'add_note') {
     if (trackId === 'melody') {
@@ -288,6 +294,10 @@ function applyEdit(record: MockDraftRecord, command: string, args: Record<string
   }
 
   if (command === 'rename_track') {
+    if (trackIdArg === 'melody') {
+      score.melody_name = String(args.name ?? '')
+      return
+    }
     const track = findTrack()
     if (track && typeof args.name === 'string' && args.name) track.name = args.name
     return
@@ -315,14 +325,6 @@ function mockCommandResult(draftId: string, command: string, args: Record<string
   if (command === 'rename_track') {
     const trackId = String(args.track_id ?? '')
     const name = typeof args.name === 'string' ? args.name : ''
-    const target = record.score.accompaniment_tracks?.find((item) => item.id === trackId)
-    if (!target) {
-      return {
-        success: false,
-        draft_id: draftId,
-        error: { code: 'TRACK_NOT_FOUND', message: `轨道不存在: ${trackId}` },
-      }
-    }
     if (!name) {
       return {
         success: false,
@@ -330,7 +332,49 @@ function mockCommandResult(draftId: string, command: string, args: Record<string
         error: { code: 'COMMAND_ARGS_INVALID', message: '轨道名称不能为空' },
       }
     }
-    noop = target.name === name
+    if (trackId === 'melody') {
+      noop = (record.score.melody_name || '主旋律') === name
+    } else {
+      const target = record.score.accompaniment_tracks?.find((item) => item.id === trackId)
+      if (!target) {
+        return {
+          success: false,
+          draft_id: draftId,
+          error: { code: 'TRACK_NOT_FOUND', message: `轨道不存在: ${trackId}` },
+        }
+      }
+      noop = target.name === name
+    }
+  }
+
+  // set_bpm 与后端一致：同值提交=空操作成功（version 不增）；越界报参数错误
+  if (command === 'set_bpm') {
+    const bpm = Number(args.bpm)
+    if (!Number.isFinite(bpm) || bpm <= 0 || bpm > 400) {
+      return {
+        success: false,
+        draft_id: draftId,
+        error: { code: 'COMMAND_ARGS_INVALID', message: `BPM 需在 (0, 400] 内: ${String(args.bpm)}` },
+      }
+    }
+    noop = bpm === record.score.bpm
+  }
+
+  // 与后端整谱校验对齐：主旋律至少保留一个音符（score-v2 的 melody.minItems=1）
+  if (command === 'delete_note') {
+    const trackId = String(args.track ?? 'melody')
+    const noteId = Number(args.note_id ?? 0)
+    if (trackId === 'melody' && noteId >= 0 && record.score.melody.length <= 1) {
+      return {
+        success: false,
+        draft_id: draftId,
+        error: {
+          code: 'SCORE_VALIDATION_FAILED',
+          message: '应用后整谱校验失败',
+          details: { errors: ['melody: [] should be non-empty'] },
+        },
+      }
+    }
   }
 
   if (command === 'undo') {

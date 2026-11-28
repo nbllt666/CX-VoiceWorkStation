@@ -8,6 +8,8 @@
 
 守卫：separation 未就绪（enabled=false 或引擎目录缺失）→ 503，
 复用 api/cover.py 的 separation_ready / separation_unavailable_detail。
+输入白名单与 /api/cover/analyze 完全同源（services/security_utils.resolve_input_audio_path，
+仅允许 data/input 上传产物），白名单外/不存在一律 400（2026-11-28 审查 P1 #5）。
 成品播放：/api/audio-files/duet/{task_id}/final.wav（audio_files duet 类别）。
 """
 from __future__ import annotations
@@ -21,6 +23,7 @@ from pydantic import BaseModel
 from workstation.api.cover import separation_ready, separation_unavailable_detail
 from workstation.config import get_settings
 from workstation.services import duet_pipeline
+from workstation.services.security_utils import UploadPathError, resolve_input_audio_path
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -86,6 +89,11 @@ async def create_duet(request: DuetCreateRequest):
     """提交双人合唱任务（202 Accepted，任务异步执行）。"""
     if not separation_ready():
         raise HTTPException(status_code=503, detail=separation_unavailable_detail())
+    # 输入白名单：与 /api/cover/analyze 同源实现（data/input），越界不进入流水线
+    try:
+        resolve_input_audio_path(request.audio_path, get_settings().audio_upload.input_dir)
+    except UploadPathError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     try:
         task_id = await duet_pipeline.create_duet_task(request.normalized())
     except ValueError as exc:

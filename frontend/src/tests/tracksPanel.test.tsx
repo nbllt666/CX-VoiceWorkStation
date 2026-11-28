@@ -96,6 +96,47 @@ describe('TracksPanel 轨道选择联动', () => {
     })
   })
 
+  it('无和弦骨架时新增 auto 轨给出告警且不调用编排', async () => {
+    const execute = vi.spyOn(draftsApi, 'execute').mockImplementation(async (_draft, command) => {
+      if (command === 'add_track') {
+        return {
+          success: true,
+          draft_id: 'd1',
+          version: 6,
+          snapshot: {
+            ...SCORE,
+            accompaniment_tracks: [
+              ...(SCORE.accompaniment_tracks ?? []),
+              { ...TRACK_1, id: 'trk_new', name: '新轨' },
+            ],
+          },
+          result: { track_id: 'trk_new' },
+        } satisfies CommandResult
+      }
+      return {
+        success: true,
+        draft_id: 'd1',
+        version: 7,
+        snapshot: useComposerStore.getState().score ?? SCORE,
+      } satisfies CommandResult
+    })
+
+    renderWithQueryClient(<TracksPanel />)
+    fireEvent.click(screen.getByRole('button', { name: '新增轨道' }))
+    fireEvent.change(screen.getByLabelText('轨道名称'), { target: { value: '新轨' } })
+    const addButtons = screen.getAllByRole('button', { name: '新增轨道' })
+    fireEvent.click(addButtons[addButtons.length - 1])
+
+    await waitFor(() => {
+      expect(
+        useToastStore
+          .getState()
+          .toasts.some((toast) => toast.kind === 'warning' && toast.title.includes('尚无和弦骨架')),
+      ).toBe(true)
+    })
+    expect(execute.mock.calls.some((call) => call[1] === 'arrange_track')).toBe(false)
+  })
+
   it('重命名轨道：命令发往 rename_track，快照更新为新名称', async () => {
     const execute = vi.spyOn(draftsApi, 'execute').mockImplementation(async (_draft, command, args) => {
       if (command === 'rename_track') {

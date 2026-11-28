@@ -10,6 +10,7 @@ import { useComposerCommands } from '@/features/compose/useComposerCommands'
 import { useSharedTransport } from '@/features/compose/music/TransportProvider'
 import {
   buildAddMelodyNoteCommands,
+  isPlaceholderMelody,
   buildAddEventCommand,
   buildMelodyDragCommand,
   buildMoveNoteCommand,
@@ -49,8 +50,10 @@ export function ScorePanel() {
       void commands.run(
         buildAddMelodyNoteCommands(score.melody, insertIndex, input.pitch, input.beats),
       )
-      const appendedIndex = insertIndex >= score.melody.length ? score.melody.length : insertIndex
-      selectNote('melody', Math.max(0, appendedIndex))
+      const appendIndex = insertIndex >= score.melody.length ? score.melody.length : insertIndex
+      // 占位旋律会被首个 add_note 替换，新音符落在 0；否则按追加/插入位置选中
+      const targetIndex = isPlaceholderMelody(score.melody) ? 0 : Math.max(0, appendIndex)
+      selectNote('melody', targetIndex)
       return
     }
     void commands.run([buildAddEventCommand(input.trackId, input.pitch, input.beats, input.beat)])

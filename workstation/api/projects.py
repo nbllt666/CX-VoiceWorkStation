@@ -34,20 +34,23 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-import anyio
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from workstation.audio import timeline_mixer
 from workstation.config import get_settings
 from workstation.projects import store
+from workstation.services.uploads import (
+    SUPPORTED_AUDIO_SUFFIXES,
+    spool_upload,
+    unsupported_suffix_detail,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-# 允许上传的素材扩展名（大小写不敏感）；webm/opus/m4a 走 ffmpeg 转 wav
-_ALLOWED_SUFFIXES = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".webm", ".opus", ".oga", ".aac"}
-_UPLOAD_CHUNK_BYTES = 1024 * 1024
+# 允许上传的素材扩展名（唯一真相源：services/uploads；webm/opus/m4a 走 ffmpeg 转 wav）
+_ALLOWED_SUFFIXES = SUPPORTED_AUDIO_SUFFIXES
 
 _TASK_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -55,6 +58,12 @@ _TASK_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _mixdown_tasks: dict[str, dict] = {}
 _mixdown_lock = threading.Lock()
 _mixdown_bg_tasks: dict[str, "asyncio.Task[None]"] = {}
+
+# 注册表上限（2026-11-28 审查 P1 #4）：终态记录按插入顺序淘汰，避免长跑服务内存线性增长
+_MIXDOWN_MAX_TASKS = 64
+# 终态记录保留时长（秒）；超期的完成/失败记录在下次登记时淘汰
+_MIXDOWN_TASK_TTL_SECONDS = 3600.0
+_MIXDOWN_TERMINAL_STATES = ("completed", "failed")
 
 
 class ProjectCreateRequest(BaseModel):
@@ -74,6 +83,113 @@ class MixdownRequest(BaseModel):
 
 def _now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def _sanitize_detail(text: str, *paths: Path) -> str:
+    """错误摘要脱敏：把绝对路径替换为文件名（避免向客户端泄露本机目录结构）。"""
+    result = str(text or "")
+    for path in paths:
+        if path:
+            result = result.replace(str(path), Path(path).name)
+    return result.strip()
+
+
+def _parse_iso(value: object) -> Optional[datetime]:
+    """解析注册表内 ISO 时间戳；非法/缺失返回 None。"""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _prune_mixdown_tasks_locked(now: Optional[datetime] = None, *, reserve: int = 0) -> int:
+    """淘汰过期/超额混音记录（调用方必须已持有 ``_mixdown_lock``）。
+
+    规则：
+    1. TTL：终态（completed/failed）且 ``finished_at`` 早于 now-``_MIXDOWN_TASK_TTL_SECONDS`` 的记录删除；
+    2. 容量：仍超过 ``_MIXDOWN_MAX_TASKS - reserve`` 时，按插入顺序（最旧优先）淘汰终态记录；
+       运行中的记录永不淘汰（其数量由并发请求自然限制）。
+
+    Args:
+        now: 基准时间（缺省当前本地时间）
+        reserve: 为即将插入的新记录预留的槽位数（登记时传 1）
+
+    Returns:
+        淘汰条数。
+    """
+    now_dt = now or datetime.now().astimezone()
+    target = max(0, _MIXDOWN_MAX_TASKS - max(0, int(reserve)))
+    evicted = 0
+
+    for task_id in list(_mixdown_tasks):
+        record = _mixdown_tasks[task_id]
+        if record.get("status") not in _MIXDOWN_TERMINAL_STATES:
+            continue
+        finished = _parse_iso(record.get("finished_at"))
+        if finished is None:
+            continue
+        if (now_dt - finished).total_seconds() > _MIXDOWN_TASK_TTL_SECONDS:
+            _mixdown_tasks.pop(task_id, None)
+            evicted += 1
+
+    if len(_mixdown_tasks) <= target:
+        return evicted
+
+    for task_id in list(_mixdown_tasks):
+        if len(_mixdown_tasks) <= target:
+            break
+        if _mixdown_tasks[task_id].get("status") in _MIXDOWN_TERMINAL_STATES:
+            _mixdown_tasks.pop(task_id, None)
+            evicted += 1
+    if evicted:
+        logger.info(
+            "混音任务注册表淘汰: 本轮共 %d 条（上限 %d / TTL %.0fs）",
+            evicted,
+            _MIXDOWN_MAX_TASKS,
+            _MIXDOWN_TASK_TTL_SECONDS,
+        )
+    return evicted
+
+
+def _register_mixdown_task(record: dict) -> None:
+    """登记混音任务（先为本次插入腾出槽位再写入，保证容量上限）。"""
+    with _mixdown_lock:
+        _prune_mixdown_tasks_locked(reserve=1)
+        _mixdown_tasks[record["task_id"]] = record
+
+
+def shutdown_mixdowns() -> int:
+    """取消在跑的混音任务并把记录标记为 failed。
+
+    **由 main.py 的 ``_shutdown_resources`` 调用**（本模块不自行接线）：
+    ``projects.shutdown_mixdowns()``。同步函数，无需 await。
+
+    Returns:
+        实际取消的后台任务数。
+
+    说明：
+        - 只能取消 asyncio task；已在线程池中运行的 ffmpeg 子进程不会在此被 kill，
+          仍受 ``audio_edit.mixdown_timeout_seconds`` 约束（见 2026-11-28 审查遗留项）。
+    """
+    cancelled = 0
+    with _mixdown_lock:
+        for task_id, bg in list(_mixdown_bg_tasks.items()):
+            if bg is None or bg.done():
+                continue
+            bg.cancel()
+            cancelled += 1
+        _mixdown_bg_tasks.clear()
+        for record in _mixdown_tasks.values():
+            if record.get("status") in _MIXDOWN_TERMINAL_STATES:
+                continue
+            record["status"] = "failed"
+            record["error"] = "服务关闭，混音任务已取消"
+            record["finished_at"] = _now_iso()
+    if cancelled:
+        logger.info("关机清理：已取消 %d 个在跑混音任务", cancelled)
+    return cancelled
 
 
 def _to_http(exc: store.ProjectError) -> HTTPException:
@@ -171,7 +287,7 @@ def _convert_to_wav(source: Path, destination: Path, sample_rate: int) -> None:
     ffmpeg = str(settings.audio_edit.ffmpeg_path)
     if not Path(ffmpeg).is_file():
         raise store.ProjectValidationError(
-            f"ffmpeg 不可用，无法转换 {source.suffix}：{ffmpeg}（见 tools/ffmpeg/bin）"
+            f"ffmpeg 不可用，无法转换 {source.suffix}（见 tools/ffmpeg/bin）"
         )
     timeout = float(settings.audio_edit.mixdown_timeout_seconds)
     command = [
@@ -200,31 +316,17 @@ def _convert_to_wav(source: Path, destination: Path, sample_rate: int) -> None:
     if result.returncode != 0 or not destination.is_file():
         detail = (result.stderr or "").strip().splitlines()
         tail = " | ".join(detail[-3:]) if detail else f"exit={result.returncode}"
-        raise store.ProjectValidationError(f"ffmpeg 转换失败: {tail}")
+        # 脱敏：stderr 含源/目标绝对路径，只回显文件名
+        tail = _sanitize_detail(tail, source, destination)
+        raise store.ProjectValidationError(f"ffmpeg 转换失败（{source.name}）: {tail}")
 
 
 async def _save_upload(file: UploadFile, temporary: Path, max_bytes: int) -> int:
-    """流式落盘上传内容到临时文件（超限/空文件抛 400，临时文件由调用方清理）。"""
-    size = 0
-    output = await anyio.open_file(temporary, "xb")
-    try:
-        while True:
-            chunk = await file.read(min(_UPLOAD_CHUNK_BYTES, max_bytes - size + 1))
-            if not chunk:
-                break
-            size += len(chunk)
-            if size > max_bytes:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"文件过大，超过上限 {max_bytes // (1024 * 1024)}MB",
-                )
-            await output.write(chunk)
-        if size == 0:
-            raise HTTPException(status_code=400, detail="上传文件为空")
-    finally:
-        with anyio.CancelScope(shield=True):
-            await output.aclose()
-    return size
+    """流式落盘上传内容到临时文件（超限/空文件抛 400，临时文件由调用方清理）。
+
+    实现见 ``services/uploads.spool_upload``（三处上传端点共用同一份落盘逻辑）。
+    """
+    return await spool_upload(file, temporary, max_bytes)
 
 
 @router.post("/{project_id}/assets", status_code=201)
@@ -259,10 +361,7 @@ async def upload_project_asset(
     if suffix not in _ALLOWED_SUFFIXES:
         raise HTTPException(
             status_code=400,
-            detail=(
-                f"不支持的音频格式: {suffix or '(无扩展名)'}；"
-                f"仅允许: {', '.join(sorted(_ALLOWED_SUFFIXES))}"
-            ),
+            detail=unsupported_suffix_detail(suffix, _ALLOWED_SUFFIXES),
         )
 
     max_bytes = max(1, int(settings.audio_edit.max_upload_mb)) * 1024 * 1024
@@ -280,10 +379,13 @@ async def upload_project_asset(
     temporary = directory / f".{asset_id}{suffix}.part"
 
     try:
-        await _save_upload(file, temporary, max_bytes)
+        uploaded_bytes = await _save_upload(file, temporary, max_bytes)
 
         if convert:
-            _convert_to_wav(temporary, final_path, int(project["sample_rate"]))
+            # ffmpeg 子进程最长 mixdown_timeout_seconds（默认 600s）→ 必须移出事件循环
+            await asyncio.to_thread(
+                _convert_to_wav, temporary, final_path, int(project["sample_rate"])
+            )
         else:
             os.replace(temporary, final_path)
 
@@ -291,7 +393,9 @@ async def upload_project_asset(
         if probe is None and not convert:
             # 非转换格式但本机解码器不支持（如个别 mp3）：ffmpeg 兜底转 wav
             fallback = directory / f"{asset_id}.wav"
-            _convert_to_wav(final_path, fallback, int(project["sample_rate"]))
+            await asyncio.to_thread(
+                _convert_to_wav, final_path, fallback, int(project["sample_rate"])
+            )
             final_path.unlink(missing_ok=True)
             final_path = fallback
             filename = fallback.name
@@ -309,10 +413,11 @@ async def upload_project_asset(
         }
         stored = store.add_asset(project_id, asset)
         logger.info(
-            "工程素材已上传: project=%s asset=%s path=%s size=%d",
+            "工程素材已上传: project=%s asset=%s path=%s uploaded=%d size=%d",
             project_id,
             asset_id,
             stored["path"],
+            uploaded_bytes,
             final_path.stat().st_size,
         )
         return {
@@ -325,8 +430,12 @@ async def upload_project_asset(
         raise
     except Exception as exc:  # noqa: BLE001 - 统一转为可读 400
         final_path.unlink(missing_ok=True)
-        logger.warning("素材上传失败: project=%s error=%s", project_id, exc)
-        raise HTTPException(status_code=400, detail=f"素材上传失败: {exc}")
+        logger.exception("素材上传失败: project=%s", project_id)
+        # 脱敏：不透出临时/目标绝对路径
+        raise HTTPException(
+            status_code=400,
+            detail=f"素材上传失败: {_sanitize_detail(str(exc), temporary, final_path)}",
+        )
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -367,13 +476,13 @@ async def create_mixdown(project_id: str, request: Optional[MixdownRequest] = No
         "created_at": _now_iso(),
         "finished_at": None,
     }
-    with _mixdown_lock:
-        _mixdown_tasks[task_id] = record
+    _register_mixdown_task(record)
 
     bg = asyncio.get_running_loop().create_task(
         _run_mixdown(record, copy.deepcopy(project), directory, output_dir / filename)
     )
-    _mixdown_bg_tasks[task_id] = bg
+    with _mixdown_lock:
+        _mixdown_bg_tasks[task_id] = bg
     bg.add_done_callback(lambda task, tid=task_id: _on_bg_done(tid, task))
     logger.info("混音任务已提交: project=%s task_id=%s", project_id, task_id)
     return {"status": "accepted", "task_id": task_id}
@@ -432,8 +541,13 @@ async def _run_mixdown(record: dict, project: dict, directory: Path, output_path
 
 
 def _on_bg_done(task_id: str, task: "asyncio.Task[None]") -> None:
-    """后台任务收尾：弹出注册；未捕获异常在此读取，避免 event loop 告警。"""
-    _mixdown_bg_tasks.pop(task_id, None)
+    """后台任务收尾：弹出 bg 注册；未捕获异常在此读取，避免 event loop 告警。
+
+    状态记录（``_mixdown_tasks``）保留供 GET 查询，由 ``_prune_mixdown_tasks_locked``
+    按 TTL / 容量上限淘汰。
+    """
+    with _mixdown_lock:
+        _mixdown_bg_tasks.pop(task_id, None)
     if task.cancelled():
         return
     exc = task.exception()

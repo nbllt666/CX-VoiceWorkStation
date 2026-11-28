@@ -28,12 +28,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
-const { Readable, Transform } = require('stream');
+const { Readable, Transform, Writable } = require('stream');
 const { pipeline } = require('stream/promises');
 const { applyDelta, DELTA_FORMAT } = require('./blockmap');
 
 const MANIFEST_SCHEMA = 'cx-vws-update/1';
 const CHANNELS = ['stable', 'beta'];
+/** 解压总量硬上限默认值（3 GiB），可由 apply(..., { maxExtractBytes }) 覆盖。 */
+const DEFAULT_MAX_EXTRACT_BYTES = 3 * 1024 * 1024 * 1024;
 
 class UpdaterError extends Error {
   constructor(code, message) {
@@ -161,44 +163,161 @@ function readTarString(buffer, offset, length) {
   return slice.subarray(0, end === -1 ? slice.length : end).toString('utf8');
 }
 
-/** 解压 tar.gz 到 destDir（仅普通文件/目录，拒绝链接与越界路径）。 */
-function extractTarGz(archivePath, destDir) {
-  const buffer = zlib.gunzipSync(fs.readFileSync(archivePath));
+function archiveTooLargeError(limit) {
+  return new UpdaterError('ARCHIVE_TOO_LARGE', `更新包解压总量超过上限（${limit} 字节）`);
+}
+
+function writeStreamChunk(stream, slice) {
+  return new Promise((resolve, reject) => {
+    stream.write(slice, (error) => (error ? reject(error) : resolve()));
+  });
+}
+
+/**
+ * 流式解压 tar.gz 到 destDir（仅普通文件/目录，拒绝链接、拒绝越界路径）。
+ * 内存占用上限为「单个 tar 条目 + 流缓冲」，不再一次性载入整包；
+ * 解压总量超过 maxExtractBytes（默认 3 GiB）抛 UpdaterError('ARCHIVE_TOO_LARGE')。
+ * @param {string} archivePath
+ * @param {string} destDir
+ * @param {{maxExtractBytes?: number}} [options]
+ * @returns {Promise<void>}
+ */
+async function extractTarGz(archivePath, destDir, options = {}) {
+  const maxExtractBytes = Number(options.maxExtractBytes) > 0
+    ? Math.floor(Number(options.maxExtractBytes))
+    : DEFAULT_MAX_EXTRACT_BYTES;
   fs.mkdirSync(destDir, { recursive: true });
-  let offset = 0;
+  const resolvedDest = path.resolve(destDir);
+
+  let pending = Buffer.alloc(0);
   let pendingLongName = null;
-  while (offset + 512 <= buffer.length) {
-    const header = buffer.subarray(offset, offset + 512);
-    if (header.every((byte) => byte === 0)) break;
-    const size = parseInt(readTarString(header, 124, 12).trim() || '0', 8);
-    const type = String.fromCharCode(header[156] || 48);
-    const dataStart = offset + 512;
-    const data = buffer.subarray(dataStart, dataStart + size);
-    offset = dataStart + Math.ceil(size / 512) * 512;
+  let entry = null;
+  let totalBytes = 0;
+  let stopped = false;
 
-    if (type === 'L') {
-      pendingLongName = data.toString('utf8').replace(/\0+$/, '');
-      continue;
+  const finalizeEntry = async (current) => {
+    if (current.kind === 'file') {
+      await new Promise((resolve, reject) => {
+        current.stream.once('error', reject);
+        current.stream.end(() => resolve());
+      });
+    } else if (current.kind === 'name') {
+      pendingLongName = Buffer.concat(current.chunks).toString('utf8').replace(/\0+$/, '');
     }
-    if (type === 'x') continue;
-    if (type === '5') continue;
-    if (type !== '0' && type !== '\0') {
-      throw new UpdaterError('UNSAFE_ARCHIVE', `更新包包含不支持的条目类型：${type}`);
-    }
+  };
 
-    const rawName = pendingLongName
-      || (readTarString(header, 345, 155)
-        ? `${readTarString(header, 345, 155)}/${readTarString(header, 0, 100)}`
-        : readTarString(header, 0, 100));
-    pendingLongName = null;
+  const consume = async (chunk) => {
+    if (stopped) return;
+    pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+    while (!stopped) {
+      if (entry) {
+        if (entry.bodyRemaining > 0) {
+          if (!pending.length) return;
+          const take = Math.min(entry.bodyRemaining, pending.length);
+          const slice = pending.subarray(0, take);
+          pending = pending.subarray(take);
+          entry.bodyRemaining -= take;
+          totalBytes += take;
+          if (totalBytes > maxExtractBytes) throw archiveTooLargeError(maxExtractBytes);
+          if (entry.kind === 'file') await writeStreamChunk(entry.stream, slice);
+          else if (entry.kind === 'name') entry.chunks.push(Buffer.from(slice));
+          if (entry.error) throw entry.error;
+          if (entry.bodyRemaining > 0) return;
+        }
+        if (entry.padRemaining > 0) {
+          if (!pending.length) return;
+          const take = Math.min(entry.padRemaining, pending.length);
+          pending = pending.subarray(take);
+          entry.padRemaining -= take;
+          totalBytes += take;
+          if (totalBytes > maxExtractBytes) throw archiveTooLargeError(maxExtractBytes);
+          if (entry.padRemaining > 0) return;
+        }
+        // eslint-disable-next-line no-await-in-loop
+        await finalizeEntry(entry);
+        entry = null;
+        continue;
+      }
 
-    const relative = normalizeArchivePath(rawName);
-    const target = path.join(destDir, ...relative.split('/'));
-    if (!path.resolve(target).startsWith(`${path.resolve(destDir)}${path.sep}`)) {
-      throw new UpdaterError('UNSAFE_ARCHIVE', `更新包条目越界：${rawName}`);
+      if (pending.length < 512) return;
+      const header = pending.subarray(0, 512);
+      pending = pending.subarray(512);
+      if (header.every((byte) => byte === 0)) {
+        // tar 结束块（后续填充全 0），保持原实现语义：忽略剩余数据。
+        stopped = true;
+        return;
+      }
+      const size = parseInt(readTarString(header, 124, 12).trim() || '0', 8);
+      const type = String.fromCharCode(header[156] || 48);
+      if (!Number.isFinite(size) || size < 0 || !Number.isInteger(size)) {
+        throw new UpdaterError('UNSAFE_ARCHIVE', `更新包条目长度非法：${size}`);
+      }
+      const padded = Math.ceil(size / 512) * 512;
+      const base = { bodyRemaining: size, padRemaining: padded - size };
+
+      if (type === 'L') {
+        entry = { ...base, kind: 'name', chunks: [] };
+        continue;
+      }
+      if (type === 'x') {
+        entry = { ...base, kind: 'skip' };
+        continue;
+      }
+      if (type === '5') {
+        entry = { ...base, kind: 'skip' };
+        continue;
+      }
+      if (type !== '0' && type !== '\0') {
+        throw new UpdaterError('UNSAFE_ARCHIVE', `更新包包含不支持的条目类型：${type}`);
+      }
+
+      const rawName = pendingLongName
+        || (readTarString(header, 345, 155)
+          ? `${readTarString(header, 345, 155)}/${readTarString(header, 0, 100)}`
+          : readTarString(header, 0, 100));
+      pendingLongName = null;
+
+      const relative = normalizeArchivePath(rawName);
+      const target = path.join(destDir, ...relative.split('/'));
+      if (!path.resolve(target).startsWith(`${resolvedDest}${path.sep}`)) {
+        throw new UpdaterError('UNSAFE_ARCHIVE', `更新包条目越界：${rawName}`);
+      }
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      const stream = fs.createWriteStream(target);
+      const fileEntry = { ...base, kind: 'file', stream, error: null };
+      stream.on('error', (error) => {
+        fileEntry.error = error;
+      });
+      entry = fileEntry;
     }
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, data);
+  };
+
+  try {
+    const consumer = new Writable({
+      write(chunk, _encoding, callback) {
+        consume(chunk).then(() => callback(), (error) => callback(error));
+      },
+    });
+    await pipeline(
+      fs.createReadStream(archivePath),
+      zlib.createGunzip({ maxOutputLength: maxExtractBytes }),
+      consumer,
+    );
+    if (entry && (entry.bodyRemaining > 0 || entry.padRemaining > 0 || entry.kind === 'file')) {
+      throw new UpdaterError('UNSAFE_ARCHIVE', '更新包在条目中途截断');
+    }
+  } catch (error) {
+    if (entry && entry.stream) {
+      try {
+        entry.stream.destroy();
+      } catch (_destroyError) {
+        // 忽略销毁异常，保留原始错误
+      }
+    }
+    if (error && error.code === 'ERR_BUFFER_TOO_LARGE') {
+      throw archiveTooLargeError(maxExtractBytes);
+    }
+    throw error;
   }
 }
 
@@ -247,6 +366,118 @@ function assertSafeAppDir(appDir) {
   return resolved;
 }
 
+const UPDATE_OLD_SUFFIX = '.update-old-';
+const UPDATE_NEW_SUFFIX = '.update-new-';
+
+function safeMtimeMs(target) {
+  try {
+    return fs.statSync(target).mtimeMs;
+  } catch (_error) {
+    return 0;
+  }
+}
+
+/**
+ * 启动时自愈：修复被断电/强杀中断的更新替换（apply 的原子换目录残留）。
+ *
+ * 判定顺序：
+ * 1. appDir/package.json 缺失且存在 `${appDir}.update-old-*` → 把 mtime 最新的旧目录 rename 回 appDir，
+ *    返回 {recovered:true, action:'restored-old', dir}；
+ * 2. appDir 完好但残留 `.update-old-*` / `.update-new-*` → 全部删除，返回 {recovered:false, action:'cleaned', dirs}；
+ * 3. 无需动作 → {recovered:false, action:'noop'}；
+ * 4. 任何异常都不抛出，返回 {recovered:false, action:'error', reason} 并调用 logger.error（若提供）。
+ *
+ * @param {string} appDir 安装目录
+ * @param {{logger?: {error: Function, info?: Function}}} [options]
+ * @returns {{recovered: boolean, action: 'restored-old'|'cleaned'|'noop'|'error',
+ *            dir?: string, dirs?: string[], reason?: string}}
+ */
+function recoverInterruptedApply(appDir, options = {}) {
+  const logger = options && options.logger ? options.logger : null;
+  const logError = (message) => {
+    try {
+      if (logger && typeof logger.error === 'function') logger.error(message, 'updater');
+    } catch (_logError) {
+      // 日志失败不得影响自愈结论
+    }
+  };
+  const logInfo = (message) => {
+    try {
+      if (logger && typeof logger.info === 'function') logger.info(message, 'updater');
+    } catch (_logError) {
+      // 同上
+    }
+  };
+
+  try {
+    if (!appDir || typeof appDir !== 'string') throw new Error('缺少 appDir');
+    const resolved = path.resolve(appDir);
+    const parent = path.dirname(resolved);
+    const base = path.basename(resolved);
+    if (!fs.existsSync(parent) || !fs.statSync(parent).isDirectory()) {
+      return { recovered: false, action: 'noop' };
+    }
+
+    const oldPrefix = `${base}${UPDATE_OLD_SUFFIX}`;
+    const newPrefix = `${base}${UPDATE_NEW_SUFFIX}`;
+    const leftover = fs.readdirSync(parent, { withFileTypes: true })
+      .filter((item) => item.isDirectory())
+      .map((item) => item.name)
+      .filter((name) => name.startsWith(oldPrefix) || name.startsWith(newPrefix))
+      .map((name) => ({
+        full: path.join(parent, name),
+        kind: name.startsWith(oldPrefix) ? 'old' : 'new',
+      }));
+    const oldDirs = leftover.filter((item) => item.kind === 'old');
+    const newDirs = leftover.filter((item) => item.kind === 'new');
+
+    const appDirExists = fs.existsSync(resolved) && fs.statSync(resolved).isDirectory();
+    const intact = appDirExists && fs.existsSync(path.join(resolved, 'package.json'));
+
+    if (!intact) {
+      if (oldDirs.length === 0) {
+        // 没有可恢复的旧目录：只清理残留新目录，安装态缺失由上层报错
+        for (const dir of newDirs) {
+          try {
+            fs.rmSync(dir.full, { recursive: true, force: true });
+          } catch (_cleanError) {
+            // 忽略单目录清理失败
+          }
+        }
+        return { recovered: false, action: 'noop' };
+      }
+      const sorted = oldDirs
+        .slice()
+        .sort((a, b) => safeMtimeMs(b.full) - safeMtimeMs(a.full));
+      const target = sorted[0].full;
+      if (appDirExists) fs.rmSync(resolved, { recursive: true, force: true });
+      fs.renameSync(target, resolved);
+      for (const dir of [...sorted.slice(1), ...newDirs]) {
+        try {
+          fs.rmSync(dir.full, { recursive: true, force: true });
+        } catch (_cleanError) {
+          // 忽略单目录清理失败
+        }
+      }
+      logInfo(`已从 ${target} 恢复被中断更新的安装目录`);
+      return { recovered: true, action: 'restored-old', dir: target };
+    }
+
+    if (leftover.length === 0) return { recovered: false, action: 'noop' };
+
+    const dirs = [];
+    for (const dir of leftover) {
+      fs.rmSync(dir.full, { recursive: true, force: true });
+      dirs.push(dir.full);
+    }
+    logInfo(`已清理 ${dirs.length} 个更新残留目录`);
+    return { recovered: false, action: 'cleaned', dirs };
+  } catch (error) {
+    logError(`更新中断自愈失败：${error.message}`);
+    return { recovered: false, action: 'error', reason: error.message };
+  }
+}
+
 class Updater {
   constructor(options = {}) {
     if (!options.appDir) throw new Error('Updater 缺少 appDir');
@@ -269,6 +500,29 @@ class Updater {
     if (this.logger) {
       if (level === 'ERROR') this.logger.error(message, 'updater');
       else this.logger.info(message, 'updater');
+    }
+  }
+
+  /** 替换事务日志路径：appDir 同级兄弟文件，可由 appDir 路径确定性推导。 */
+  _journalPath() {
+    return `${this.appDir}.update-journal.json`;
+  }
+
+  /**
+   * 写替换事务日志（best-effort，失败不阻断更新流程）。
+   * phase: swapping（换目录开始前）/ done（换目录成功）/ failed（失败已回滚）。
+   */
+  _writeJournal(payload) {
+    try {
+      fs.writeFileSync(
+        this._journalPath(),
+        `${JSON.stringify({ ...payload, at: new Date().toISOString() }, null, 2)}\n`,
+        'utf8',
+      );
+      return true;
+    } catch (error) {
+      this._log('ERROR', `写入替换事务日志失败：${error.message}`);
+      return false;
     }
   }
 
@@ -408,6 +662,14 @@ class Updater {
     if (!manifest) {
       return { ok: false, code: 'NO_MANIFEST', reason: '请先调用 check() 获取清单' };
     }
+    // fail-closed：无公钥即拒绝下载，且对清单复核签名（不因 check() 已验过而跳过）。
+    if (!this.publicKey) {
+      return { ok: false, code: 'SIGNATURE_INVALID', reason: '未配置更新公钥，拒绝下载更新包' };
+    }
+    const signature = verifyManifestSignature(manifest, this.publicKey);
+    if (!signature.ok) {
+      return { ok: false, code: 'SIGNATURE_INVALID', reason: signature.reason };
+    }
     fs.mkdirSync(this.downloadDir, { recursive: true });
     const diff = manifest.diff || {};
     if (diff.algorithm === 'blockmap') {
@@ -534,11 +796,12 @@ class Updater {
   }
 
   /**
-   * 应用整包更新：备份 → 替换 → 迁移 config → 失败自动回滚。
+   * 应用整包更新：校验 → 备份 → 原子替换 → 迁移 config → 失败自动回滚。
    * apply()/rollback() 必须在应用退出后调用（Windows 目录锁）。
    * @param {string} packagePath
    * @param {object} manifest
-   * @param {{failAfterBackup?: boolean, expectedFiles?: Array}} [options] failAfterBackup 仅供回滚实测
+   * @param {{failAfterBackup?: boolean, maxExtractBytes?: number}} [options]
+   *   failAfterBackup 仅供回滚实测；maxExtractBytes 覆盖解压总量上限（默认 3 GiB）
    */
   async apply(packagePath, manifest, options = {}) {
     const appDir = assertSafeAppDir(this.appDir);
@@ -547,15 +810,26 @@ class Updater {
     }
     const validation = this._validateApplyManifest(manifest);
     if (!validation.ok) return validation;
-    if (manifest.sha256) {
-      const actual = await sha256File(packagePath);
-      if (actual !== String(manifest.sha256).toLowerCase()) {
+
+    // 包体大小一致性（清单声明时才校验；用于尽早拦下截断包）
+    const actualSize = fs.statSync(packagePath).size;
+    if (manifest.size !== undefined && manifest.size !== null) {
+      if (!Number.isInteger(Number(manifest.size)) || Number(manifest.size) !== actualSize) {
         return {
           ok: false,
-          code: 'SHA256_MISMATCH',
-          reason: `更新包 sha256 校验失败（期望 ${manifest.sha256}，实际 ${actual}）`,
+          code: 'PACKAGE_SIZE_MISMATCH',
+          reason: `更新包大小不符（期望 ${manifest.size}，实际 ${actualSize}）`,
         };
       }
+    }
+    // 整包 sha256 无条件校验（_validateApplyManifest 已保证其为 64 位十六进制）
+    const actual = await sha256File(packagePath);
+    if (actual !== String(manifest.sha256).toLowerCase()) {
+      return {
+        ok: false,
+        code: 'SHA256_MISMATCH',
+        reason: `更新包 sha256 校验失败（期望 ${manifest.sha256}，实际 ${actual}）`,
+      };
     }
 
     const workingRoot = path.join(
@@ -568,11 +842,14 @@ class Updater {
 
     try {
       fs.rmSync(workingRoot, { recursive: true, force: true });
-      extractTarGz(packagePath, staging);
+      await extractTarGz(packagePath, staging, { maxExtractBytes: options.maxExtractBytes });
       const problem = await this._verifyManifestFiles(staging, manifest);
       if (problem) return problem;
       return await this._applyStaging(staging, manifest, options, workingRoot);
     } catch (error) {
+      if (error && error.code === 'ARCHIVE_TOO_LARGE') {
+        fs.rmSync(workingRoot, { recursive: true, force: true });
+      }
       return {
         ok: false,
         code: error.code || 'APPLY_FAILED',
@@ -622,11 +899,26 @@ class Updater {
     if (!descriptor || descriptor.format !== DELTA_FORMAT) {
       return { ok: false, code: 'DELTA_INVALID', reason: `差分描述格式不是 ${DELTA_FORMAT}` };
     }
+    // 差分基线必须与真实安装版本强一致：清单声明的 from 必须等于 this.appVersion。
+    if (typeof diff.from !== 'string' || !diff.from.trim()) {
+      return {
+        ok: false,
+        code: 'DELTA_SOURCE_MISMATCH',
+        reason: `清单缺少 diff.from，无法确认差分基线（appVersion=${this.appVersion}）`,
+      };
+    }
+    if (diff.from !== this.appVersion) {
+      return {
+        ok: false,
+        code: 'DELTA_SOURCE_MISMATCH',
+        reason: `差分基线不是当前安装版本（diff.from=${diff.from}，appVersion=${this.appVersion}）`,
+      };
+    }
     if (descriptor.from && manifest.diff.from && descriptor.from !== manifest.diff.from) {
       return {
         ok: false,
         code: 'DELTA_SOURCE_MISMATCH',
-        reason: `差分源版本不符（descriptor=${descriptor.from}，manifest=${manifest.diff.from}）`,
+        reason: `差分源版本不符（descriptor=${descriptor.from}，manifest=${manifest.diff.from}，appVersion=${this.appVersion}）`,
       };
     }
 
@@ -660,25 +952,65 @@ class Updater {
     }
   }
 
-  /** 校验 apply/applyDelta 共用前置条件（版本 + 签名）。 */
+  /**
+   * 校验 apply/applyDelta 共用前置条件：fail-closed 门禁。
+   * 顺序：版本格式 → 公钥存在 → 验签 → 整包 sha256 → files 清单 → 降级保护。
+   * 任何一项缺字段都视为拒绝（不再存在“缺字段即跳过”的分支）。
+   */
   _validateApplyManifest(manifest) {
     const version = manifest && manifest.version;
     if (!version || !parseVersion(version)) {
       return { ok: false, code: 'MANIFEST_INVALID', reason: '清单版本号非法' };
     }
-    if (this.publicKey) {
-      const signature = verifyManifestSignature(manifest, this.publicKey);
-      if (!signature.ok) {
-        return { ok: false, code: 'SIGNATURE_INVALID', reason: signature.reason };
+    if (!this.publicKey) {
+      return { ok: false, code: 'SIGNATURE_INVALID', reason: '未配置更新公钥，拒绝应用更新' };
+    }
+    const signature = verifyManifestSignature(manifest, this.publicKey);
+    if (!signature.ok) {
+      return { ok: false, code: 'SIGNATURE_INVALID', reason: signature.reason };
+    }
+    if (typeof manifest.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(manifest.sha256)) {
+      return { ok: false, code: 'MANIFEST_INVALID', reason: '清单 sha256 缺失或非 64 位十六进制' };
+    }
+    if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
+      return { ok: false, code: 'MANIFEST_INVALID', reason: '清单 files 必须是非空数组' };
+    }
+    for (const entry of manifest.files) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        return { ok: false, code: 'MANIFEST_INVALID', reason: '清单 files 条目必须是对象' };
       }
+      if (typeof entry.path !== 'string' || !entry.path.trim()) {
+        return { ok: false, code: 'MANIFEST_INVALID', reason: '清单 files 条目缺少 path' };
+      }
+      if (typeof entry.sha256 !== 'string' || !entry.sha256.trim()) {
+        return { ok: false, code: 'MANIFEST_INVALID', reason: `清单 files 条目缺少 sha256：${entry.path}` };
+      }
+    }
+    let direction;
+    try {
+      direction = compareVersions(version, this.appVersion);
+    } catch (error) {
+      return { ok: false, code: 'MANIFEST_INVALID', reason: `无法比较版本：${error.message}` };
+    }
+    if (direction <= 0) {
+      return {
+        ok: false,
+        code: 'DOWNGRADE_REJECTED',
+        reason: `拒绝降级/重装应用更新（清单 ${version} 不高于当前 ${this.appVersion}）；回退请使用 rollback()`,
+      };
     }
     return { ok: true };
   }
 
   /** 逐文件校验 manifest.files；返回 null 表示通过。 */
   async _verifyManifestFiles(root, manifest) {
-    const fileList = Array.isArray(manifest.files) ? manifest.files : [];
-    for (const entry of fileList) {
+    if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
+      return { ok: false, code: 'MANIFEST_INVALID', reason: '清单 files 为空，拒绝应用更新' };
+    }
+    for (const entry of manifest.files) {
+      if (!entry || typeof entry.path !== 'string' || typeof entry.sha256 !== 'string') {
+        return { ok: false, code: 'MANIFEST_INVALID', reason: '清单 files 条目缺少 path/sha256' };
+      }
       const relative = normalizeArchivePath(entry.path);
       const target = path.join(root, ...relative.split('/'));
       if (!fs.existsSync(target)) {
@@ -706,6 +1038,8 @@ class Updater {
     const previousVersion = this.appVersion;
     const preservedRoot = path.join(workingRoot, 'preserved');
     const fileList = Array.isArray(manifest.files) ? manifest.files : [];
+    const newDir = `${appDir}.update-new-${process.pid}`;
+    const oldDir = `${appDir}.update-old-${process.pid}`;
 
     try {
       // 先把需要保留的数据目录快照到暂存区，任何失败路径都能恢复用户数据。
@@ -725,25 +1059,50 @@ class Updater {
         throw new UpdaterError('INJECTED_FAILURE', '测试注入：备份后失败');
       }
 
-      const oldDir = `${appDir}.update-old-${process.pid}`;
+      // 1) 在 appDir 的同卷兄弟目录构建完整新目录：staging 内容 + preserve 快照。
+      //    构建期间 appDir 保持原样可用，中断只会留下 .update-new-<pid> 残留。
+      fs.rmSync(newDir, { recursive: true, force: true });
+      fs.mkdirSync(newDir, { recursive: true });
+      for (const entry of fs.readdirSync(staging)) {
+        fs.cpSync(path.join(staging, entry), path.join(newDir, entry), { recursive: true, force: true });
+      }
+      for (const entry of this.preserve) {
+        const from = path.join(preservedRoot, entry);
+        if (!fs.existsSync(from)) continue;
+        fs.rmSync(path.join(newDir, entry), { recursive: true, force: true });
+        fs.cpSync(from, path.join(newDir, entry), { recursive: true, force: true });
+      }
+      this._writeJournal({
+        phase: 'swapping',
+        from: previousVersion,
+        to: version,
+        appDir,
+        oldDir,
+        newDir,
+      });
+
+      // 2) 两次 rename 完成换目录：appDir → .update-old-<pid>，.update-new-<pid> → appDir。
+      //    第二次失败必须把 old 改回 appDir，保证安装目录至少处于一个完整状态。
       fs.rmSync(oldDir, { recursive: true, force: true });
       fs.renameSync(appDir, oldDir);
       try {
-        fs.mkdirSync(appDir, { recursive: true });
-        for (const entry of fs.readdirSync(staging)) {
-          fs.cpSync(path.join(staging, entry), path.join(appDir, entry), { recursive: true, force: true });
-        }
-        for (const entry of this.preserve) {
-          const from = path.join(oldDir, entry);
-          if (fs.existsSync(from)) {
-            fs.cpSync(from, path.join(appDir, entry), { recursive: true, force: true });
-          }
-        }
+        fs.renameSync(newDir, appDir);
       } catch (error) {
-        fs.rmSync(appDir, { recursive: true, force: true });
-        fs.renameSync(oldDir, appDir);
+        try {
+          fs.renameSync(oldDir, appDir);
+        } catch (restoreError) {
+          this._log('ERROR', `换目录回退失败，旧目录保留在 ${oldDir}：${restoreError.message}`);
+        }
         throw error;
       }
+      this._writeJournal({
+        phase: 'done',
+        from: previousVersion,
+        to: version,
+        appDir,
+        oldDir,
+        newDir,
+      });
       fs.rmSync(oldDir, { recursive: true, force: true });
 
       let configMigrated = false;
@@ -782,6 +1141,21 @@ class Updater {
         ...(fileList.length ? { verifiedFiles: fileList.length } : {}),
       };
     } catch (error) {
+      try {
+        fs.rmSync(newDir, { recursive: true, force: true });
+      } catch (_cleanupError) {
+        // 清理失败不影响错误上报，残留目录由 recoverInterruptedApply 兜底
+      }
+      this._writeJournal({
+        phase: 'failed',
+        from: previousVersion,
+        to: version,
+        appDir,
+        oldDir,
+        newDir,
+        code: error.code || 'APPLY_FAILED',
+        reason: error.message,
+      });
       const restored = this._restoreAfterFailure(backupDir, appDir, preservedRoot);
       this._log('ERROR', `更新失败并回滚：${error.message}`);
       return {
@@ -876,6 +1250,7 @@ module.exports = {
   UpdaterError,
   MANIFEST_SCHEMA,
   CHANNELS,
+  DEFAULT_MAX_EXTRACT_BYTES,
   canonicalJson,
   signManifest,
   verifyManifestSignature,
@@ -884,4 +1259,5 @@ module.exports = {
   sha256File,
   extractTarGz,
   normalizeArchivePath,
+  recoverInterruptedApply,
 };

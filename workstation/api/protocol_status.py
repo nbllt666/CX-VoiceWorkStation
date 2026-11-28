@@ -25,6 +25,7 @@ from fastapi import APIRouter, HTTPException
 
 from workstation.config import get_settings
 from workstation.services.duet_pipeline import DUET_DIR
+from workstation.services.uploads import DECODABLE_AUDIO_SUFFIXES
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -32,7 +33,9 @@ router = APIRouter()
 # 受控音频类别 → 目录；与 api/audio_files.py 的类别口径保持一致（duet 目录锚点由
 # duet_pipeline 模块常量提供，config 禁改）。
 _AUDIO_CATEGORIES = ("songs", "svc-results", "duet", "projects")
-_AUDIO_EXTENSIONS = {".wav", ".mp3", ".flac", ".ogg", ".m4a"}
+# 可播放/可解码扩展名（唯一真相源：services/uploads.DECODABLE_AUDIO_SUFFIXES，
+# 与 api/audio_files.py 的媒体类型表同源，避免"列表有 URL、请求必 404"的死链）
+_AUDIO_EXTENSIONS = DECODABLE_AUDIO_SUFFIXES
 # 单次列表上限（防止超大目录一次性扫描/序列化拖垮请求）
 _MAX_LISTED_FILES = 500
 

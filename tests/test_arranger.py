@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 
 from workstation.music.arranger import arrange_events, resolve_style
+from workstation.music.chord import ChordParseError, beats_per_measure
 from workstation.music.inventory import resolve_drum_key
 from workstation.music.score import pitch_to_midi, validate_score
 
@@ -421,6 +422,101 @@ class TestChordParsing:
         # Bb = A#，大三和弦 = Bb D F
         pitches = set(e["pitch"] for e in events)
         assert "A#2" in pitches or "Bb2" in pitches  # 实现用升号记谱
+
+    def test_flat_root_keeps_flat_spelling(self):
+        """根音带 b 时按降号拼写（与用户输入/调号记谱一致，审查 P3）"""
+        events = arrange_events(_chords(("Bb", 1.0)), "block_chords", 0)
+        assert {e["pitch"] for e in events} == {"Bb2", "D3", "F3"}
+
+
+# ---------------------------------------------------------------------------
+# 和弦解析：统一实现（审查 P1 #11）
+# ---------------------------------------------------------------------------
+
+
+class TestUnifiedChordParsing:
+    """arranger 与 accompaniment 共用的 chord 解析器能力覆盖"""
+
+    def test_minor_seventh(self):
+        """Am7 → A2/C3/E3/G3（修复前抛 不支持的和弦后缀: 'm7'）"""
+        events = arrange_events(_chords(("Am7", 1.0)), "block_chords", 0)
+        assert {e["pitch"] for e in events} == {"A2", "C3", "E3", "G3"}
+
+    def test_slash_chord_accepted(self):
+        """C/E 转位合法（修复前抛 不支持的和弦后缀: '/E'），发声音高不被重排"""
+        events = arrange_events(_chords(("C/E", 1.0)), "block_chords", 0)
+        assert {e["pitch"] for e in events} == {"C2", "E2", "G2"}
+
+    def test_sus2_and_sus4(self):
+        events = arrange_events(_chords(("Dsus4", 1.0)), "block_chords", 0)
+        assert {e["pitch"] for e in events} == {"D2", "G2", "A2"}
+        events = arrange_events(_chords(("Asus2", 1.0)), "block_chords", 0)
+        assert {e["pitch"] for e in events} == {"A2", "B2", "E3"}
+
+    def test_half_diminished(self):
+        """Bm7b5 → B2/D3/F3/A3（b5 替换五音）"""
+        events = arrange_events(_chords(("Bm7b5", 1.0)), "block_chords", 0)
+        assert {e["pitch"] for e in events} == {"B2", "D3", "F3", "A3"}
+
+    def test_ninth_extension(self):
+        """C9 → 5 个音（七音 + 九音展开到下一八度）"""
+        events = arrange_events(_chords(("C9", 1.0)), "block_chords", 0)
+        assert len(events) == 5
+        assert "D3" in {e["pitch"] for e in events}
+
+    def test_arpeggio_uses_full_chord_tones(self):
+        """arpeggio 循环音集包含七音（与 block_chords 同一解析结果）"""
+        events = arrange_events(_chords(("Am7", 2.0)), "arpeggio", 0)
+        assert [e["pitch"] for e in events][:4] == ["A2", "C3", "E3", "G3"]
+
+    def test_unparsable_chord_raises_chord_error(self):
+        """无法解析的和弦抛 ChordParseError（code=CHORD_UNSUPPORTED，区别于 STYLE_UNKNOWN）"""
+        with pytest.raises(ChordParseError) as exc_info:
+            arrange_events(_chords(("Cxyz", 1.0)), "block_chords", 0)
+        assert exc_info.value.code == "CHORD_UNSUPPORTED"
+        assert "无法识别的和弦性质" in str(exc_info.value)
+        # 继承 ValueError，保持 voicews_music.pyi 的异常约定
+        assert isinstance(exc_info.value, ValueError)
+
+    def test_empty_chord_symbol_raises_chord_error(self):
+        with pytest.raises(ChordParseError, match="非法和弦标记"):
+            arrange_events(_chords(("", 1.0)), "block_chords", 0)
+
+
+# ---------------------------------------------------------------------------
+# 拍号 → 小节划分（审查 P1 #14）
+# ---------------------------------------------------------------------------
+
+
+class TestTimeSignatureMeasure:
+    """拍号按「分子 × (4/分母)」换算为四分音符拍数"""
+
+    @pytest.mark.parametrize(
+        "ts, expected", [("4/4", 4.0), ("3/4", 3.0), ("6/8", 3.0), ("2/2", 4.0), ("3/8", 1.5)]
+    )
+    def test_beats_per_measure_conversion(self, ts, expected):
+        assert beats_per_measure(ts) == expected
+
+    def test_six_eight_drum_measure_is_three_quarter_beats(self):
+        """6/8 小节 = 3 个四分音符（修复前按 6 计，鼓型小节边界错位 2 倍）"""
+        events = arrange_events(_chords(("C", 6.0)), "rock_4beat", -1, "6/8")
+        kicks = sorted(e["offset"] for e in events if e["pitch"] == "kick")
+        snares = sorted(e["offset"] for e in events if e["pitch"] == "snare")
+        assert kicks == [0.0, 2.0, 3.0, 5.0]
+        assert snares == [1.0, 4.0]
+
+    def test_four_four_drum_measure_unchanged(self):
+        events = arrange_events(_chords(("C", 8.0)), "rock_4beat", -1, "4/4")
+        kicks = sorted(e["offset"] for e in events if e["pitch"] == "kick")
+        snares = sorted(e["offset"] for e in events if e["pitch"] == "snare")
+        assert kicks == [0.0, 2.0, 4.0, 6.0]
+        assert snares == [1.0, 3.0, 5.0, 7.0]
+
+    @pytest.mark.parametrize("ts", ["4/0", "13/3", "0/4", "33/4"])
+    def test_invalid_time_signature_raises(self, ts):
+        """非法拍号不再静默回退 4/4（修复前 _parse_beats_per_measure 只取分子）"""
+        with pytest.raises(ValueError, match="非法拍号"):
+            arrange_events(_chords(("C", 4.0)), "rock_4beat", -1, ts)
 
 
 # ---------------------------------------------------------------------------

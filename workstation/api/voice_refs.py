@@ -11,26 +11,31 @@
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from pathlib import Path
 from typing import Optional
 
-import anyio
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from workstation.config import get_settings
 from workstation.services.svc.base import SvcError
+from workstation.services.uploads import (
+    SUPPORTED_AUDIO_SUFFIXES,
+    spool_upload,
+    unsupported_suffix_detail,
+)
 from workstation.services.voice_refs import abtest, store
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-_ALLOWED_EXTENSIONS = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".opus"}
+# 允许的音频扩展名白名单（唯一真相源：services/uploads；音色卡后端统一归一化为 16bit PCM）
+_ALLOWED_EXTENSIONS = SUPPORTED_AUDIO_SUFFIXES
 _IMPORT_EXTENSIONS = {store.EXPORT_SUFFIX, store.LIBRARY_EXPORT_SUFFIX}
-_UPLOAD_CHUNK_BYTES = 1024 * 1024
 
 
 class AbTestRequest(BaseModel):
@@ -56,27 +61,8 @@ def _to_http(exc: Exception) -> HTTPException:
 
 
 async def _spool_upload(file: UploadFile, destination: Path, max_bytes: int) -> int:
-    """流式落盘上传内容到受控临时文件（超限/空文件 400）。"""
-    size = 0
-    output = await anyio.open_file(destination, "xb")
-    try:
-        while True:
-            chunk = await file.read(min(_UPLOAD_CHUNK_BYTES, max_bytes - size + 1))
-            if not chunk:
-                break
-            size += len(chunk)
-            if size > max_bytes:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"文件过大，超过上限 {max_bytes // (1024 * 1024)}MB",
-                )
-            await output.write(chunk)
-        if size == 0:
-            raise HTTPException(status_code=400, detail="上传文件为空")
-    finally:
-        with anyio.CancelScope(shield=True):
-            await output.aclose()
-    return size
+    """流式落盘上传内容到受控临时文件（超限/空文件 400）。实现见 services/uploads。"""
+    return await spool_upload(file, destination, max_bytes)
 
 
 def _temp_dir() -> Path:
@@ -109,10 +95,7 @@ async def create_voice_ref(
     if suffix not in _ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail=(
-                f"不支持的音频格式: {suffix or '(无扩展名)'}；"
-                f"仅允许: {', '.join(sorted(_ALLOWED_EXTENSIONS))}"
-            ),
+            detail=unsupported_suffix_detail(suffix, _ALLOWED_EXTENSIONS),
         )
 
     settings = get_settings()
@@ -126,7 +109,9 @@ async def create_voice_ref(
     temporary = _temp_dir() / f"{uuid.uuid4().hex[:12]}{suffix}"
     try:
         await _spool_upload(file, temporary, max_bytes)
-        meta = store.create_card(
+        # 归一化 + 画像 + 质量分（librosa/ffmpeg 重 CPU）→ 线程池，避免阻塞事件循环
+        meta = await asyncio.to_thread(
+            store.create_card,
             name,
             temporary,
             tags=tags,

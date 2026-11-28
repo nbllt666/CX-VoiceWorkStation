@@ -39,6 +39,7 @@ logs/
 npm-debug.log*
 vendor/npm-cache/_logs/
 vendor/python-3.13/
+vendor/engine-cache/
 tools/ffmpeg-tmp/
 
 # ---------- SVC 引擎与离线引擎包（安装后生成，不入库） ----------
@@ -49,6 +50,9 @@ engines/*/.venv/
 engines/*/engine.json
 dist/enginepacks/
 *.enginepack
+
+# ---------- 测试证据截图（本地留证，不随源码入库） ----------
+.trae/documents/test_reports/**/*.png
 
 # ---------- 操作系统 / 编辑器 ----------
 .DS_Store

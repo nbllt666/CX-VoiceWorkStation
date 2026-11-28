@@ -444,9 +444,22 @@ class SeedVCEngine:
             "--checkpoint",
             str(checkpoint),
         ]
+        # 显式传 checkpoint 时，inference.py 不再从 HF 拉配置，必须同时传 --config
+        config_path = checkpoint.parent / "config_dit_mel_seed_uvit_whisper_base_f0_44k.yml"
+        if config_path.is_file():
+            args.extend(["--config", str(config_path)])
         if fp16:
             args.append("--fp16")
         return args
+
+    def _subprocess_env(self, checkpoint: Path) -> dict[str, str]:
+        """辅助模型已缓存到引擎目录时强制离线，避免推理阶段联网校验挂起。"""
+        env = dict(os.environ)
+        if (checkpoint.parent / "config_dit_mel_seed_uvit_whisper_base_f0_44k.yml").is_file():
+            env.setdefault("HF_HUB_OFFLINE", "1")
+            env.setdefault("TRANSFORMERS_OFFLINE", "1")
+            env.setdefault("HF_HUB_DISABLE_XET", "1")
+        return env
 
     def _write_log(
         self,
@@ -516,6 +529,10 @@ class SeedVCEngine:
         output_dir = _output_dir(settings)
         output_dir.mkdir(parents=True, exist_ok=True)
         output = output_dir / f"{_OUTPUT_PREFIX}_{uuid.uuid4().hex[:8]}.wav"
+        # 上游 inference.py 的 --output 是目录（内部按 vc_*.wav 命名），这里用临时目录承接后归一为单文件
+        work_dir = output_dir / f".{output.stem}.seedvc"
+        shutil.rmtree(work_dir, ignore_errors=True)
+        work_dir.mkdir(parents=True, exist_ok=True)
 
         engine_params = request.engine_params or {}
         options = engine_settings(self.id, settings)
@@ -528,7 +545,7 @@ class SeedVCEngine:
             checkpoint=checkpoint,
             source=source,
             target=target,
-            output=output,
+            output=work_dir,
             transpose=request.transpose,
             engine_params=engine_params,
             device=device,
@@ -548,6 +565,7 @@ class SeedVCEngine:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=str(entry.parent),
+                env=self._subprocess_env(checkpoint),
                 creationflags=(
                     subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
                 ),
@@ -555,6 +573,7 @@ class SeedVCEngine:
             stdout, stderr = await _communicate_with_timeout(process, timeout)
         except asyncio.TimeoutError as exc:
             self._cleanup(output)
+            shutil.rmtree(work_dir, ignore_errors=True)
             log_path = self._write_log(
                 settings,
                 output,
@@ -575,6 +594,7 @@ class SeedVCEngine:
             raise
         except Exception as exc:  # noqa: BLE001 - 统一映射为领域错误
             self._cleanup(output)
+            shutil.rmtree(work_dir, ignore_errors=True)
             logger.error("Seed-VC inference failed: %s", exc)
             raise SvcError(
                 "SVC_INFER_FAILED",
@@ -594,6 +614,7 @@ class SeedVCEngine:
 
         if process.returncode != 0:
             self._cleanup(output)
+            shutil.rmtree(work_dir, ignore_errors=True)
             error_text = (stderr or b"").decode("utf-8", errors="replace").strip()
             if not error_text:
                 error_text = (stdout or b"").decode("utf-8", errors="replace").strip()
@@ -603,6 +624,19 @@ class SeedVCEngine:
                 f"Seed-VC 推理失败（退出码 {process.returncode}）: {tail}",
                 details={"engine": self.id, "returncode": process.returncode, "log": log_ref},
             )
+
+        # 从临时输出目录取最新 wav 归一为约定的单文件
+        generated = sorted(
+            work_dir.glob("*.wav"),
+            key=lambda item: item.stat().st_mtime,
+            reverse=True,
+        )
+        if generated:
+            try:
+                shutil.move(str(generated[0]), output)
+            except OSError:
+                pass
+        shutil.rmtree(work_dir, ignore_errors=True)
 
         if not output.is_file():
             self._cleanup(output)

@@ -9,8 +9,9 @@ import { useToastStore } from '@/stores/toastStore'
 import { cn } from '@/lib/cn'
 import { InspectorPanel, ScorePanel, TaskPanel, TracksPanel } from '../panels'
 import { AudioTimelinePanel } from '@/features/timeline'
+import { isTimelineRecording } from '@/features/timeline/recordingRegistry'
 import { ComposeToolbar } from '@/features/compose/ComposeToolbar'
-import { applyDefaultPreset, hasAllPanels, PANEL_IDS, PANEL_KEYS } from './preset'
+import { applyDefaultPreset, hasAllPanels, PANEL_IDS, PANEL_KEYS, resolvePlacement, shouldRebuildLayout } from './preset'
 import type { PanelKey } from './preset'
 import { loadLayoutWithStatus, saveLayout } from './layoutStorage'
 
@@ -34,22 +35,6 @@ const PANEL_COMPONENTS: Record<PanelKey, string> = {
   tasks: 'tasks',
 }
 
-/** 重新显示面板时的默认停靠参考（参考面板不存在时退化为当前活动组）。 */
-function positionFor(api: DockviewApi, key: PanelKey) {
-  const positions: Record<PanelKey, { reference: PanelKey; direction: 'left' | 'right' | 'below' }> = {
-    tracks: { reference: 'score', direction: 'left' },
-    score: { reference: 'tracks', direction: 'right' },
-    inspector: { reference: 'score', direction: 'right' },
-    timeline: { reference: 'score', direction: 'below' },
-    tasks: { reference: 'timeline', direction: 'below' },
-  }
-  const preferred = positions[key]
-  const order: PanelKey[] = [preferred.reference, ...PANEL_KEYS]
-  const reference = order.find((item) => item !== key && api.getPanel(PANEL_IDS[item]))
-  if (!reference) return undefined
-  return { referencePanel: PANEL_IDS[reference], direction: preferred.direction }
-}
-
 const EMPTY_HIDDEN: Record<PanelKey, boolean> = {
   tracks: false,
   score: false,
@@ -65,6 +50,8 @@ export function Workspace() {
   const notify = useToastStore((state) => state.notify)
   const apiRef = useRef<DockviewApi | null>(null)
   const disposableRef = useRef<{ dispose: () => void } | null>(null)
+  const removePanelDisposableRef = useRef<{ dispose: () => void } | null>(null)
+  const rebuildingRef = useRef(false)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveWarnedRef = useRef(false)
 
@@ -96,13 +83,38 @@ export function Workspace() {
       }
     }
     if (!restored) {
-      applyDefaultPreset(event.api, titlesRef.current)
-      if (loaded.error) {
+      rebuildingRef.current = true
+      try {
+        applyDefaultPreset(event.api, titlesRef.current)
+      } finally {
+        rebuildingRef.current = false
+      }
+      if (loaded.error === 'version') {
+        // 布局预设升级：旧布局已丢弃并按新默认重建，立即持久化新几何
+        saveLayout(event.api.toJSON())
+        notify('success', t('compose.layoutMigrated'))
+      } else if (loaded.error) {
         notify('warning', t('compose.layoutRestoreFailed'))
       } else if (loaded.layout) {
         notify('warning', t('compose.layoutMissingPanels'))
       }
     }
+
+    removePanelDisposableRef.current = event.api.onDidRemovePanel((panel) => {
+      // 重建预设时 clear() 会逐个移除面板，这里不干预
+      if (rebuildingRef.current) return
+      // 标签「×」/右键关闭等路径不受工具栏守卫约束，需要在最后一个面板被关掉时兜底恢复
+      if (event.api.panels.length > 0) return
+      const key = PANEL_KEYS.find((item) => PANEL_IDS[item] === panel.id)
+      if (!key) return
+      event.api.addPanel({
+        id: PANEL_IDS[key],
+        component: PANEL_COMPONENTS[key],
+        title: titlesRef.current[key],
+        ...resolvePlacement(event.api, key),
+      })
+      notify('warning', t('compose.keepOnePanel'))
+    })
 
     disposableRef.current = event.api.onDidLayoutChange(() => {
       const apiNow = apiRef.current
@@ -147,7 +159,13 @@ export function Workspace() {
     if (layoutResetToken === 0) return
     const api = apiRef.current
     if (!api) return
-    applyDefaultPreset(api, titlesRef.current)
+    rebuildingRef.current = true
+    try {
+      applyDefaultPreset(api, titlesRef.current)
+    } finally {
+      rebuildingRef.current = false
+    }
+    saveLayout(api.toJSON())
     setHidden(EMPTY_HIDDEN)
   }, [layoutResetToken])
 
@@ -155,6 +173,7 @@ export function Workspace() {
     () => () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
       disposableRef.current?.dispose()
+      removePanelDisposableRef.current?.dispose()
       apiRef.current = null
     },
     [],
@@ -166,17 +185,43 @@ export function Workspace() {
     const panel = api.getPanel(PANEL_IDS[key])
     if (panel) {
       // 至少保留一个可见面板，避免空白工作区
-      if (api.panels.length <= 1) return
+      if (api.panels.length <= 1) {
+        notify('warning', t('compose.keepOnePanel'))
+        return
+      }
       panel.api.close()
       setHidden((prev) => ({ ...prev, [key]: true }))
       return
     }
-    api.addPanel({
-      id: PANEL_IDS[key],
-      component: PANEL_COMPONENTS[key],
-      title: titlesRef.current[key],
-      position: positionFor(api, key),
-    })
+    const missing = PANEL_KEYS.filter((item) => !api.getPanel(PANEL_IDS[item]))
+    // 布局已残缺（打开 ≤2 个）且没有录音时才重建预设；否则增量停靠，
+    // 以保留用户手工拖拽的面板比例、避免中断进行中的时间线录音。
+    if (
+      shouldRebuildLayout({
+        missingCount: missing.length,
+        openCount: api.panels.length,
+        recording: isTimelineRecording(),
+      })
+    ) {
+      rebuildingRef.current = true
+      try {
+        applyDefaultPreset(api, titlesRef.current)
+      } finally {
+        rebuildingRef.current = false
+      }
+      notify('info', t('compose.layoutRebuilt'))
+      missing.forEach((item) => {
+        if (item === key) return
+        api.getPanel(PANEL_IDS[item])?.api.close()
+      })
+    } else {
+      api.addPanel({
+        id: PANEL_IDS[key],
+        component: PANEL_COMPONENTS[key],
+        title: titlesRef.current[key],
+        ...resolvePlacement(api, key),
+      })
+    }
     setHidden((prev) => ({ ...prev, [key]: false }))
   }
 

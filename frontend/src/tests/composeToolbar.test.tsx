@@ -120,6 +120,51 @@ describe('ComposeToolbar', () => {
     })
   })
 
+  it('主旋律仅剩一个音符时 Delete 被拦截并提示', async () => {
+    useComposerStore.setState({
+      score: { ...SCORE, melody: [SCORE.melody[0]] },
+      selection: { trackId: 'melody', noteIndex: 0, chordIndex: null },
+    })
+    const spy = vi.spyOn(draftsApi, 'execute')
+    renderToolbar()
+
+    fireEvent.keyDown(window, { key: 'Delete' })
+
+    await waitFor(() => {
+      expect(
+        useToastStore
+          .getState()
+          .toasts.some((toast) => toast.title.includes('主旋律至少保留一个音符')),
+      ).toBe(true)
+    })
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('走带 BPM 写回草稿：分数 BPM 编辑也会发出 set_bpm（不按四舍五入判等值）', async () => {
+    useComposerStore.setState({ score: { ...SCORE, bpm: 90.4 } })
+    const spy = vi.spyOn(draftsApi, 'execute').mockResolvedValue({
+      success: true,
+      draft_id: 'd1',
+      version: 6,
+      snapshot: { ...SCORE, bpm: 90 },
+      changed_paths: ['bpm'],
+    } satisfies CommandResult)
+    renderToolbar()
+
+    const bpmInput = screen.getByLabelText('BPM')
+    expect(bpmInput).toHaveValue(90.4)
+    fireEvent.change(bpmInput, { target: { value: '90' } })
+    fireEvent.blur(bpmInput)
+
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledWith('d1', 'set_bpm', { bpm: 90 }, { version: 5 })
+    })
+    await waitFor(() => {
+      expect(useComposerStore.getState().version).toBe(6)
+      expect(useComposerStore.getState().score?.bpm).toBe(90)
+    })
+  })
+
   it('409 冲突弹窗提供刷新（放弃本地）与放弃修改', async () => {
     useComposerStore.setState({ conflict: true })
     const spy = vi.spyOn(draftsApi, 'get').mockResolvedValue({

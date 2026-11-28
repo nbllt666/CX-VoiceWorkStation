@@ -70,7 +70,7 @@ _CORE_TOOL_DEFINITIONS: list[dict] = [
         "name": "music_edit_score",
         "description": (
             "歌谱编辑命令门面单一入口（merged.md §8）：经 draft_registry.execute_command "
-            "执行 21 命令之一，原子应用并返回 CommandResult（含 draft_id/version/snapshot/"
+            "执行 22 命令之一，原子应用并返回 CommandResult（含 draft_id/version/snapshot/"
             "changed_paths/result/error）。draft_id 仅 create_draft 可缺省（新建草稿），"
             "其余命令缺省 draft_id 报 COMMAND_ARGS_INVALID；错误码透传 draft_registry 的 "
             "10 错误码（SCORE_VALIDATION_FAILED/DRAFT_NOT_FOUND/COMMAND_UNKNOWN/"
@@ -83,7 +83,8 @@ _CORE_TOOL_DEFINITIONS: list[dict] = [
             "- add_chord/update_chord/delete_chord：和弦骨架编辑\n"
             "- add_track/remove_track/set_track_instrument/set_track_mode/rename_track/"
             "arrange_track/set_track_mix：伴奏轨编辑与编排（arrange_track 仅 auto 轨；"
-            "rename_track 同名=空操作）\n"
+            "rename_track 同名=空操作，track_id=\"melody\" 改主旋律显示名）\n"
+            "- set_bpm：修改草稿 BPM（走带与草稿统一；与当前值相同=空操作）\n"
             "- undo/redo：撤销重做（空栈空操作）\n"
             "- submit_draft：物化 auto 轨 + 校验 + 提交合成，返回 {task_id, song_id, status}"
         ),

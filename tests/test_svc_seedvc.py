@@ -53,7 +53,10 @@ class _FakeProcess:
             raise asyncio.TimeoutError
         if self._write_output:
             output = Path(self.args[self.args.index("--output") + 1])
-            output.write_bytes(b"RIFFfake")
+            if output.is_dir():
+                (output / "vc_fake_source_fake_target_1.0_4_0.7.wav").write_bytes(b"RIFFfake")
+            else:
+                output.write_bytes(b"RIFFfake")
         self.returncode = self._returncode
         return self._stdout, self._stderr
 
@@ -284,6 +287,32 @@ def test_infer_builds_command_and_names_output(tmp_path):
     assert args[args.index("--checkpoint") + 1] == str(settings.checkpoint)
     assert "--fp16" not in args
     assert captured["kwargs"]["cwd"] == str(settings.entry.parent)
+
+
+def test_infer_passes_config_next_to_checkpoint(tmp_path):
+    """显式 checkpoint 时必须同时传 --config，否则 inference.py 会 open(None)。"""
+    settings = _make_settings(tmp_path)
+    cfg = settings.checkpoint.parent / "config_dit_mel_seed_uvit_whisper_base_f0_44k.yml"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text("model_params: {}\n", encoding="utf-8")
+    captured: dict = {}
+    engine = SeedVCEngine(settings, runner=_runner(captured))
+
+    asyncio.run(
+        engine.infer(
+            SvcRequest(
+                engine="seedvc",
+                audio_path=str(_audio(settings)),
+                reference_audio_path=str(_ref(settings)),
+                engine_params={"fp16": False},
+            )
+        )
+    )
+
+    args = captured["args"]
+    assert args[args.index("--config") + 1] == str(cfg)
+    assert captured["kwargs"]["env"]["HF_HUB_OFFLINE"] == "1"
+    assert captured["kwargs"]["env"]["TRANSFORMERS_OFFLINE"] == "1"
 
 
 def test_infer_adds_fp16_when_requested(tmp_path):

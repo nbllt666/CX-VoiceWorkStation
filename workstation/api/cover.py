@@ -16,6 +16,7 @@ analyze 行为（spec「源音频音域分析与自动升降 key」）：
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 from typing import Optional
@@ -24,6 +25,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from workstation.config import get_settings
+from workstation.services.security_utils import UploadPathError, resolve_input_audio_path
 from workstation.services.vocal_analysis import (
     VoiceAnalysisError,
     analyze_with_separation,
@@ -97,34 +99,27 @@ async def status():
 def _validate_input_path(audio_path: str) -> Path:
     """analyze 输入白名单校验：audio_path 必须 resolve 后位于 data/input 内。
 
-    白名单口径对齐 audio_uploads 落盘点（spec 冻结：上传即可分析）。
-    越界 / 路径非法 / 文件不存在 → HTTPException 400。
+    实现已抽到 ``services/security_utils.resolve_input_audio_path``（与
+    ``/api/cover/duet`` 共用同一份口径），本函数只做 HTTPException(400) 映射，
+    保留同名入口供 ``protocols/tool_registry.py`` 复用。
     """
-    input_root = Path(get_settings().audio_upload.input_dir).resolve()
+    input_dir = get_settings().audio_upload.input_dir
     try:
-        resolved = Path(audio_path).resolve()
-    except (OSError, ValueError) as e:
-        raise HTTPException(status_code=400, detail=f"非法 audio_path: {audio_path} ({e})")
-    if not resolved.is_relative_to(input_root):
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"audio_path 不在白名单目录内（仅允许 data/input 上传产物）: {audio_path}"
-            ),
-        )
-    if not resolved.is_file():
-        raise HTTPException(status_code=400, detail=f"audio_path 文件不存在: {resolved}")
-    return resolved
+        return resolve_input_audio_path(audio_path, input_dir)
+    except UploadPathError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def _build_transpose_advice(body: dict, profile, model_name: str) -> None:
+async def _build_transpose_advice(body: dict, profile, model_name: str) -> None:
     """对照目标模型画像填充推荐转调（原地修改 body）。
 
     目标画像不可算 → 附 profile_unavailable（HTTP 200，spec 明确不报错）；
     可算 → recommended_transpose（clamp ±12）+ 源跨度超目标时的 range_warning。
+
+    画像计算含训练集扫描 / MD5（慢操作）→ 线程池执行，避免阻塞事件循环。
     """
     body["model_name"] = model_name
-    target = get_profile(model_name)
+    target = await asyncio.to_thread(get_profile, model_name)
     if target is None:
         body["profile_unavailable"] = "模型训练数据不可得，无法推荐 transpose"
         return
@@ -172,11 +167,12 @@ async def analyze(request: AnalyzeRequest):
     }
     model_name = (request.model_name or "").strip()
     if model_name:
-        _build_transpose_advice(body, profile, model_name)
+        await _build_transpose_advice(body, profile, model_name)
     return body
 
 
 @router.get("/model-profiles")
 async def model_profiles():
     """全部模型音域画像列表（含数据集 MD5 与计算时间）。"""
-    return {"status": "success", "profiles": list_profiles()}
+    profiles = await asyncio.to_thread(list_profiles)
+    return {"status": "success", "profiles": profiles}

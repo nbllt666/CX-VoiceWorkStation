@@ -2,15 +2,16 @@
 伴奏渲染模块：歌谱 v2 多轨 → SMF format 1 → fluidsynth + SoundFont → 伴奏 WAV
 
 实现要点（零新增第三方依赖）：
-- 和弦标记解析：根音（含 #/b）+ 性质后缀（major/minor/dim/aug/sus/7 等扩展），
-  按根音+三音+五音在八度内铺底（根音固定在 3 组，C3=48 起）。chord_to_midi_notes
-  保留供测试与历史兼容；多轨渲染以 accompaniment_tracks 为唯一渲染源。
+- 和弦解析：唯一实现在 workstation.music.chord（本模块再导出 chord_to_midi_notes 作为
+  「和弦 → MIDI 三和弦」公共能力，便于测试与历史调用面；渲染以 accompaniment_tracks 为源）。
 - MIDI 生成：标准库 struct 手写 SMF format 1 多轨（division=480）。
   轨 0=速度/拍号元轨（tempo meta FF51 + 拍号 meta FF58 + EOT FF2F）；其后每乐器轨
   一个 MTrk：轨首 program change（Cn program）+ CC7（volume 直写）+ CC10（pan 直写），
   旋律轨（program 0–127）按轨序映射通道 0..n 跳过 9，打击乐轨（program=-1）固定通道 9、
   不写 program change，鼓键名经 inventory.resolve_drum_key 映射。auto 空 events 轨先经
   arranger.arrange_events 物化（与 arrange_track 命令同一实现，保证预览=渲染）。
+- 通道容量：GM 单端口仅 16 通道（9 为打击乐保留），旋律轨上限 15 条；超出抛
+  AccompanimentError 可读错误，不再用 `& 0x0F` 静默回绕导致通道互相覆盖。
 - 渲染：子进程调用 `fluidsynth -ni -F <wav> -r 44100 <soundfont> <midi>`
   （fluidsynth 2.5+ 要求选项在位置参数之前，该顺序向后兼容 2.4 及更早版本）；
   SoundFont 缺失或 fluidsynth 不在 PATH 中时抛出 AccompanimentError，
@@ -23,12 +24,13 @@
 from __future__ import annotations
 
 import os
-import re
 import shutil
 import subprocess
 from pathlib import Path
 
 from workstation.music.arranger import arrange_events
+from workstation.music.chord import chord_to_midi_notes as chord_to_midi_notes  # noqa: PLC0414（再导出）
+from workstation.music.chord import time_signature_meta_bytes
 from workstation.music.inventory import resolve_drum_key
 from workstation.music.score import pitch_to_midi
 
@@ -46,83 +48,26 @@ DEFAULT_SAMPLE_RATE = 44100
 DEFAULT_RENDER_TIMEOUT = 300.0
 # 打击乐轨固定通道（GM 鼓组保留通道 9，旋律轨映射时跳过）
 _DRUM_CHANNEL = 9
+# 单端口 MIDI 通道总数与旋律轨可用通道数（16 - 鼓通道 1 = 15：0-8 与 10-15）
+_MIDI_CHANNEL_COUNT = 16
+_MAX_MELODIC_TRACKS = _MIDI_CHANNEL_COUNT - 1
+# tempo meta 值域（3 字节大端，微秒/四分音符）
+_TEMPO_MAX = 0xFFFFFF
 
 
 class AccompanimentError(Exception):
-    """伴奏渲染失败（依赖缺失 / 子进程失败），消息含逐项可读原因"""
+    """伴奏渲染失败（依赖缺失 / 通道容量不足 / 子进程失败），消息含逐项可读原因"""
 
 
 # ---------------------------------------------------------------------------
 # 和弦解析
 # ---------------------------------------------------------------------------
 
-# 和弦标记：根音音名 + 可选升降号 + 性质后缀（可含转位低音，如 C/E）
-_CHORD_PATTERN = re.compile(r"^([A-Ga-g])([#b]?)(.*)$")
-
-# 性质 → 三和弦半音间隔（根音为 0，均在八度内）
-_INTERVALS_MAJOR = (0, 4, 7)
-_INTERVALS_MINOR = (0, 3, 7)
-_INTERVALS_DIM = (0, 3, 6)
-_INTERVALS_AUG = (0, 4, 8)
-_INTERVALS_SUS2 = (0, 2, 7)
-_INTERVALS_SUS4 = (0, 5, 7)
-
-
-def _quality_intervals(suffix: str, original: str) -> tuple[int, int, int]:
-    """
-    由性质后缀推断三和弦半音间隔；扩展音（7/9/11/13/6）忽略，仅取三和弦铺底。
-
-    Raises:
-        ValueError: 后缀无法识别时，消息含原始和弦标记
-    """
-    low = suffix.strip().lower()
-    if low == "" or low.startswith("maj"):
-        return _INTERVALS_MAJOR
-    if low.startswith("dim") or low == "o":
-        return _INTERVALS_DIM
-    if low.startswith("aug") or low == "+":
-        return _INTERVALS_AUG
-    if low.startswith("sus2"):
-        return _INTERVALS_SUS2
-    if low.startswith("sus"):
-        return _INTERVALS_SUS4
-    if low.startswith("min"):
-        return _INTERVALS_MINOR
-    if low.startswith("m"):
-        # m / m7 / m6 / m9 等（maj 已在上面拦截）；m7b5 等半减和弦取减三和弦
-        if "b5" in low:
-            return _INTERVALS_DIM
-        return _INTERVALS_MINOR
-    if low[0].isdigit():
-        # 7 / 9 / 11 / 13 / 6 / add9 等扩展：铺底按大三和弦
-        return _INTERVALS_MAJOR
-    raise ValueError(f"无法识别的和弦性质: {original!r}（后缀 {suffix!r} 不支持）")
-
-
-def chord_to_midi_notes(symbol: str) -> list[int]:
-    """
-    和弦标记转 MIDI 音号列表（根音+三音+五音，根音固定 3 组：C3=48 起，八度内铺底）。
-
-    支持写法：C、Am、G7、F#m、Bbmaj7、Bdim、Caug、Dsus4、C/E（转位取斜线前）。
-
-    Args:
-        symbol: 和弦标记字符串
-
-    Returns:
-        3 个 MIDI 音号（升序）
-
-    Raises:
-        ValueError: 和弦标记非法时
-    """
-    if not isinstance(symbol, str) or not symbol.strip():
-        raise ValueError(f"非法和弦标记: {symbol!r}（必须是非空字符串）")
-    body = symbol.strip().split("/", 1)[0].strip()  # 转位和弦取斜线前部分
-    match = _CHORD_PATTERN.match(body)
-    if not match:
-        raise ValueError(f"非法和弦标记: {symbol!r}（期望形如 C / Am / G7 / F#m / Bbmaj7）")
-    name, accidental, suffix = match.groups()
-    root = pitch_to_midi(f"{name.upper()}{accidental}3")
-    return [root + interval for interval in _quality_intervals(suffix, symbol)]
+# 唯一实现在 workstation.music.chord（修复前本模块自带 _quality_intervals，
+# 与 arranger._CHORD_INTERVALS 能力集不同，导致 Am7 / C/E 等合法和弦在编排侧被拒）。
+# chord_to_midi_notes 在模块头部以 `import ... as` 形式再导出：
+#   chord_to_midi_notes("C")   -> [48, 52, 55]（C3 E3 G3，三和弦视图）
+#   chord_to_midi_notes("C/E") -> [48, 52, 55]（转位取斜线前，发声音高不变）
 
 
 # ---------------------------------------------------------------------------
@@ -145,24 +90,23 @@ def _vlq(value: int) -> bytes:
 def _encode_time_signature(time_signature: str) -> bytes:
     """拍号字符串 → meta event 数据字节（FF 58 04 nn dd cc bb）。
 
-    nn=每小节拍数，dd=拍单位（2^dd 为分母），cc=每拍 MIDI clock 数（24），
-    bb=每四分音符的 32 分音符数（8）。如 "4/4" → 04 02 18 08。
+    统一委托 chord.time_signature_meta_bytes：
+    nn=每小节拍数（分子），dd=分母的以 2 为底对数（4→2），
+    cc=每拍 MIDI clock 数（96/分母：4/4→24，8/8→12），bb=每四分音符的 32 分音符数（8）。
+    如 "4/4" → 04 02 18 08；"6/8" → 06 03 0C 08。
+
+    Raises:
+        ValueError: 拍号非法时（分母非 2 的幂会被显式拒绝，不再用整数 log2 向下取整
+                    静默写出错误的 dd）
     """
-    parts = time_signature.split("/") if isinstance(time_signature, str) else []
-    numerator = int(parts[0]) if len(parts) == 2 and parts[0].isdigit() else 4
-    denominator = int(parts[1]) if len(parts) == 2 and parts[1].isdigit() else 4
-    dd = 0
-    d = denominator
-    while d > 1:
-        d //= 2
-        dd += 1
-    return bytes([numerator & 0xFF, dd & 0xFF, 24, 8])
+    return time_signature_meta_bytes(time_signature)
 
 
 def _encode_tempo_track(bpm: float, time_signature: str) -> bytes:
     """编码轨 0（速度/拍号元轨）：tempo meta + time_signature meta + EOT（无音符）"""
     events = bytearray()
-    tempo = int(round(60_000_000 / bpm))
+    # tempo meta 值域保护：bpm 极大时 60_000_000/bpm 会取整为 0（非法 MIDI 值）
+    tempo = max(1, min(_TEMPO_MAX, int(round(60_000_000 / bpm))))
     # tempo meta: delta=0, FF 51 03 <微秒/四分音符，3 字节大端>
     events += b"\x00\xff\x51\x03" + tempo.to_bytes(3, "big")
     # time signature meta: delta=0, FF 58 04 nn dd cc bb
@@ -173,8 +117,24 @@ def _encode_tempo_track(bpm: float, time_signature: str) -> bytes:
 
 
 def _allocate_channels(tracks: list[dict]) -> list[int]:
-    """分配 MIDI 通道：旋律轨（program>=0）按序映射 0..n 跳过 9，
-    打击乐轨（program=-1）固定通道 9。多打击乐轨共享通道 9（GM 标准）。"""
+    """
+    分配 MIDI 通道：旋律轨（program>=0）按序映射 0..n 跳过 9，
+    打击乐轨（program=-1）固定通道 9（多打击乐轨共享 9，GM 标准）。
+
+    容量约束：单端口 16 通道中通道 9 为打击乐保留，旋律轨最多 15 条
+    （0-8、10-15）。修复前无容量断言，编码侧 `channel & 0x0F` 把第 16 条之后的轨
+    回绕到已有通道，造成 program change / CC7 / CC10 与音符互相覆盖。
+
+    Raises:
+        AccompanimentError: 旋律轨超过 15 条时（消息含实际轨数与上限）
+    """
+    melodic_tracks = sum(1 for track in tracks if track.get("program", 0) != -1)
+    if melodic_tracks > _MAX_MELODIC_TRACKS:
+        raise AccompanimentError(
+            f"旋律轨数量超过 MIDI 通道上限: 需要 {melodic_tracks} 个旋律通道，"
+            f"最多可用 {_MAX_MELODIC_TRACKS} 个（单端口 16 通道，通道 9 为 GM 打击乐保留）。"
+            "请合并乐器轨或拆分为多个歌谱，避免通道回绕导致相互覆盖。"
+        )
     channels: list[int] = []
     next_melodic = 0
     for track in tracks:
@@ -222,7 +182,12 @@ def _encode_instrument_track(
     volume = int(track.get("volume", 100))
     pan = int(track.get("pan", 64))
     is_drum = program == -1
-    chan = channel & 0x0F
+    # 通道不做位掩码截断：越界即内部分配错误，显式暴露而非静默回绕成另一个通道
+    chan = int(channel)
+    if not 0 <= chan < _MIDI_CHANNEL_COUNT:
+        raise AccompanimentError(
+            f"内部错误: MIDI 通道号越界 {chan}（法定范围 0–{_MIDI_CHANNEL_COUNT - 1}）"
+        )
 
     # 收集 (tick, data_bytes) 事件，按 tick 排序后编码 delta time
     timed: list[tuple[int, bytes]] = []
@@ -291,6 +256,7 @@ def score_to_midi_bytes(score: dict, *, division: int = MIDI_DIVISION) -> bytes:
     Raises:
         ValueError: bpm 非法或音高/鼓键名解析失败时（调用方须先经 validate_score；
                     本函数不重复全量校验，仅对渲染必需项做防御性断言）
+        AccompanimentError: 旋律轨数超过 15 条（MIDI 通道容量不足）时
     """
     raw_bpm = score.get("bpm", 120)
     bpm = float(raw_bpm if raw_bpm is not None else 120)

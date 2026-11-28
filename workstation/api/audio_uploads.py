@@ -24,13 +24,17 @@ import anyio
 from fastapi import APIRouter, HTTPException, UploadFile
 
 from workstation.config import get_settings
+from workstation.services.uploads import (
+    DECODABLE_AUDIO_SUFFIXES,
+    spool_upload,
+    unsupported_suffix_detail,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-# 允许的音频扩展名白名单（大小写不敏感；与上传校验一一对应）
-_ALLOWED_EXTENSIONS = {".wav", ".mp3", ".flac", ".ogg", ".m4a"}
-_UPLOAD_CHUNK_BYTES = 1024 * 1024
+# 允许的音频扩展名白名单（唯一真相源：services/uploads；本端点只接受可直接送推理的解码格式）
+_ALLOWED_EXTENSIONS = DECODABLE_AUDIO_SUFFIXES
 
 
 @router.post("")
@@ -45,10 +49,7 @@ async def upload_audio(file: UploadFile):
     if suffix not in _ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail=(
-                f"不支持的音频格式: {suffix or '(无扩展名)'}；"
-                f"仅允许: {', '.join(sorted(_ALLOWED_EXTENSIONS))}"
-            ),
+            detail=unsupported_suffix_detail(suffix, _ALLOWED_EXTENSIONS),
         )
 
     # 2. 只读取限额内的数据及至多一个越界字节，内存不随文件总量增长。
@@ -71,34 +72,14 @@ async def upload_audio(file: UploadFile):
 
     temporary = dest.with_suffix(dest.suffix + ".part")
     size = 0
-    output = None
     try:
-        # 获取/关闭句柄必须免受取消作用域影响，否则 Windows 无法清理已打开文件。
-        with anyio.CancelScope(shield=True):
-            output = await anyio.open_file(temporary, "xb")
-        while True:
-            chunk = await file.read(min(_UPLOAD_CHUNK_BYTES, max_bytes - size + 1))
-            if not chunk:
-                break
-            size += len(chunk)
-            if size > max_bytes:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"文件过大，超过上限 {upload_cfg.max_size_mb}MB",
-                )
-            await output.write(chunk)
-        if size == 0:
-            raise HTTPException(status_code=400, detail="上传文件为空")
-        with anyio.CancelScope(shield=True):
-            await output.aclose()
-        output = None
+        # 落盘统一走 services/uploads.spool_upload（分块 + 超限 400 + 取消安全关闭）
+        size = await spool_upload(file, temporary, max_bytes)
         await anyio.lowlevel.checkpoint_if_cancelled()
         temporary.replace(dest)
     finally:
         # 包括超限、读取/写入错误与请求取消：不保留不完整的可推理音频。
         with anyio.CancelScope(shield=True):
-            if output is not None:
-                await output.aclose()
             temporary.unlink(missing_ok=True)
 
     logger.info(

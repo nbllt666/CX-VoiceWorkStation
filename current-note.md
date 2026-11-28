@@ -220,6 +220,56 @@
 7. **回退锚点**：删除枚举/args/幂等条目并回 1.0.0、删除 `_cmd_rename_track` 与三处清单、前端恢复禁用按钮；无数据迁移。
 8. **未闭合项 / 接续入口**：功能无未闭合；GN-004 两轮观察项已处置（契约 README 字节级「仅尾部追加」校验、`melody` 语义写入契约、Mock 幂等/错误对齐后端、失焦保存与 `times(1)` 断言、历史计数由注记声明）；第二轮 SB-B「dist 未随 Mock 变化」经实体核对为生产包 tree-shaking 排除 Mock 的预期行为（生产包含 rename_track 构造器、无 Mock 标记）。验证证据见 `.trae/documents/20261128_模块3_轨道重命名命令.md` 与 `.trae/documents/test_reports/ui_fix_20261128/summary.json`。
 
+## 真实用户流程收敛交接（2026-11-28 11:35）
+
+1. **做到哪了**：以真实用户创作路径（建草稿→加轨→和弦/编排→谱面编辑→播放→重命名→删轨→紧凑布局）在真实后端 8299 跑通并逐步截图；发现 6 项问题并全部修复：F1 同拍预览失败（改 PolySynth）、F2 无和弦静默空伴奏（告警）、F3 删轨空态误导（hasDraft 双文案）、F4 内部编号「T6」泄漏（文案重写）、F5 favicon 404、F6 重命名失焦隐式保存/无长度上限/主旋律不可改名（Enter 保存+失焦取消、40 字、契约 1.2.0 + score 2.1.0 `melody_name`）。
+2. **为什么**：用户要求「模拟真实用户进行创作以发现问题并改进」；F1 为阻断级真实缺陷——凡旋律与伴奏同拍（真实创作常态）预览即整体失败，并向用户暴露英文 Tone.js 原文错误。
+3. **未闭合项**：本地预览复音上限 32（草稿试听口径，非成品音质）；打包态 Electron 内未复跑该流程；安装包未重建。均登记 `summary.json` 的 `not_executed`，不记 PASS。
+4. **接续入口**：`.trae/documents/20261128_模块4_修复预览同拍失声.md`、`20261128_模块4_作曲交互细节改进.md`、`20261128_模块3_轨道重命名命令.md`（第二轮节）；证据 `.trae/documents/test_reports/ui_fix_20261128/flow/`。
+5. **状态**：本轮改进已闭合（自测 + 真实后端流程 PASS）；GN-004 交付前 **第一轮**（警示放行 + 软阻断 S1 + 14 观察，S2–S14 已处置）与 **第二轮完整复审**（警示放行，0 硬阻断 / 0 软阻断，新增 N1–N4 已修正）均已完成；N5 中**截图已按用户要求改为 `.gitignore` 本地留证**（`.trae/documents/test_reports/**/*.png`），其余未纳管文件（dist 资产、favicon、probe 两文件、新增测试、文本证据与变更文档）待提交，未代为提交。
+6. **证据**：后端 `774 passed, 2 skipped`（契约子集 203）；前端 typecheck 0 / 单测 32 文件 176 用例 / E2E 20 / build 成功；`verify_migration` PASS；MANIFEST 18480 条与 checksums 92 条重建后 `verify_offline --no-smoke` PASS=8 WARN=1 FAIL=0；真实流程 `melodyName=主唱`、`consoleErrors=[]`；GN-004 agent `ec0256a5-acdc-4426-b45a-7e35fa77880f`（首轮 + resume 复审，同一 agent）。
+7. **裁决追踪**：F1–F6 属缺陷修复与文案收敛；契约 1.2.0 / 2.1.0 经 ASK-20261128-02「批准保留」授权并闭合；GN-004 复审结论警示放行、无阻断项。
+
+## 第二轮真实用户流程交接（2026-11-28 13:20）
+
+1. **做到哪了**：以更深剧本在真实后端复跑（和弦骨架→auto 轨自动编排→打击乐 manual+鼓点→音量/独奏/静音→旋律音高/拍数/歌词→Esc/撤销/重做/Delete→循环+播放中改 BPM→校验→导出 MIDI→草稿库切换→刷新→英文），发现并修复 2 项真实问题 + 1 项探针风险：F7 刷新不恢复上次草稿、F8 删除主旋律末音符只报通用校验失败、F9 probe 清理可能误删用户草稿。
+2. **为什么**：用户要求「进一步模拟真实用户进行创作以发现问题并改进」；刷新页面是真实用户高频动作，而草稿只在服务端、工作区上下文在内存。
+3. **未闭合项**：恢复依赖 localStorage（清站点数据/换设备不自动恢复，草稿仍可从草稿库载入）；打包态 Electron 内未复跑该剧本；安装包未重建。均登记 `summary.json` `not_executed`。
+4. **接续入口**：`.trae/documents/20261128_模块4_刷新恢复草稿与末音符保护.md`；`frontend/src/features/compose/{lastDraft.ts,useRestoreLastDraft.ts,music/scoreGuards.ts}`；证据 `.trae/documents/test_reports/ui_fix_20261128/flow2/`。
+5. **状态**：本轮已闭合（单测/全量回归/probe 双跑/离线校验 PASS）；GN-004 交付前审查与**处置后完整复核**均已完成（警示放行，0 阻断 / 0 软阻断）。观察项 R1–R10 已处置：R1（StrictMode 下恢复失效）已修复并新增 StrictMode 用例，R2/R3 补齐竞态与两个守卫调用点用例，R4–R8/R10 文档与 Mock 对齐，复核新增 N1/N2 已打磨；R9（新增文件未提交）保留交付说明。
+6. **证据**：后端 `774 passed, 2 skipped`；前端 typecheck 0 / 单测 **35 文件 188 用例** / E2E 20 / build 成功；`verify_migration` PASS；MANIFEST 18480 / checksums 92 重建后 `verify_offline --no-smoke` PASS=8 WARN=1 FAIL=0；双 probe PASS（二轮 `reloadRestored=true`、`lastNoteGuard=true`、`consoleErrors=[]`）；GN-004 agent `ec0256a5-acdc-4426-b45a-7e35fa77880f`。
+7. **裁决追踪**：本轮无新增 [V]/人类裁决；未改契约（零新增字段/命令）；F7/F8/F9 与 R1 均为前端体验/实现缺陷修正。
+
+## 电脑控制复测交接（2026-11-28 13:30，面板关闭/重开）
+
+1. **做到哪了**：用 Windows 电脑控制（Electron 开发态窗口 + 真实后端 8200）逐个关闭/重开五个工作区面板，发现并修复 F10（重开面板按剩余空间均分，谱面被压到约 185px）、F11（只剩一个面板时点它的开关静默无反馈）。
+2. **为什么**：用户要求「通过电脑控制进行进一步测试（包括测试每个工作区被关闭后还能不能打开）」；面板在真实用户手里经常关了再开。
+3. **未闭合项**：O5–O8（参考面板回退顺序、重建期间重渲染次数、保存失败 toast 语言、隐藏状态不跨刷新持久）。H1（重建代价）已按用户裁决收敛、F12（向导内置引擎口径）已修、**O4（标签 × 关到 0 个）已修**（`onDidRemovePanel` 兜底 + `rebuildingRef` 守卫 + E2E）。
+4. **接续入口**：`.trae/documents/20261128_模块4_面板重开尺寸与最后面板提示.md`（第 5 节 H1/F12、第 6 节 O4）；`frontend/src/app/layout/{preset.ts,Workspace.tsx}`；`frontend/src/features/timeline/recordingRegistry.ts`；`desktop/renderer/setup.js`；E2E 在 `frontend/e2e/compose-workspace.spec.ts`。
+5. **状态**：本轮已闭合（H1/F12 处置 + 电脑控制复测 + 单测 193 + E2E 21 + typecheck + build + 离线校验）；GN-004 首轮警示放行（agent `41c2b301-40d3-4bc8-8436-d4a34aa71cae`）。
+6. **证据**：关 3 个再重开 → 增量停靠、无重建提示、轨道宽度不变；关到 2 个再重开 → 重建 + toast；只想留 1 个 → toast 拦截；向导第 3 步日志已显示「内置引擎，无需下载安装；仍需本机引擎目录与模型就位…」。
+7. **裁决追踪**：新增 1 条人类裁决（「完成 h1 与 f12」→ H1 采用「缺 ≥2 且打开 ≤2 且无录音才重建」方案）；契约零变更；新增 i18n 键 `compose.keepOnePanel`、`compose.layoutRebuilt`。
+
+## 操作教程交付交接（2026-11-28 15:40，图文教程）
+
+1. **做到哪了**：产出单文件图文教程 `docs/操作教程-CX-VoiceWorkStation.html`（3.46 MB，26 张真实界面截图 base64 内嵌）；覆盖开始之前、界面总览、作曲 12 步主线、面板与布局 5 步、七个工作区、快捷键、FAQ、已知限制。
+2. **为什么**：用户指令「o4 修复，然后写一份图文并茂的详细操作教程」；O4 已在上一轮闭合，本轮只交付教程，避免把未验证能力写进手册。
+3. **未闭合项**：教程为只读交付物，未接 CI 校验；若后续界面文案/按钮变化需重跑截图脚本（`frontend/test-results/tutorial/shoot.mjs`，gitignore）。顺带记录两条本次实测到的界面行为（谱面命中按拍位、低音区和弦在高音谱号下出谱行），已写入教程第 8 章「已知限制」，**未改代码**。
+4. **接续入口**：`docs/操作教程-CX-VoiceWorkStation.html`；模板与构建脚本 `.trae/documents/test_reports/tutorial_20261128/build/{template.html,build.py}`；截图 `.trae/documents/test_reports/tutorial_20261128/*.png`。
+5. **状态**：本轮已闭合（教程渲染校验：26 图全部加载、0 console error、页面高度 29933px）。
+6. **证据**：`node frontend/test-results/tutorial/shoot.mjs` 26 张全量成功；`verify-doc.mjs` 输出 `images 26 broken 0 / errors []`；单文件双击可看，无外链依赖。
+7. **裁决追踪**：本轮无新增 [V]/人类裁决；未改契约、未改业务代码；截图 PNG 位于已 gitignore 的 test_reports 目录，不随源码入库。
+
+## 谱面点选 / 低音谱表 / 简谱交接（2026-11-28 16:15）
+
+1. **做到哪了**：F13 点选失真、F14 低音区和弦被裁切已修复；新增可编辑简谱视图（点选/插入/拖动改拍位/上下拖动改八度/歌词）。
+2. **为什么**：用户指令「请修复谱面点选和低音区和弦的已知限制，顺带支持简谱」，并在 AskUserQuestion 中选择「简谱可编辑」；根因分别是线性拍位映射未对齐 VexFlow 排版、固定谱号+固定行高裁剪 SVG、缺少数字谱视图。
+3. **未闭合项**：简谱不支持附点/延音线/装饰音，也不参与导出；打击乐在简谱中以「×」表示；未调整后端编排八度（仍按规范用 2 区）。
+4. **接续入口**：`.trae/documents/20261128_模块4_谱面点选与低音谱表及简谱.md`（第五章结果）；`frontend/src/features/compose/{staffLayout.ts,StaffScore.tsx,JianpuScore.tsx}`；测试 `staffLayout.test.ts` / `jianpuScore.test.tsx` / `staffScore.test.tsx`；E2E `compose-jianpu.spec.ts`。
+5. **状态**：本轮已闭合（typecheck 0 / 单测 38 文件 **216 例** / E2E 24 / build / 离线校验 PASS=8 WARN=1 FAIL=0）；GN-004 三轮均为警示放行（S1 与 N1–N3 已修，最终复核 0 阻断 / 0 软阻断；R1–R8 观察项已回写文档与台账）。
+6. **证据**：`.trae/documents/test_reports/compose_fix_20261128/`（点音符头选中、`data-clefs=treble,bass`、简谱插入/拖动/刷新保持、伴奏谱表对齐、播放指针与和弦对齐 `07-playhead-align.png`）；`frontend/playwright-report/`；教程 28 图重建（`docs/操作教程-CX-VoiceWorkStation.html`）。
+7. **裁决追踪**：新增 1 条人类裁决——ASK-20261128-03「简谱可编辑」；契约零变更、后端零改动；视图选择写入 localStorage 键 `vws.score.view`。本轮交付文件（staffLayout.ts、JianpuScore.tsx、staffLayout/jianpu E2E、docs 教程、变更文档）尚未提交 git，已在台账登记为交付说明项。
+
 ## 请示闭环
 
 | 标识 | 问题 | 人类裁决 | 落点 | 状态 |
@@ -232,6 +282,10 @@
 | ASK-20261108-03 | 本届 spec 批准 | 已批准（NotifyUser） | spec 三件套 / checklist G | 已闭合 |
 | ASK-20261108-04 | 交付 [V]（重命名/时间线/未实跑项） | AskUserQuestion 被用户跳过 → 按推荐口径：接受限制与偏差、放行未实跑项、批准交付 | tasks §0 / checklist G / 本 note | 已闭合 |
 | ASK-20261128-01 | 轨道重命名（需契约变更） | 「请修复轨道重命名功能」= 授权走 s0601 新增 `rename_track` | 契约 1.1.0 / 本 note / `20261128_模块3_轨道重命名命令.md` | 已闭合 |
+| ASK-20261128-02 | 主旋律改名（契约 1.2.0 melody 语义 + score 2.1.0 `melody_name`） | 「批准保留（Recommended）」= 授权两份契约 MINOR 变更 | 契约 1.2.0 / 2.1.0 / 本 note / `20261128_模块3_轨道重命名命令.md`（第二轮节） | 已闭合 |
+| ASK-20261128-03 | 简谱支持范围 | 「简谱可编辑」= 需要点选/插入/拖动改拍位与八度 | 本 note / `20261128_模块4_谱面点选与低音谱表及简谱.md` | 已闭合 |
+| ASK-20261128-04 | BPM 与试听音口径 | 「两处彻底统一（推荐）」+「合成后自动切成品试听」= 契约新增 `set_bpm`，走带写回草稿；成品任务完成后走带自动切 `audio_url` | 契约 1.3.0 / 本 note / `20261128_模块4_走带BPM统一与成品试听.md` | 已闭合 |
+| ASK-20261128-05 | GN-004 SB-B：已保存布局不自动套用新默认高度 | 「整体重置旧布局」= `LAYOUT_SCHEMA_VERSION` 1→2，读到旧信封即清除并重建默认预设，提示「布局预设已更新」 | `layoutStorage.ts` / 本 note / 变更文档 5.3 | 已闭合（真实后端实测） |
 
 ## 终态处理
 
@@ -244,3 +298,99 @@
 
 
 
+
+## 走带 BPM 统一 / 成品试听 / 时间线布局交接（2026-11-28 18:30）
+
+1. **做到哪了**：F16 走带 BPM ≠ 草稿 BPM、F17 试听音不是成品、F18 时间线默认较矮三项已修复并实跑验证；契约 `command-protocol.schema.json` MINOR 升至 **1.3.0**（22 命令，新增 `set_bpm`）。
+2. **为什么**：用户引用教程「已知限制」并要求修复；AskUserQuestion 裁决 BPM「两处彻底统一」、试听音「合成后自动切成品试听」。旧实现中走带 BPM 只存在 `bpmOverride`，草稿快照不含该值，形成双真相；`pendingBpm/notice` 的「停止后生效」交互进一步模糊了生效时机。
+3. **未闭合项**：真实 SVC 合成→任务完成→自动切成品未实跑（本机引擎/模型未就绪；改用真实后端已完成任务元数据 + 真实 WAV 验证前端切换/播放路径）；1280×720 窗口时间线保底 110 px（空间约束）；后端全量 4 个环境路径断言失败为本机 `config.json` 指向 `%APPDATA%` 的既有差异，与本次变更无关。
+4. **接续入口**：`.trae/documents/20261128_模块4_走带BPM统一与成品试听.md`（第五章）；`frontend/src/features/compose/music/{playback.ts,TransportProvider.tsx}`；`frontend/src/stores/auditionStore.ts`；`frontend/src/app/layout/preset.ts`；`workstation/music/draft_registry.py` 的 `_cmd_set_bpm`。
+5. **状态**：本轮功能 **已闭合**（自测 + 真实后端探针 + 全量闸门 + GN-004 终检通过）；旧布局重置已按人类裁决 ASK-20261128-05 落地并实测。
+6. **证据**：后端改动面 `168 passed`；后端全量 `776 passed, 1 skipped, 4 failed`（4 个环境路径断言，见变更文档 5.2）；前端 typecheck 0 / 单测 **39 文件 226 用例** / E2E **24**（本机负载下两次 flaky，重试/单跑通过）/ build 成功；真实后端 BPM `v0→v1`、标题与走带均 90、刷新保持 90、`consoleErrors=[]`；成品试听徽标 + 播放拍位 0→0.25 + 退回预览恢复；布局 1080：谱面 389 / 时间线 300 / 任务 189，720：268 / 110 / 140；旧 v1 布局刷新后提示「布局预设已更新」、时间线 300、信封版本 2；`verify_migration` PASS；MANIFEST 18480 / checksums 92 / build-info `f5141552…` 重建后 `verify_offline --no-smoke` PASS=8 WARN=1 FAIL=0；教程 28 图重建（4.20 MB，`broken 0 / errors []`）。
+7. **裁决追踪**：ASK-20261128-04（BPM/试听口径）与 ASK-20261128-05（旧布局整体重置）均已闭合；GN-004 首轮警示放行（agent `95f047cf-bca1-46b0-ab74-ce8e08814a50`）→ SB-B/F1/R1 处置 → **终检通过（PASS，0 阻断 / 0 软阻断，可交付）**；F19 为「工具面 BPM 失焦被收敛」、R1 为「分数 BPM 有效编辑被 Math.round 判等值」，均已修并补 226 用例中的对应断言；未改 `public/`。
+
+## 全项目大规模审查交接（2026-11-28 21:10，只读审查）
+
+1. **工程过程**：按 15 个域并行审查（后端 API/作曲核心/SVC 流水线/协议契约/前端作曲/时间线/壳层页面/桌面/安全/测试/文档/构建部署/代码质量/用户旅程/实跑验证），每个域独立产出报告到 `docs/review-20261128/`（01–15），再合并为 `docs/项目审查报告-20261128.md`。主线程逐条读码复核了 5 条 P0；GN-004 四轮（警示放行 → 警示放行 → 警示放行 → **通过**），前两轮指出的统计口径矛盾已全部修正。本轮**未改任何源码/契约**。
+2. **交接状态**：审查已闭合（报告可作修复基线）。修复工作**未开始**，按报告第五章三批次推进；未创建修复任务清单，也未做任何代码改动。
+3. **最终结果**：
+   - P0 阻断 5 条（均已读码复核）：合成提交参数通道（`ComposeToolbar.tsx:131-140` + `command-protocol.schema.json:273-285` + `draft_registry.py:1220-1224`）、草稿导出二进制/JSON 不匹配（`exports.ts:17-23` vs `exports.py:187-195`）、删除草稿路径穿越（`draft_registry.py:1057-1072`）、CORS 放行 `null` 且全站无鉴权（`config.py:25-33` + `main.py:95-101`）、离线清单不覆盖 `workstation/contracts/deploy/desktop/frontend/src`（`MANIFEST.sha256` 命中 0）。
+   - P1 正文 65 条；域报告全量 P1 89 条（去重后 85，未展开 22 条保留在域报告）。
+   - 实跑：后端 774 通过 / 6 失败 / 2 跳过（真实缺陷 2 例：`services/svc/registry.py:130` 未传 settings）；前端 typecheck 0 错、单测 225/226、build 成功；桌面两脚本全通过。
+   - 未覆盖域：第三方许可证合规、可观测性（已在报告 §六 标注）。
+4. **接续入口**：`docs/项目审查报告-20261128.md`（第五章修复路线）；域报告 `docs/review-20261128/01_backend_api.md` 等 15 份；实跑证据 `docs/review-20261128/15_execution_evidence.md`。
+5. **未闭合项**：报告 P0/P1 均为"待修复"，无一条已修；前端 E2E 与桌面 E2E 本轮未跑（原因见报告 §六）；P0-3 的 `%5C` 解码行为、谱面锚点错位等 4 项标"待运行时验证"。
+6. **裁决追踪**：本轮无新增人类裁决；未触发代码/契约变更；审查过程未触碰 `public/` 与 `.trae/rules/`。
+
+## 模块1 乐理数值范围与和弦解析统一交接（2026-11-28，审查修复分支）
+
+1. **做到哪了**：审查报告 P1 #7（音高范围）/ #11（和弦解析双实现）/ #13（MIDI 通道回绕）/ #14（拍号校验与小节划分）已修复并实跑验证；新增唯一解析器 `workstation/music/chord.py`，`score/arranger/accompaniment` 三文件改为共用。
+2. **为什么**：修复前 `C99` 可入库并被渲染侧 `&0x7F` 静默截断；`Am7`/`C/E` 合法和弦在 `arrange_track` 报错且被命令层误映射成 `STYLE_UNKNOWN`；18 条旋律轨通道回绕互相覆盖；`4/0`、`13/3` 通过校验、`6/8` 小节按四分音符计错位 2 倍。
+3. **未闭合项**：①`draft_registry._materialize_track` 仍把 `ChordParseError` 统包为 `STYLE_UNKNOWN`（该文件属其它 agent，补丁写法见变更文档 5.3-1）；②契约层是否收紧 `time_signature.pattern`、`.pyi` 是否补 `ChordParseError` 说明、通道上限产品口径（拒绝 vs 多端口拆分）均待主线程裁决；③`draft_registry` 与 `accompaniment` 的 auto 轨物化重复实现仍存在（报告 P2）。
+4. **接续入口**：`.trae/documents/20261128_模块1_乐理数值范围与和弦解析统一.md`（第五章含补丁与裁决清单）；`workstation/music/chord.py`；`workstation/music/{score,arranger,accompaniment}.py`。
+5. **状态**：本分支 **已闭合**（定向 181 passed；关联 369 passed/1 skipped；全量 851 passed/2 skipped/2 failed，2 个失败均为他域在途改动：config 契约版本 1.2.1 vs 1.2.0、`engines/yingmusic-svc/engine.json` 缺失）。
+6. **证据**：`.trae/documents/20261128_模块1_乐理数值范围与和弦解析统一.md` 第五章；测试原文即 `.venv\Scripts\python.exe -m pytest tests/test_score.py tests/test_arranger.py tests/test_accompaniment.py -q` → `181 passed in 2.52s`。
+7. **裁决追踪**：本分支未新增机向人请示；`draft_registry` 错误码映射、契约 pattern 收紧、`.pyi` 文本补充三项移交主线程，未自行改契约/前端/`public/`。
+
+## SeedVC 引擎安装与真实推理打通交接（2026-11-28 22:50）
+
+1. **做到哪了**：Seed-VC 已真实安装到 AppData 并在 GPU 上跑通一次完整推理（`POST /api/svc/infer` → `status=success`），`GET /api/svc/engines` 中 seedvc `ready=true`、`models_count=1`。安装 + 三处适配器缺陷修复全部闭合。
+2. **为什么**：用户要求「跑，去下载模型」——此前所有 SVC 证据只能是「引擎未就绪」。本机到 GitHub 的 git smart HTTP pack 被阻断，安装器 `git clone` 卡死；HF 直连被 reset。改用 gh-proxy tarball（固定 commit）+ hf-mirror 权重 + Python 3.12 venv + 阿里云 cu124 torch wheel 完成安装。
+3. **未闭合项**：①`yingmusic` 未安装（用户未要求）；②`sovits_svc` 仍 `ready=false`（外部 ModelStation 引擎目录不存在，既有事实）；③`fp16=true` 路径未实跑；④`vendor/engine-cache/`（≈3.9GB 下载缓存）已按 ASK-20261128-06 裁决「保留 + gitignore」落地（`.gitignore` 第 42 行），不再出现在 `git status`；⑤安装器本身仍只支持 `git clone`，在本机会重现 F21，需人工按 gh-proxy 流程补装。
+4. **接续入口**：`.trae/documents/20261128_模块2_SeedVC引擎安装与配置参数.md`（第五章结果表）；`workstation/services/svc/seedvc.py` 的 `_build_command`（`--config`）/`_subprocess_env`（离线 env）/`infer`（`--output` 目录语义）；`tests/test_svc_seedvc.py`；引擎根 `%APPDATA%\CX-VoiceWorkStation\engines\seed-vc\`。
+5. **状态**：本任务 **已闭合**（真实 GPU 推理解析产物 + 下载链接 + 单测 14 passed）。
+6. **证据**：推理端到端 47.1s（2.0s 源音频、4 步、fp16 关），产物 `svc-results\seedvc_547c8da9.wav` 352,336 B（44100Hz/单声道/2.0s/FLOAT），`GET /api/audio-files/svc-results/seedvc_547c8da9.wav` → 200 `audio/wav`；子进程日志 `%APPDATA%\CX-VoiceWorkStation\logs\svc\seedvc_547c8da9.log` `returncode: 0`、命令含 `--config`、上游 `RTF: 2.6237`；`pytest tests/test_svc_seedvc.py -q` → 14 passed。
+7. **裁决追踪**：ASK-20261128-06（`vendor/engine-cache` 处置）已由人类裁决「保留并加 .gitignore」，`git check-ignore` 命中、已闭合；本轮无其他机向人请示。
+
+### GN-004 审查记录（2026-11-28 22:58，SeedVC 任务；只追加不修改）
+
+- **结论**：警示放行（CAUTION-PASS），无阻断、无 SOFT_BLOCK；agent ID `f3bd7a40-5c9b-41a2-ac47-269340d9b055`。
+- **已当场修正**：WARN-1 文档 `_build_args`→`_build_command`（两处）；WARN-2 frontmatter `related_files` 补 `.gitignore`/`AGENTS.md`/`current-note.md`；WARN-3 文档 5.4 首行补三值「交接状态：已闭合」；WARN-4 日志路径改为 `%APPDATA%\CX-VoiceWorkStation\logs\svc\…`（文档 + 本 note）；LOW-1 本 note 第 7 字段已改为「已裁决已闭合」。
+- **未修待观察**（登记，不阻断）：①`probe()` 不校验 config 文件存在，缺 config 时仍可能 `ready=true` 而推理崩（`--config` 仅存在才追加）；②`shutil.move` 的 `except OSError: pass` 吞掉真实原因，产物归一失败只报「未生成产物」；③临时目录 `.seedvc_*` 位于被 `/api/audio-files/svc-results/` 托管的目录内（点开头隐藏，可被枚举的理论窗口极窄）；④单测未断言 `.seedvc_*` 清理与「config 缺失时不传 `--config`」负向路径。
+- **GN-004 未独立验证项**：子进程 env 实际生效（仅代码+单测推断）、权重 sha256 未重算、GPU 可用性未在引擎 venv 重跑、下载端点未重发请求、音频属性未重测。
+
+
+
+## 审查问题修复·第 1 批（P0 主流程 + 实跑缺陷）交接（2026-11-28 23:20）
+
+1. **做到哪了**：审查报告 P0-1/P0-2/P0-3/P0-4/P0-5 与 P1 #7/#8/#9/#10/#11/#12/#13/#14/#1/#2/#3/#4/#5/#6/#18(部分)/#52/#53 已修复并实测；后端全量 **876 passed / 2 skipped**（修复前 774/6/2），前端 typecheck 0 错、vitest **236 passed**。
+2. **为什么**：用户指令「全部修复」；按报告第五章批次推进，第 1 批先恢复主流程可用 + 合流安全基线（清单/删除/导出/CORS）。
+3. **未闭合项**：P1 剩余（前端作曲 27-36、时间线 37-43、壳层 44-46、桌面 47-51/63-65、SVC 15-21、协议 22-26、测试门禁 55-58、文档 59-62）+ P2/P3 约 290 项未开始；duet 白名单收紧为行为变更（202→400）；`vendor/engine-cache` 仍不入清单。
+4. **接续入口**：`docs/项目审查报告-20261128.md`（P1 #15-#65）与 15 份域报告；变更文档 `20261128_模块3_合成参数通道与CORS收敛.md`、`20261128_模块1_草稿注册表安全与原子性.md`、`20261128_模块1_乐理数值范围与和弦解析统一.md`、`20261128_模块1_草稿导出下载链路.md`、`20261128_模块0_离线完整性清单覆盖核心代码.md`、`20261128_模块1_后端事件循环阻塞与资源上限.md`。
+5. **状态**：第 1 批已闭合（契约 1.4.0 / 配置契约 1.2.1；清单 18761 条、篡改探测 FAIL→还原 PASS）。
+6. **证据**：`pytest tests/ -q` → 876 passed, 2 skipped；`pytest -k export` 19 passed；`verify_offline --no-smoke` PASS=9 WARN=1 FAIL=0；前端 typecheck 0 / vitest 236；契约改动见 `contracts/README.md` 第二轮注记。
+7. **裁决追踪**：本轮无新增人类裁决；契约变更按 s0601 记录影响面与回滚锚点；GN-004 尚未对本批产出执行独立审查（下一检查点补）。
+
+## 审查问题修复·第 2 批（安全 / 桌面 / SVC）交接（2026-11-28 23:40，**当日暂停点**）
+
+1. **做到哪了**：第 2 批 4 个并行子任务**已改完代码并通过各自定向测试**——S1 引擎包路径校验+原子替换（P1 #15/#16，`tests/test_install_svc_engine.py` 22 passed）、S2 SVC 运行时（#17/#19/#20/#21，106 passed + 关联 35 passed）、S3 更新器（#48/#49/#50/#64，`node desktop/scripts/test-updater.js` 68 断言 PASS）、S4 桌面主进程（#47/#51/#65，`node --check` 3 文件 OK + 真实 Electron 冒烟：status 页桥=object、/ui/ 页桥=undefined、CSP 生效）。
+2. **为什么**：用户指令「全部修复」；按报告批次推进，第 2 批专治「可被网页/本地进程放大成代码执行或不可逆损坏」的安全面与交付完整性问题。
+3. **未闭合项（明日必须先处理）**：
+   - ① **`recoverInterruptedApply` 未接线**：S3 已在 `desktop/lib/updater.js` 导出，S4 未在 `desktop/main.js` bootstrap 早期调用（两子任务文件归属互斥导致）。签名：`recoverInterruptedApply(appDir, { logger })`，返回 `{recovered, action: 'restored-old'|'cleaned'|'noop'|'error', dir|dirs|reason}`。
+   - ② **全量回归未跑**：本轮只有各子任务的定向测试；`pytest tests/ -q`、`npm run typecheck`、`npx vitest run` 均未在新代码上执行。
+   - ③ **GN-004 未执行**：第 1、2 批产出均未经独立审查（子代理无法拉起，主线程当日未补）。
+   - ④ 打包态未实跑：只读安装目录下的 `CONFIG_UNWRITABLE`、`resources/config.json → %APPDATA%` 迁移、真实 NSIS/portable 更新-回滚链路均未验证。
+   - ⑤ CSP 相对基线追加了 `script-src 'self' blob:` 与 `worker-src 'self' blob:`（实测不加会封杀 Tone.js 的 blob Worker/AudioWorklet）；未放宽 `unsafe-eval`/`unsafe-inline`。
+   - ⑥ 差分安装改为「target 全量 copytree 作 staging 基线」，真实引擎含 820MB 权重时的耗时未测；commit 成功后 `pip`/`manifest` 失败不回退旧版本（fail-closed，无 `engine.json` 不会被判 ready）。
+   - ⑦ S2 的收集串行锁是**进程内** `asyncio.Lock`，仅在单 worker 约束下成立；A/B 的 `allowed_audio_root` 只放宽到输入音频实际所属的单个根（未放宽到 `data/`）。
+   - ⑧ 桌面「网络源 + 特权桥」的根因仍在（已用 preload 门控 + IPC 发送方校验 + 导航白名单三层缓解）；彻底消除需改自定义 `app://` 协议，涉及 `frontend/`+`workstation/`。
+4. **接续入口**：`.trae/documents/20261128_模块2_引擎包路径校验与原子替换.md`、`20261128_模块2_SVC运行时路径与缓存.md`、`20261128_模块5_更新器校验与原子替换.md`、`20261128_模块5_桌面主进程权限收紧.md`（各含第五章结果与未闭合项）；`docs/项目审查报告-20261128.md` P1 #15-#21、#47-#51、#64-#65；15 份域报告 `docs/review-20261128/`。
+5. **状态**：第 2 批 **未闭合**（代码已改、定向测试通过；接线 + 全量回归 + GN-004 未完成）。第 1 批保持已闭合。批 3/4/5 未开始。
+6. **证据**：见上述 4 份变更文档第五章；子代理 agent id：S1 `bfc30db5-b7b4-4ec7-a1f5-b78a9158d365`、S2 `ee73c064-c6e1-4544-9300-79bff7a6dd59`、S3 `ca5cadc6-be28-4c2e-8a8f-0f836d13994d`、S4 `8f041224-6df5-41b2-8045-c4166785aeef`。
+7. **裁决追踪**：本轮无新增机向人请示；S1 的 staging 性能取舍、S2 的白名单放宽范围、S4 的 CSP `blob:` 追加、桌面自定义协议改造属需人类确认的遗留取舍，已登记为待复核项，未自行改契约。
+
+### 明日启动前复核任务（人类 2026-11-28 指示，未开始）
+
+> 目标：**不新增修复**，先逐条核对「前面找到的所有问题」与「已采用的修复方式」是否完善，产出复核结论表后再决定续修顺序。
+
+复核范围与判据：
+1. **P0 五条**（报告第一章）：逐条确认「代码已改 + 有可复现验证 + 无旁路仍可达」，重点核对 P0-1 契约字段与 `_SUBMIT_PARAM_KEYS`/`song_pipeline.submit` 全链路一致、P0-3 的 `_draft_file_path` 是否同口径加校验（安全报告 P2-3）、P0-5 的 `verify_migration` 白名单是否仍豁免核心代码。
+2. **P1 #1–#65 全量**：用报告 P1 位置表逐条标注 `已修/部分修/未修`，并核对域报告中「未展开的 22 条」是否被漏掉；跨域重复计数（duet 白名单 ×3、delete_draft ×2、CORS null ×2）只算一次。
+3. **修复方式完善性复核点**（已知疑点，优先看）：
+   - 更新器 `download()` 新增「无公钥即拒」后，`config.default.json` 的 `updater.public_key` 默认为空 → 桌面更新功能整体不可用，需确认是否要给可读提示或改为「仅 check 可见、apply 拒绝」。
+   - `#47` 三层缓解是否可被「端口抢占后加载任意 localhost 页」绕过（`will-navigate` 现按当前后端端口精确匹配，需确认端口变化时的重算时机）。
+   - `#65` 新增 `dataRootState` 抑制自动导航：是否会把「首次启动」误锁在状态页。
+   - `#16` 差分安装删掉了 `.diff-backup` 逐文件回拷：确认 commit 失败路径仍能保证 target 逐字节不变（S1 已加用例，需独立复核用例是否真覆盖）。
+   - `#21` 收集锁：确认 `{output}` 分支不进锁不会与无 `{output}` 分支互相污染同一 `outputs/` 目录。
+4. **未覆盖面**：批 3（前端作曲/时间线/壳层 #27–#46、#63）、批 4（协议/契约/测试门禁 #22–#26、#55–#62）、批 5（P2/P3 约 290 条）仍全部未开始，复核表需把这部分标为「未修」而非遗漏。
+5. 复核结论写入 `.trae/documents/20261129_模块0_审查问题修复复核.md`，并按 rules-0 §四-8 由主线程拉起 GN-004 独立审查后再续修。

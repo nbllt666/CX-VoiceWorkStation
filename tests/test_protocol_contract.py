@@ -165,12 +165,12 @@ def test_tool_set_is_18():
 
 
 def test_config_schema_is_valid_draft7_and_accepts_defaults():
-    """配置契约本身合法（1.2.0），且能校验通过 config.default.json。"""
+    """配置契约本身合法（1.2.1），且能校验通过 config.default.json。"""
     schema = _load_json("workstation-config.schema.json")
     Draft7Validator.check_schema(schema)
     assert "draft-07" in schema["$schema"]
-    assert schema["x-version"] == "1.2.0"
-    assert "@version 1.2.0" in schema["$comment"]
+    assert schema["x-version"] == "1.2.1"
+    assert "@version 1.2.1" in schema["$comment"]
     config = _load_default_config()
     errors = sorted(Draft7Validator(schema).iter_errors(config), key=lambda e: list(e.path))
     assert errors == [], [f"{list(e.path)}: {e.message}" for e in errors]

@@ -13,6 +13,7 @@ import { exportsApi } from '@/api/exports'
 import { useSvcModelsQuery, useSettingsStatusQuery } from '@/api/queries'
 import type { ExportFormat } from '@/api/types'
 import { useI18n } from '@/i18n'
+import { useAuditionStore } from '@/stores/auditionStore'
 import { useComposerStore } from '@/stores/composerStore'
 import { useTaskStore } from '@/stores/taskStore'
 import { useToastStore } from '@/stores/toastStore'
@@ -23,7 +24,8 @@ import { ExportMenu } from './ExportMenu'
 import { TransportBar } from './TransportBar'
 import { useSharedTransport } from './music/TransportProvider'
 import { useComposerCommands } from './useComposerCommands'
-import { buildDeleteNoteCommand } from './music/commands'
+import { buildDeleteNoteCommand, buildSetBpmCommand } from './music/commands'
+import { isLastMelodyNote } from './music/scoreGuards'
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -62,13 +64,19 @@ export function ComposeToolbar() {
   }, [draftId])
 
   // 快捷键：Space / Esc / Delete / Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y
-  const ctxRef = useRef({ transport, commands, clearSelection })
-  ctxRef.current = { transport, commands, clearSelection }
+  const ctxRef = useRef({ transport, commands, clearSelection, notify, t })
+  ctxRef.current = { transport, commands, clearSelection, notify, t }
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (event.repeat || event.defaultPrevented) return
-      const { transport: player, commands: api, clearSelection: clear } = ctxRef.current
+      const {
+        transport: player,
+        commands: api,
+        clearSelection: clear,
+        notify: toast,
+        t: translate,
+      } = ctxRef.current
       const editable = isEditableTarget(event.target)
       const composer = useComposerStore.getState()
 
@@ -104,6 +112,11 @@ export function ComposeToolbar() {
         const selection = composer.selection
         if (selection.noteIndex === null) return
         event.preventDefault()
+        // 主旋律至少保留一个音符（契约 melody.minItems=1），否则只会换来整谱校验失败
+        if (isLastMelodyNote(composer.score, selection.trackId, selection.noteIndex)) {
+          toast('warning', translate('compose.keepOneMelodyNote'))
+          return
+        }
         void api
           .run([buildDeleteNoteCommand(selection.trackId, selection.noteIndex)])
           .then((result) => {
@@ -134,6 +147,13 @@ export function ComposeToolbar() {
           created_at: new Date().toISOString(),
         })
         useTaskStore.getState().watchTask(songId)
+        // 记录草稿 → 歌曲关联：任务完成后走带自动切成品试听
+        if (draftId) {
+          useAuditionStore.getState().recordSubmit(draftId, {
+            songId,
+            bpm: score?.bpm ?? 120,
+          })
+        }
       }
       notify('success', t('compose.submitAccepted'), result.result?.song_id)
       setSynthesisOpen(false)
@@ -142,13 +162,22 @@ export function ComposeToolbar() {
     }
   }
 
+  /** 走带 BPM 写回草稿：成功以服务端快照为准；失败把走带回退到草稿值 */
+  const handleBpmCommit = (bpm: number) => {
+    // 与草稿原始值比较（不能用四舍五入，否则分数 BPM 的有效编辑会被误判为等值）
+    const current = score?.bpm ?? 120
+    if (bpm === current) return
+    void commands.run([buildSetBpmCommand(bpm)]).then((result) => {
+      if (!result?.success) transport.setBpm(current)
+    })
+  }
+
   const handleExport = async (format: ExportFormat) => {
     if (!draftId) return
     setBusyFormat(format)
     try {
-      const result = await exportsApi.draft(draftId, format)
-      const url = result.download_url ?? result.audio_url
-      if (url && typeof window !== 'undefined') window.open(url, '_blank', 'noopener')
+      // 草稿导出为二进制附件：draft() 内部完成 blob 落盘，不返回下载地址
+      await exportsApi.draft(draftId, format)
       notify('success', t('compose.exportDone'), format.toUpperCase())
     } catch (error) {
       notify('error', t('compose.exportFailed'), isApiError(error) ? error.message : String(error))
@@ -260,6 +289,7 @@ export function ComposeToolbar() {
             <span className="text-[10px] text-muted">{t('compose.export')}</span>
             <ExportMenu
               mp3Available={mp3Available}
+              allowAudio={false}
               busyFormat={busyFormat}
               disabled={!draftId}
               compact
@@ -269,7 +299,11 @@ export function ComposeToolbar() {
         </div>
       </div>
 
-      <TransportBar transport={transport} disabled={commands.busy} />
+      <TransportBar
+        transport={transport}
+        disabled={commands.busy}
+        onBpmCommit={handleBpmCommit}
+      />
 
       <p className="truncate text-[10px] text-muted/70" title={t('compose.toolbarHint')}>
         {t('compose.toolbarHint')}

@@ -102,7 +102,10 @@ function selectEngine(engine) {
   if (engine === 'sovits_svc') {
     installed = true;
     $('finish').disabled = false;
-    appendLog('So-VITS-SVC 为内置引擎，无需安装，可直接进入工作站。');
+    appendLog(
+      'So-VITS-SVC 为内置引擎，无需下载安装；仍需本机引擎目录与模型就位'
+      + '（进入工作站后，翻唱页 / 模型页会显示具体缺失路径与配置项）。',
+    );
   }
 }
 

@@ -126,6 +126,9 @@ def _normalize_params(params: dict) -> dict:
     audio_path = str(params.get("audio_path") or "").strip()
     if not audio_path:
         raise ValueError("audio_path 必填（源音频路径，data/input 上传落盘点）")
+    # 说明：此处只做存在性/可读性兜底；**白名单（仅 data/input）在 API 入口
+    # api/duet.py 执行**（与 /api/cover/analyze 共用 security_utils.resolve_input_audio_path），
+    # service 层不承担 HTTP 边界语义；直接调用本函数的内部/测试代码不受白名单限制。
     if not Path(audio_path).is_file():
         raise ValueError(f"音频文件不存在: {audio_path}")
 

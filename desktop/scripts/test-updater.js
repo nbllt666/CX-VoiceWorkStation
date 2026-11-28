@@ -18,6 +18,7 @@ const {
   Updater,
   signManifest,
   compareVersions,
+  recoverInterruptedApply,
 } = require('../lib/updater');
 const { buildDelta } = require('../lib/blockmap');
 
@@ -153,6 +154,7 @@ function buildManifest({ version, channel, url, archivePath, payloadDir, private
     channel,
     url,
     sha256: sha256File(archivePath),
+    size: fs.statSync(archivePath).size,
     files: files
       ? listFiles(payloadDir).map((relative) => ({
         path: relative,
@@ -288,6 +290,12 @@ async function main() {
   check('备份内容为旧版本', backupManifest.version === '1.0.0');
   check('备份不重复包含数据目录', !fs.existsSync(path.join(applied.backupDir, 'data')));
 
+  const journalAfterApply = JSON.parse(fs.readFileSync(`${path.resolve(install)}.update-journal.json`, 'utf8'));
+  check('替换事务日志 phase=done', journalAfterApply.phase === 'done'
+    && journalAfterApply.to === '2.0.0', JSON.stringify(journalAfterApply));
+  check('原子替换后无 .update-old/.update-new 残留',
+    !fs.readdirSync(root).some((name) => /\.update-(old|new)-/.test(name)));
+
   // 2) 签名不符拒绝
   const wrongKeyUpdater = new Updater({
     appDir: install,
@@ -380,6 +388,9 @@ async function main() {
   check('失败回滚后版本仍为 2.0.0', afterFailure.version === '2.0.0');
   const configAfterFailure = JSON.parse(fs.readFileSync(path.join(install, 'config.json'), 'utf8'));
   check('失败回滚后 config 未丢失', configAfterFailure.user && configAfterFailure.user.name === 'tester');
+  const journalAfterFailure = JSON.parse(fs.readFileSync(`${path.resolve(install)}.update-journal.json`, 'utf8'));
+  check('替换事务日志 phase=failed', journalAfterFailure.phase === 'failed'
+    && journalAfterFailure.code === 'INJECTED_FAILURE', JSON.stringify(journalAfterFailure));
 
   // 5) 手动回滚到上一版本
   const appliedV3 = await rollbackUpdater.applyDownloaded();
@@ -625,6 +636,137 @@ async function main() {
   const sourceMismatchApply = await sourceMismatchUpdater.applyDownloaded();
   check('差分源版本不符被拒绝', sourceMismatchApply.ok === false
     && sourceMismatchApply.code === 'DELTA_SOURCE_MISMATCH', JSON.stringify(sourceMismatchApply));
+
+  // 11) fail-closed 门禁：无公钥 / 降级 / files 为空 / 包体大小（P1 #48、#64）
+  const gateInstall = path.join(root, 'install-gate');
+  writeTree(gateInstall, payloadFiles('1.0.0'));
+  writeTree(gateInstall, { 'config.json': `${JSON.stringify({ user: { name: 'gate' } }, null, 2)}\n` });
+
+  const buildGateUpdater = (overrides = {}) => new Updater({
+    appDir: gateInstall,
+    appVersion: '1.0.0',
+    channel: 'stable',
+    feedUrl: baseUrl,
+    publicKey: publicKeyA,
+    configPath: path.join(gateInstall, 'config.json'),
+    backupRoot: backups,
+    downloadDir: downloads,
+    preserve: ['data'],
+    ...overrides,
+  });
+
+  const noKeyApply = await buildGateUpdater({ publicKey: '' }).apply(archiveV2, manifestV2);
+  check('无公钥 apply 被拒绝（SIGNATURE_INVALID）', noKeyApply.ok === false
+    && noKeyApply.code === 'SIGNATURE_INVALID', JSON.stringify(noKeyApply));
+
+  const downgradeApply = await buildGateUpdater({ appVersion: '3.0.0' }).apply(archiveV2, manifestV2);
+  check('降级 apply 被拒绝（DOWNGRADE_REJECTED）', downgradeApply.ok === false
+    && downgradeApply.code === 'DOWNGRADE_REJECTED', JSON.stringify(downgradeApply));
+
+  const sameVersionApply = await buildGateUpdater({ appVersion: '2.0.0' }).apply(archiveV2, manifestV2);
+  check('同版本重装被拒绝（DOWNGRADE_REJECTED）', sameVersionApply.ok === false
+    && sameVersionApply.code === 'DOWNGRADE_REJECTED', JSON.stringify(sameVersionApply));
+
+  const emptyFilesManifest = buildManifest({
+    version: '2.0.0',
+    channel: 'stable',
+    url: `${baseUrl}/stable/CX-VWS-2.0.0-update.tar.gz`,
+    archivePath: archiveV2,
+    payloadDir: payloadV2,
+    privateKey: privateKeyA,
+    files: false,
+  });
+  const emptyFilesApply = await buildGateUpdater().apply(archiveV2, emptyFilesManifest);
+  check('files 为空被拒绝（MANIFEST_INVALID）', emptyFilesApply.ok === false
+    && emptyFilesApply.code === 'MANIFEST_INVALID', JSON.stringify(emptyFilesApply));
+
+  const wrongSizeManifest = { ...manifestV2, size: fs.statSync(archiveV2).size + 1 };
+  wrongSizeManifest.signature = signManifest(wrongSizeManifest, privateKeyA);
+  const wrongSizeApply = await buildGateUpdater().apply(archiveV2, wrongSizeManifest);
+  check('包体大小不符被拒绝（PACKAGE_SIZE_MISMATCH）', wrongSizeApply.ok === false
+    && wrongSizeApply.code === 'PACKAGE_SIZE_MISMATCH', JSON.stringify(wrongSizeApply));
+
+  const tooLargeApply = await buildGateUpdater().apply(archiveV2, manifestV2, { maxExtractBytes: 1024 });
+  check('解压超限被拒绝（ARCHIVE_TOO_LARGE）', tooLargeApply.ok === false
+    && tooLargeApply.code === 'ARCHIVE_TOO_LARGE', JSON.stringify(tooLargeApply));
+  const gateAfterReject = JSON.parse(fs.readFileSync(path.join(gateInstall, 'package.json'), 'utf8'));
+  check('全部拒绝路径未改动安装目录', gateAfterReject.version === '1.0.0', gateAfterReject.version);
+  check('拒绝路径未残留 .update-new-*',
+    !fs.readdirSync(root).some((name) => name.startsWith('install-gate.update-new-')));
+
+  // 12) 差分基线未绑定当前安装版本（P1 #49）
+  const deltaInstall3 = path.join(root, 'install-delta-3');
+  writeTree(deltaInstall3, payloadFiles('1.0.0'));
+  const baselineUpdater = new Updater({
+    appDir: deltaInstall3,
+    appVersion: '1.5.0',
+    channel: 'stable',
+    feedUrl: baseUrl,
+    publicKey: publicKeyA,
+    configPath: path.join(deltaInstall3, 'config.json'),
+    backupRoot: backups,
+    downloadDir: downloads,
+  });
+  const baselineReject = await baselineUpdater.applyDelta(
+    deltaDescriptor,
+    deltaPatch,
+    deltaManifest,
+  );
+  check('差分基线 ≠ appVersion 被拒绝（DELTA_SOURCE_MISMATCH）', baselineReject.ok === false
+    && baselineReject.code === 'DELTA_SOURCE_MISMATCH'
+    && String(baselineReject.reason).includes('1.5.0'), JSON.stringify(baselineReject));
+
+  // 13) recoverInterruptedApply 三分支 + 异常分支（P1 #50）
+  const recoverRoot = path.join(root, 'recover');
+  fs.mkdirSync(recoverRoot, { recursive: true });
+
+  const recoverApp = path.join(recoverRoot, 'install');
+  fs.mkdirSync(recoverApp, { recursive: true });
+  fs.writeFileSync(path.join(recoverApp, 'leftover.txt'), 'partial', 'utf8');
+  const oldOlder = `${recoverApp}.update-old-100`;
+  const oldNewer = `${recoverApp}.update-old-200`;
+  writeTree(oldOlder, { 'package.json': `${JSON.stringify({ version: '0.9.0' })}\n` });
+  writeTree(oldNewer, { 'package.json': `${JSON.stringify({ version: '1.0.0' })}\n` });
+  const nowSeconds = Date.now() / 1000;
+  fs.utimesSync(oldOlder, nowSeconds - 600, nowSeconds - 600);
+  fs.utimesSync(oldNewer, nowSeconds, nowSeconds);
+  const restoredOld = recoverInterruptedApply(recoverApp);
+  check('自愈：恢复最新旧目录（restored-old）', restoredOld.recovered === true
+    && restoredOld.action === 'restored-old' && restoredOld.dir === oldNewer, JSON.stringify(restoredOld));
+  check('自愈：恢复后 package.json 就位', fs.existsSync(path.join(recoverApp, 'package.json')));
+  check('自愈：恢复后其它残留被清理', !fs.existsSync(oldOlder) && !fs.existsSync(oldNewer));
+
+  const cleanApp = path.join(recoverRoot, 'clean');
+  writeTree(cleanApp, { 'package.json': `${JSON.stringify({ version: '2.0.0' })}\n` });
+  writeTree(`${cleanApp}.update-old-1`, { 'package.json': `${JSON.stringify({ version: '1.0.0' })}\n` });
+  writeTree(`${cleanApp}.update-new-2`, { 'main.js': 'partial' });
+  const cleaned = recoverInterruptedApply(cleanApp);
+  check('自愈：安装态完好时清理残留（cleaned）', cleaned.recovered === false
+    && cleaned.action === 'cleaned' && Array.isArray(cleaned.dirs) && cleaned.dirs.length === 2,
+  JSON.stringify(cleaned));
+  check('自愈：残留目录已删除', !fs.existsSync(`${cleanApp}.update-old-1`)
+    && !fs.existsSync(`${cleanApp}.update-new-2`));
+
+  const noopApp = path.join(recoverRoot, 'noop');
+  writeTree(noopApp, { 'package.json': `${JSON.stringify({ version: '2.0.0' })}\n` });
+  const noopResult = recoverInterruptedApply(noopApp);
+  check('自愈：无需动作返回 noop', noopResult.recovered === false
+    && noopResult.action === 'noop', JSON.stringify(noopResult));
+
+  const recoverLogs = [];
+  let errorResult;
+  let errorThrown = false;
+  try {
+    errorResult = recoverInterruptedApply(null, {
+      logger: { error: (message) => recoverLogs.push(message) },
+    });
+  } catch (_error) {
+    errorThrown = true;
+  }
+  check('自愈：异常分支不抛出且返回 error', errorThrown === false
+    && errorResult && errorResult.recovered === false && errorResult.action === 'error'
+    && typeof errorResult.reason === 'string', JSON.stringify(errorResult || 'thrown'));
+  check('自愈：异常分支写 logger.error', recoverLogs.length === 1, `${recoverLogs.length}`);
 
   server.close();
   log('INFO', `共 ${checks} 项断言，失败 ${failures} 项`);

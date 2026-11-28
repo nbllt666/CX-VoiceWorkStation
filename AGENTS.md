@@ -167,3 +167,61 @@ binding_rules:
 - **前端**：`TrackEditor` 铅笔按钮启用内联改名（Enter 保存 / Esc 取消 / 失焦保存），`TracksPanel` 经 `buildRenameTrackCommand` 走统一命令总线；Mock `rename_track` 仅用于测试。
 - **校验口径**：`tools/verify_migration.py` 对契约比对增加 `CONTRACT_MODIFIED_ALLOWLIST`（当前仅 `command-protocol.schema.json`，记录 s0601 变更）；新增/修改的测试与 fixture 加入 `MODIFIED_ALLOWLIST`。前端 dist 重建后须重算 `MANIFEST.sha256`。
 
+
+## 十、变更注记（2026-11-28 收尾，真实用户流程收敛）
+
+> 本节记录「模拟真实用户创作」实测后的改进；与 §九 冲突处以本节为准。
+
+- **契约**：`command-protocol.schema.json` 再升 **1.2.0（MINOR）**，`rename_track.track_id` 语义扩展为「伴奏轨 id 或 `"melody"`」；`score-v2.schema.json` 升 **2.1.0（MINOR）**，新增可选 `melody_name`（`string`/`minLength:1`/无默认值，缺省视为「主旋律」）。两处变更均只增不改，无新错误码。
+- **后端**：`_cmd_rename_track` 增 melody 分支（写 `score.melody_name`，同名仍空操作）；`workstation/music/score.py` 内嵌 schema 与契约逐字一致。
+- **前端交互口径**：轨道名内联编辑 = **Enter 保存 / Esc 或失焦取消**（不再隐式保存），输入上限 **40 字符**（仅 UI，契约只要求非空）；主旋律行常驻并支持改名；无和弦骨架时 auto 轨与手动编排统一告警（`compose.arrangeNeedsChords`）；轨道空态按 `hasDraft` 区分引导；已移除界面中的内部里程碑编号（原「T6 将提供…」）。
+- **本地预览**：`playback.ts` 合成器由 `Tone.Synth` 改为 `Tone.PolySynth(Tone.Synth, …)`——修复「旋律与伴奏同拍起音导致预览整体失败」的真实缺陷；预览仍为草稿试听（非成品音质），PolySynth 上限 32 声部。
+- **资源**：新增 `frontend/public/favicon.svg` 并在 `index.html` 声明，消除 404。
+- **校验口径**：`tools/verify_migration.py` 的 `CONTRACT_MODIFIED_ALLOWLIST` 增补 `score-v2.schema.json`；`contracts/README.md` 尾部追加 1.2.0 / 2.1.0 注记（保持「标记段前正文逐字节一致」）。
+- **证据**：真实后端流程脚本 `frontend/e2e/probe-user-flow.probe.ts`（配 `playwright.probe.config.ts`，opt-in，不在默认 E2E 收集范围）+ `.trae/documents/test_reports/ui_fix_20261128/flow/` 截图与 `flow-summary.json`（`melodyName=主唱`、`consoleErrors=[]`）；变更文档 `20261128_模块4_修复预览同拍失声.md`、`20261128_模块4_作曲交互细节改进.md`。
+- **回归实跑**：后端 `774 passed, 2 skipped`（契约子集 203）；前端 typecheck 0 / 单测 32 文件 176 用例 / E2E 20 / build 成功；`verify_migration` PASS；重建 MANIFEST（18480）/checksums（92）/build-info（指纹 b564c35c…）后 `verify_offline --no-smoke` PASS=8 WARN=1 FAIL=0。
+
+## 十一、变更注记（2026-11-28 续，第二轮真实用户流程）
+
+> 本节记录更深剧本实测（和弦/打击乐/循环/快捷键/草稿切换/刷新/英文）后的改进；不改动 §九/§十 既有口径。
+
+- **刷新恢复上次草稿**：新增 `frontend/src/features/compose/lastDraft.ts`（localStorage `vws.compose.lastDraft.v1`，读写 try/catch）与 `useRestoreLastDraft.ts`（`App.tsx` 挂载一次）。行为：`draftId` 变化即记忆；初始为空时载回上次草稿并提示「已恢复上次草稿」；载入前二次确认 store 仍为空（不覆盖用户刚打开的内容）；草稿不存在/请求失败时清理记忆并保持空态。**实现不得在 effect cleanup 取消请求**（StrictMode 双调用会让恢复静默失效），幂等由 `attemptedRef` 保证。
+- **主旋律末音符保护**：新增 `features/compose/music/scoreGuards.ts` 的 `isLastMelodyNote()`；`ComposeToolbar` 的 Delete 快捷键与 `InspectorPanel` 的「删除音符」在命中时提示「主旋律至少保留一个音符」，不再发送必然被整谱校验（`melody.minItems=1`）拒绝的 `delete_note`；Mock 的 `delete_note` 同样按该约束返回 `SCORE_VALIDATION_FAILED`。
+- **i18n**：`compose.draftRestored` / `compose.keepOneMelodyNote`（zh/en）。
+- **探针规范**：`frontend/e2e/probe-user-flow-2.probe.ts` 为第二轮真实后端剧本（opt-in，不在默认 E2E 收集范围）；清理仅删除本次新建草稿（运行前基线差集），严禁删除用户已有草稿。
+- **证据**：`test_reports/ui_fix_20261128/flow2/` 截图与 `flow2-summary.json`（`reloadRestored=true`、鼓 volume 80、`rawI18nKeys=[]`、`consoleErrors=[]`）；变更文档 `20261128_模块4_刷新恢复草稿与末音符保护.md`。
+- **回归实跑**：后端 `774 passed, 2 skipped`；前端 typecheck 0 / 单测 35 文件 188 用例 / E2E 20 / build 成功；`verify_migration` PASS；MANIFEST 18480 / checksums 92 重建后 `verify_offline --no-smoke` PASS=8 WARN=1 FAIL=0。
+
+## 十二、变更注记（2026-11-28 续，谱面点选 / 低音谱表 / 简谱）
+
+> 本节记录谱面交互与记谱视图的修复；契约零变更（未新增命令与字段）。
+
+- **点选按 VexFlow 实际排版**：`frontend/src/features/compose/staffLayout.ts` 统一「拍位 ↔ x」映射（`getNoteStartX/getNoteEndX/getAbsoluteX` + 幽灵音符补齐 + `mergeTicksByBeat`），`StaffScore` 点击命中按音符真实 x 判定，不再用线性左边界估算；播放指针与和弦标记复用同一映射。
+- **低音区可见**：谱号按实际音高自动选择（低音区切低音谱号），行高按音域自适应并撑开 SVG 视口；钢琴等 GM 0–31 音色的低音区和弦不再落到谱行外。
+- **简谱视图**：新增 `JianpuScore.tsx` 可编辑数字谱（点数字选中、空白插入、左右拖动改拍位、上下拖动改八度、歌词/和弦），与五线谱共用同一套命令回调；视图选择写 localStorage `vws.score.view`；简谱不参与导出，打击乐以「×」表示。
+- **证据**：`.trae/documents/20261128_模块4_谱面点选与低音谱表及简谱.md`；单测 `staffLayout.test.ts` / `jianpuScore.test.tsx` / `staffScore.test.tsx`；E2E `compose-jianpu.spec.ts`；截图 `.trae/documents/test_reports/compose_fix_20261128/`。
+
+## 十三、变更注记（2026-11-28 续，走带 BPM 统一 / 成品试听 / 布局）
+
+> 本节记录「已知限制」清单中 BPM、试听音与时间线高度的修复；与 §十「预览仍为草稿试听」不冲突（本地预览保留，成品为同一走带的另一音源）。
+
+- **契约**：`contracts/command-protocol.schema.json` 升至 **1.3.0（MINOR，只增不改）**，新增第 22 命令 `set_bpm`（args `{draft_id, bpm}`，`bpm` > 0 且 ≤ 400；与当前值相同=幂等空操作，version 不增）。既有命令与错误码不变。
+- **后端**：`workstation/music/draft_registry.py` 的 `_COMMANDS`/`_EDIT_COMMANDS`/`_APPLY_DISPATCH` 增加 `set_bpm` → `_cmd_set_bpm`（仅改 `score.bpm`，changed_paths=`["bpm"]`，undo/redo 走通用快照）；参数范围由契约校验，越界报 `COMMAND_ARGS_INVALID`。
+- **前端 BPM 单一真相**：走带 BPM 提交经 `buildSetBpmCommand` 走命令总线写回草稿，成功后以服务端快照为准；失败时 `ComposeToolbar` 把走带回退到草稿值。`playback.ts` 删除 `pendingBpm`/`notice`（不再有「停止后生效」的第二套速度），草稿 BPM 变化（命令/撤销/切换草稿）即同步走带。BPM 输入在 UI 侧收敛 30–300（契约 400 供工具面/脚本），**未编辑/等值失焦只回填、不写回**（工具面写入的 400 或分数 BPM 不会被静默改写）。
+- **成品试听**：`frontend/src/stores/auditionStore.ts` 记录「草稿 → 最近提交歌曲」（localStorage `vws.compose.masterAudition.v1`）与手动退回标记；`TransportProvider` 按任务 `audio_url` 注入成品源（Mock 模式禁用），`playback.ts` 以 `HTMLAudioElement` 播放并按拍位换算时间（播放/暂停/停止/跳转/循环/结束），走带显示「成品试听」徽标与「回到本地预览」，成品态锁定 BPM 输入。刷新后任务表为空时由 Provider 补拉一次任务状态。
+- **布局**：`app/layout/preset.ts` 改为按停靠区高度计算（`computePanelPlacements`）：时间线可见 110–300 px、任务 140–190 px，并显式把任务面板占用叠加进时间线 `initialHeight`（dockview 在参考面板下方新建分组会从参考分组切走空间，旧配置 240−190 实际只剩 50 px）。
+- **旧布局迁移**（ASK-20261128-05 人类裁决）：`app/layout/layoutStorage.ts` 的 `LAYOUT_SCHEMA_VERSION` 1 → 2；读到旧信封即 `clearLayout()` 并按默认预设重建、立即保存新几何，同时提示「布局预设已更新」。代价是升级用户的自定义面板比例与关闭状态不保留；不得以静默方式重复触发该提示。
+- **i18n**：新增 `compose.masterBadge` / `compose.masterHint` / `compose.masterBpmLocked` / `compose.backToPreview`，更新 `compose.previewHint`，删除 `compose.pendingBpm`（zh/en）。
+- **证据**：`.trae/documents/20261128_模块4_走带BPM统一与成品试听.md`；真实后端探针 `.trae/documents/test_reports/ui_fix_20261128/{bpm-master-1080.png,master-audition-1080.png,layout-*.png}`；教程 `docs/操作教程-CX-VoiceWorkStation.html` 已更新第 3/8 章并重建 28 图。
+
+## 十四、变更注记（2026-11-28 续，SeedVC 真实安装与推理打通）
+
+> 本节记录 Seed-VC 引擎从「未就绪」到「GPU 真实推理通过」的边界；契约零变更（仅适配器实现与本地安装）。
+
+- **安装事实**：引擎根为项目外 `%APPDATA%\CX-VoiceWorkStation\engines\seed-vc\`（`config.json` 的 `svc.engine_root`），源码为 commit `51383efd921027683c89e5348211d93ff12ac2a8` 的 tarball（无 `.git`）；venv 必须 **Python 3.12**（torch 2.4.0 无 cp314 wheel），torch 装 **2.4.0+cu124**（CPU torch 单步约 600s，不可用于验证）；权重与 rmvpe/campplus/BigVGAN/whisper-small 均落在 `checkpoints/` 与 `checkpoints/hf_cache/`，`engine.json` 由 `tools.svc_engines.base.write_manifest` 生成。
+- **适配器三处修正**（`workstation/services/svc/seedvc.py`）：①显式 `--checkpoint` 时必须同时传 `--config`（同目录 `config_dit_mel_seed_uvit_whisper_base_f0_44k.yml`），否则上游 `open(None)` 崩溃；②辅助模型已缓存时子进程环境设 `HF_HUB_OFFLINE/TRANSFORMERS_OFFLINE/HF_HUB_DISABLE_XET`；③上游 `--output` 是**目录**，`infer()` 用 `svc-results/.<stem>.seedvc/` 临时目录承接，成功后取最新 `vc_*.wav` 归一为 `seedvc_<8hex>.wav`，失败/超时清理临时目录。
+- **验证口径**：`GET /api/svc/engines` 中 seedvc `ready=true`；真实推理 `POST /api/svc/infer` 返回 `success`，产物可经 `/api/audio-files/svc-results/...` 200 下载；单测 `tests/test_svc_seedvc.py`（14 例）。
+- **仍属未实跑**：`yingmusic` 未安装、`sovits_svc` 依赖的外部引擎目录不存在、`fp16=true` 路径未验证。
+- **临时缓存口径**：`vendor/engine-cache/`（本轮下载缓存 ≈3.9GB）按 ASK-20261128-06 人类裁决**保留并忽略**，已加入 `.gitignore`；不得把它当交付物。安装器自身仍只支持 `git clone`，本机会重现 F21。
+- **待观察风险（GN-004 登记）**：`SeedVCEngine.probe()` 不校验 checkpoint 同目录的 config 文件是否存在，缺 config 时仍可能 `ready=true`，直到推理才以 `open(None)` 崩溃（映射 502）；产物归一失败时 `shutil.move` 的 `OSError` 被吞，只报「未生成产物」。
+- **证据**：`.trae/documents/20261128_模块2_SeedVC引擎安装与配置参数.md` 第五章（安装资产表 + 推理结果 + 未实跑项）。

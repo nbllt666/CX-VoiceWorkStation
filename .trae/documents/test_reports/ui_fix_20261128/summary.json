@@ -1,84 +1,689 @@
 {
   "report": "ui_fix_20261128",
   "spec": "fix-engine-install-library-conflict-compose-ui",
-  "change": "track-rename-contract-1.1.0",
-  "generated_at": "2026-11-28T10:30:00+08:00",
-  "contract": {
-    "file": "contracts/command-protocol.schema.json",
-    "from": "1.0.0",
-    "to": "1.1.0",
-    "type": "MINOR",
-    "added_command": "rename_track",
-    "args": ["draft_id", "track_id", "name"],
-    "idempotent": true,
-    "semantics": "同名=空操作成功（version 不增、changed_paths=[]）；仅伴奏轨可改名；未知 id=TRACK_NOT_FOUND；空名=COMMAND_ARGS_INVALID"
-  },
-  "results": {
-    "backend_subset": {
-      "command": ".venv\\Scripts\\python.exe -m pytest tests/test_draft_registry.py tests/test_cxfc_plugin.py tests/test_tool_registry.py tests/test_music_api.py -q",
-      "result": "PASS",
-      "detail": "160 passed"
+  "generated_at": "2026-11-28T19:10:00+08:00",
+  "rounds": [
+    {
+      "id": "round_1",
+      "change": "track-rename-contract-1.1.0",
+      "generated_at": "2026-11-28T10:30:00+08:00",
+      "contract": {
+        "file": "contracts/command-protocol.schema.json",
+        "from": "1.0.0",
+        "to": "1.1.0",
+        "type": "MINOR",
+        "added_command": "rename_track",
+        "args": [
+          "draft_id",
+          "track_id",
+          "name"
+        ],
+        "idempotent": true,
+        "semantics": "同名=空操作成功（version 不增、changed_paths=[]）；仅伴奏轨可改名；未知 id=TRACK_NOT_FOUND；空名=COMMAND_ARGS_INVALID"
+      },
+      "results": {
+        "backend_subset": {
+          "command": ".venv\\Scripts\\python.exe -m pytest tests/test_draft_registry.py tests/test_cxfc_plugin.py tests/test_tool_registry.py tests/test_music_api.py -q",
+          "result": "PASS",
+          "detail": "160 passed"
+        },
+        "backend_full": {
+          "command": ".venv\\Scripts\\python.exe -m pytest -q",
+          "result": "PASS",
+          "detail": "771 passed, 2 skipped (136.44s)"
+        },
+        "verify_migration": {
+          "command": ".venv\\Scripts\\python.exe tools\\verify_migration.py",
+          "result": "PASS",
+          "detail": "command-protocol.schema.json 走 MINOR 允许清单；README.md 走「仅尾部追加」校验（正文与源一致、标记段必须存在）"
+        },
+        "frontend_typecheck": {
+          "command": "npm run typecheck",
+          "result": "PASS",
+          "detail": "0 错"
+        },
+        "frontend_unit": {
+          "command": "npm run test -- --run",
+          "result": "PASS",
+          "detail": "31 files / 171 tests"
+        },
+        "frontend_e2e": {
+          "command": "npm run e2e",
+          "result": "PASS",
+          "detail": "20 passed（含重命名 → 行名/version 同步）"
+        },
+        "frontend_build": {
+          "command": "npm run build",
+          "result": "PASS",
+          "detail": "构建成功（12.3s）；生产包含 rename_track 命令构造器 1 处，Mock 处理器被 tree-shaking 排除（VITE_MOCK 编译期恒假）"
+        },
+        "offline_manifest": {
+          "command": ".venv\\Scripts\\python.exe tools\\build_offline_manifest.py + --build-info",
+          "result": "PASS",
+          "detail": "MANIFEST 18479 条、checksums 91 条、build-info 指纹 3df7e0d0ab17086c…"
+        },
+        "verify_offline": {
+          "command": ".venv\\Scripts\\python.exe tools\\verify_offline.py --no-smoke",
+          "result": "PASS",
+          "detail": "PASS=8 WARN=1 FAIL=0 SKIP=1（enginepack 未交付为既有 WARN）"
+        }
+      }
     },
-    "backend_full": {
-      "command": ".venv\\Scripts\\python.exe -m pytest -q",
-      "result": "PASS",
-      "detail": "771 passed, 2 skipped (136.44s)"
+    {
+      "id": "round_2",
+      "change": "real-user-flow-simulation",
+      "generated_at": "2026-11-28T11:35:00+08:00",
+      "method": "以真实用户创作路径在真实后端 127.0.0.1:8299 上执行（Playwright probe，1440x900 → 900x820），逐步截图并采集 console error；脚本 frontend/e2e/probe-user-flow.probe.ts + playwright.probe.config.ts（opt-in，不在默认 E2E 收集范围）",
+      "contract": {
+        "command_protocol": {
+          "from": "1.1.0",
+          "to": "1.2.0",
+          "type": "MINOR",
+          "change": "rename_track 的 track_id 扩展为「伴奏轨 id 或 melody」；melody 改写 score.melody_name"
+        },
+        "score_v2": {
+          "from": "2.0.0",
+          "to": "2.1.0",
+          "type": "MINOR",
+          "change": "新增可选 melody_name（string / minLength=1 / 无默认值；缺省视为「主旋律」）"
+        }
+      },
+      "issues_found": [
+        {
+          "id": "F1",
+          "severity": "blocker",
+          "summary": "旋律与伴奏同拍起音时本地预览播放整体失败",
+          "root_cause": "frontend/src/features/compose/music/playback.ts 使用单音 Tone.Synth，同拍多事件触发 'Start time must be strictly greater than previous start time'，被 catch 后 setPlaying(false)",
+          "fix": "改用 Tone.PolySynth(Tone.Synth, {...})；新增同拍事件单测",
+          "evidence": "flow/14-playing.png（修复后播放态）；修复前 status 文本与 DIAG 输出见 .trae/documents/20261128_模块4_修复预览同拍失声.md"
+        },
+        {
+          "id": "F2",
+          "severity": "major",
+          "summary": "无和弦骨架时新增 auto 轨静默生成 0 事件，用户无法判断是否生效",
+          "fix": "TracksPanel 在 add_track(auto) 与手动编排两路径统一告警 compose.arrangeNeedsChords",
+          "evidence": "flow/11-auto-track-no-chords.png"
+        },
+        {
+          "id": "F3",
+          "severity": "major",
+          "summary": "已有草稿且删光伴奏轨后，空态仍引导「先新建草稿再开始编辑」",
+          "fix": "TrackEditor 新增 hasDraft，按有无草稿分两套空态文案",
+          "evidence": "flow/17-track-removed.png"
+        },
+        {
+          "id": "F4",
+          "severity": "minor",
+          "summary": "界面泄漏内部里程碑编号「T6 将提供…」，且描述的能力早已交付",
+          "fix": "重写 compose.trackPanelHint / compose.scorePlaceholderDesc（zh/en 同步）",
+          "evidence": "flow/18-compact-tracks.png"
+        },
+        {
+          "id": "F5",
+          "severity": "minor",
+          "summary": "浏览器持续请求 favicon 导致 404",
+          "fix": "新增 frontend/public/favicon.svg 并在 index.html 声明 rel=icon",
+          "evidence": "probe consoleErrors=[]"
+        },
+        {
+          "id": "F6",
+          "severity": "major",
+          "summary": "轨道重命名失焦即隐式保存、无长度上限、主旋律名固定不可改",
+          "fix": "Enter 保存 / Esc 或失焦取消；maxLength=40；melody 改名经契约 1.2.0 + score 2.1.0 落地",
+          "evidence": "flow/16-renamed.png；flow-summary.json 中 melodyName=主唱"
+        }
+      ],
+      "results": {
+        "real_backend_flow": {
+          "command": "npx playwright test e2e/probe-user-flow.probe.ts --config playwright.probe.config.ts --reporter=list",
+          "result": "PASS",
+          "detail": "建草稿→加 auto 轨（告警可见）→加和弦 C→arpeggio→改时值/歌词→新增音符→撤销/重做→Space 播放（aria-pressed=true，1.75/4）→停止→重新编排→重命名伴奏轨与主旋律→删轨→紧凑布局；FLOW_SUMMARY melodyName=主唱、trackCount=0、consoleErrors=[]；需先启动 127.0.0.1:8299（probe config 不托管 webServer）"
+        },
+        "backend_subset": {
+          "command": ".venv\\Scripts\\python.exe -m pytest tests/test_score.py tests/test_draft_registry.py tests/test_cxfc_plugin.py tests/test_tool_registry.py tests/test_protocol_contract.py -q",
+          "result": "PASS",
+          "detail": "203 passed（含 melody undo 用例）"
+        },
+        "backend_full": {
+          "command": ".venv\\Scripts\\python.exe -m pytest -q",
+          "result": "PASS",
+          "detail": "774 passed, 2 skipped (119.03s)"
+        },
+        "frontend_typecheck": {
+          "command": "npx tsc --noEmit",
+          "result": "PASS",
+          "detail": "0 错"
+        },
+        "frontend_unit": {
+          "command": "npm run test",
+          "result": "PASS",
+          "detail": "32 files / 176 tests（含 playbackTransport 复音调度守护、tracksPanel 无和弦告警、trackEditor maxLength=40）"
+        },
+        "frontend_e2e": {
+          "command": "npm run e2e",
+          "result": "PASS",
+          "detail": "20 passed（含 shell a11y critical、走带 Space、轨道联动、紧凑布局）"
+        },
+        "frontend_mock": {
+          "command": "npm run test（Mock 模式离线渲染用例）+ npm run e2e（webServer env VITE_MOCK=1）",
+          "result": "PASS",
+          "detail": "s0402 第三道闸门等价口径：Mock handler 语义由 tracksPanel/trackEditor/composeMusic 单测覆盖，E2E 全量在 VITE_MOCK=1 下运行"
+        },
+        "frontend_build": {
+          "command": "npm run build",
+          "result": "PASS",
+          "detail": "构建成功（12.33s），dist 7 文件"
+        },
+        "verify_migration": {
+          "command": ".venv\\Scripts\\python.exe tools\\verify_migration.py",
+          "result": "PASS",
+          "detail": "契约 MD5 允许清单增补 score-v2.schema.json（2.1.0 MINOR）；README 尾部追加 1.2.0 / 2.1.0 注记"
+        },
+        "offline_manifest": {
+          "command": ".venv\\Scripts\\python.exe tools\\build_offline_manifest.py --all",
+          "result": "PASS",
+          "detail": "MANIFEST 18480 条、checksums 92 条、build-info 指纹 b564c35c88fda6b1…（npm tarball 382）"
+        },
+        "verify_offline": {
+          "command": ".venv\\Scripts\\python.exe tools\\verify_offline.py --no-smoke",
+          "result": "PASS",
+          "detail": "PASS=8 WARN=1 FAIL=0 SKIP=1（enginepack 未交付为既有 WARN，非本轮引入）"
+        }
+      },
+      "gn004": {
+        "agent_id": "ec0256a5-acdc-4426-b45a-7e35fa77880f",
+        "verdict": "警示放行（CAUTION-PASS）",
+        "soft_block": "S1：score-v2 2.1.0 melody_name 与 command-protocol 1.2.0 melody 语义属冻结契约结构性新增，缺本轮人类授权记录",
+        "observations_handled": [
+          "S2：新增 frontend/src/tests/playbackTransport.test.tsx（mock Tone，断言同拍两次起音 + stop 释放）；修正文档中不存在的测试路径",
+          "S3：tracksPanel.test.tsx 增「无和弦新增 auto 轨 → warning 且不调 arrange_track」",
+          "S4：修正播放文档 related_files（移除未改的 TransportBar.tsx，改列真实测试文件）",
+          "S5：_regen_snapshot.py 增加允许变化集合的书面说明（来源=已登记契约变更）",
+          "S6：tasks.md 追加 §5 后续台账（含 GN-004 行）与未闭合项",
+          "S7：dist 新增资产与 public/favicon.svg、probe 两文件仍为未纳管（本轮不提交，交付说明中告知）",
+          "S8：summary 增 frontend_mock 等价口径条目",
+          "S9：tool_registry 的 rename_track 描述补 melody 语义，并按登记重生成工具快照",
+          "S10：删除死键 transport.placeholder（zh/en）",
+          "S11：证据索引补 11-auto-track.png",
+          "S12：playwright.probe.config.ts 移除 import 期 mkdir（改由 probe 自己建目录）",
+          "S13：test_draft_registry.py 增 melody 改名 undo 用例",
+          "S14：trackEditor.test.tsx 增 maxLength=40 断言"
+        ],
+        "pending_human_decision": "已裁决：批准保留（ASK-20261128-02，2026-11-28）——授权 score-v2 2.1.0 melody_name 与 command-protocol 1.2.0 melody 语义",
+        "recheck": {
+          "agent_id": "ec0256a5-acdc-4426-b45a-7e35fa77880f",
+          "mode": "resume（同一 agent，完整口径复审）",
+          "verdict": "警示放行",
+          "blocks": "0 硬阻断 / 0 软阻断",
+          "new_findings": "N1–N4 为文档/状态残留，已修正；N5 为未提交的 11 个未纳管文件（dist 新资产、favicon、probe 两文件、'flow/' 与 'screenshots/' 证据、新增测试与两份变更文档），留交付说明，未代为提交"
+        }
+      }
     },
-    "verify_migration": {
-      "command": ".venv\\Scripts\\python.exe tools\\verify_migration.py",
-      "result": "PASS",
-      "detail": "command-protocol.schema.json 走 MINOR 允许清单；README.md 走「仅尾部追加」校验（正文与源一致、标记段必须存在）"
+    {
+      "id": "round_3",
+      "change": "real-user-flow-simulation-2",
+      "generated_at": "2026-11-28T13:20:00+08:00",
+      "method": "第二轮真实用户剧本（更深）：4 和弦骨架→auto 钢琴轨自动编排→打击乐 manual 轨+2 鼓点→音量 80/独奏/静音→旋律音高/拍数/歌词→Esc/撤销/重做/Delete→循环+播放中改 BPM→校验→导出 MIDI→草稿库新建与切回→刷新恢复→英文切换；脚本 frontend/e2e/probe-user-flow-2.probe.ts（opt-in）",
+      "issues_found": [
+        {
+          "id": "F7",
+          "severity": "major",
+          "summary": "刷新/重开后不恢复上次草稿，界面回到「尚未载入草稿」空态（数据未丢，但工作区上下文丢失）",
+          "root_cause": "composerStore 不持久化，AppShell 无恢复逻辑；draftId 仅存在于内存",
+          "fix": "新增 lastDraft 记忆 + useRestoreLastDraft 自动载回并提示「已恢复上次草稿」；用户已打开草稿时不覆盖",
+          "evidence": "flow2/27-reloaded.png；修复前 RELOAD_RESULT badgeAfter=0 lyricVisible=0"
+        },
+        {
+          "id": "F8",
+          "severity": "major",
+          "summary": "删除主旋律最后一个音符被整谱校验拒绝（melody.minItems=1），界面只显示通用「应用后整谱校验失败」",
+          "root_cause": "前端未前置校验，把必然失败的 delete_note 发给服务端",
+          "fix": "isLastMelodyNote 守卫（Delete 快捷键 + 检查器删除按钮）→ 提示「主旋律至少保留一个音符」，不再发无效命令",
+          "evidence": "flow2/27b-last-note-guard.png；修复前 DELETE_REQUEST 400 SCORE_VALIDATION_FAILED"
+        },
+        {
+          "id": "F9",
+          "severity": "minor",
+          "summary": "（探针风险）probe 第二轮清理会删除运行前已存在的草稿",
+          "fix": "probe 启动时记录基线草稿 id，清理只删本次新建",
+          "evidence": "probe-user-flow-2.probe.ts 的 baseline 差集逻辑"
+        }
+      ],
+      "results": {
+        "probe_2": {
+          "command": "npx playwright test e2e/probe-user-flow-2.probe.ts --config playwright.probe.config.ts --reporter=list",
+          "result": "PASS",
+          "detail": "chords=4；钢琴 auto 12 events；鼓 2 events/volume 80；reloadRestored=true（同一草稿 id）；末音符守卫提示命中且 version 不变；rawI18nKeys=[]；consoleErrors=[]"
+        },
+        "frontend_typecheck": {
+          "command": "npx tsc --noEmit",
+          "result": "PASS",
+          "detail": "0 错"
+        },
+        "frontend_unit": {
+          "command": "npm run test",
+          "result": "PASS",
+          "detail": "35 files / 188 tests（新增 lastDraft 5 + scoreGuards 4 + inspectorPanel 1 + toolbar 末音符拦截 1）"
+        },
+        "frontend_e2e": {
+          "command": "npm run e2e",
+          "result": "PASS",
+          "detail": "20 passed"
+        },
+        "backend_full": {
+          "command": ".venv\\Scripts\\python.exe -m pytest -q",
+          "result": "PASS",
+          "detail": "774 passed, 2 skipped"
+        },
+        "probe_both": {
+          "command": "npx playwright test e2e/probe-user-flow.probe.ts e2e/probe-user-flow-2.probe.ts --config playwright.probe.config.ts",
+          "result": "PASS",
+          "detail": "2 passed；一轮 melodyName=主唱；二轮 reloadRestored/lastNoteGuard=true、drum volume 80、consoleErrors=[]"
+        },
+        "frontend_build": {
+          "command": "npm run build",
+          "result": "PASS",
+          "detail": "成功（12.69s）"
+        },
+        "verify_migration": {
+          "command": ".venv\\Scripts\\python.exe tools\\verify_migration.py",
+          "result": "PASS",
+          "detail": "无契约变更，允许清单不变"
+        },
+        "offline_manifest": {
+          "command": ".venv\\Scripts\\python.exe tools\\build_offline_manifest.py --all",
+          "result": "PASS",
+          "detail": "MANIFEST 18480 / checksums 92"
+        },
+        "verify_offline": {
+          "command": ".venv\\Scripts\\python.exe tools\\verify_offline.py --no-smoke",
+          "result": "PASS",
+          "detail": "PASS=8 WARN=1 FAIL=0（enginepack 既有 WARN）"
+        }
+      },
+      "evidence": {
+        "screenshots": [
+          ".trae/documents/test_reports/ui_fix_20261128/flow2/20-create-draft.png",
+          ".trae/documents/test_reports/ui_fix_20261128/flow2/21-auto-track-arranged.png",
+          ".trae/documents/test_reports/ui_fix_20261128/flow2/22-percussion.png",
+          ".trae/documents/test_reports/ui_fix_20261128/flow2/23-melody.png",
+          ".trae/documents/test_reports/ui_fix_20261128/flow2/24-loop-playing.png",
+          ".trae/documents/test_reports/ui_fix_20261128/flow2/25-validated.png",
+          ".trae/documents/test_reports/ui_fix_20261128/flow2/26-library.png",
+          ".trae/documents/test_reports/ui_fix_20261128/flow2/27-reloaded.png",
+          ".trae/documents/test_reports/ui_fix_20261128/flow2/27b-last-note-guard.png",
+          ".trae/documents/test_reports/ui_fix_20261128/flow2/28-english.png"
+        ],
+        "flow_summary": ".trae/documents/test_reports/ui_fix_20261128/flow2/flow2-summary.json",
+        "change_doc": ".trae/documents/20261128_模块4_刷新恢复草稿与末音符保护.md"
+      },
+      "gn004": {
+        "agent_id": "ec0256a5-acdc-4426-b45a-7e35fa77880f",
+        "verdict": "警示放行（CAUTION-PASS；0 阻断 / 0 软阻断）",
+        "observations_handled": [
+          "R1（高）：StrictMode 下恢复被静默丢弃 → 移除 effect cleanup 取消逻辑 + 新增 StrictMode 用例",
+          "R2：恢复在途竞态无覆盖 → 新增受控 Promise 用例",
+          "R3：守卫两个调用点无回归 → composeToolbar 与 inspectorPanel 各补 1 用例",
+          "R4：probe summary 字段字面量 → 改为采集值",
+          "R5：not_executed 缺 localStorage 边界 → 已补",
+          "R6：evidence.change_docs 索引不全 → 已补",
+          "R7：probe 清理按本次徽标前缀认领，targetId 不回退到他人草稿",
+          "R8：Mock delete_note 对齐 melody.minItems=1",
+          "R9：新增文件仍未提交（未收到提交指令）",
+          "R10：tasks §5.2 / checklist H2 已回填"
+        ],
+        "recheck": {
+          "agent_id": "ec0256a5-acdc-4426-b45a-7e35fa77880f",
+          "mode": "resume（同一 agent，完整口径复核）",
+          "verdict": "警示放行",
+          "blocks": "0 硬阻断 / 0 软阻断",
+          "findings": "N1 tasks §5.2 台账行脱表 → 已并入表格并去重；N2 检查器正向删除缺面板用例 → 已补（单测 188）；R9 新增文件仍未提交"
+        }
+      }
     },
-    "frontend_typecheck": { "command": "npm run typecheck", "result": "PASS", "detail": "0 错" },
-    "frontend_unit": { "command": "npm run test -- --run", "result": "PASS", "detail": "31 files / 171 tests" },
-    "frontend_e2e": { "command": "npm run e2e", "result": "PASS", "detail": "20 passed（含重命名 → 行名/version 同步）" },
-    "frontend_build": {
-      "command": "npm run build",
-      "result": "PASS",
-      "detail": "构建成功（12.3s）；产物与上次构建逐字节一致属预期——生产包已含 rename_track 命令构造器 1 处，Mock 处理器被 tree-shaking 排除（VITE_MOCK 编译期恒假），本轮后续变化均为 Mock/测试源码"
-    },
-    "offline_manifest": {
-      "command": ".venv\\Scripts\\python.exe tools\\build_offline_manifest.py + --build-info",
-      "result": "PASS",
-      "detail": "MANIFEST 18479 条、checksums 91 条、build-info 指纹 3df7e0d0ab17086c…"
-    },
-    "verify_offline": {
-      "command": ".venv\\Scripts\\python.exe tools\\verify_offline.py --no-smoke",
-      "result": "PASS",
-      "detail": "PASS=8 WARN=1 FAIL=0 SKIP=1（enginepack 未交付为既有 WARN）"
+    {
+      "id": "round_4_bpm_layout",
+      "change": "bpm-unify-master-audition-layout",
+      "generated_at": "2026-11-28T19:10:00+08:00",
+      "method": "用户引用教程「已知限制」要求修复三项：走带 BPM ≠ 草稿 BPM、试听音不是成品、时间线默认较矮。AskUserQuestion 裁决 BPM「两处彻底统一」、试听音「合成后自动切成品试听」、旧布局「整体重置旧布局」。",
+      "issues_found": [
+        {
+          "id": "F16",
+          "severity": "major",
+          "summary": "走带 BPM 只改本地 bpmOverride，不写草稿；谱面标题仍显示草稿 BPM，刷新回弹",
+          "root_cause": "契约无修改 score.bpm 的命令，前端只能保留第二套速度",
+          "fix": "契约 MINOR 1.3.0 新增 set_bpm（幂等、范围 (0,400]）；走带经命令总线写回草稿，失败回退；删除 pendingBpm/notice",
+          "evidence": "bpm-master-1080.png；真实后端 v0→v1、刷新保持 90；compose-editing.spec.ts"
+        },
+        {
+          "id": "F17",
+          "severity": "major",
+          "summary": "走带永远播放本地 Tone 合成音，合成完成后同一界面听不到成品",
+          "root_cause": "playback 音源固定为 buildPlaybackPlan + PolySynth，与任务 audio_url 无关",
+          "fix": "auditionStore 记录草稿→歌曲；TransportProvider 在任务 completed 后注入成品源（HTMLAudioElement）；徽标 + 回到本地预览；Mock 禁用",
+          "evidence": "master-audition-1080.png；徽标可见、BPM 锁定、拍位 0→0.25、退回预览恢复；masterAudition.test.tsx 4 例"
+        },
+        {
+          "id": "F18",
+          "severity": "major",
+          "summary": "音频时间线默认过矮（旧配置 240−190 实际仅 50 px）",
+          "root_cause": "dockview 在参考面板下方新建分组时会从参考分组切走空间，旧 initialHeight 未计入任务面板",
+          "fix": "computePanelPlacements 按停靠高度分配（时间线 110–300、任务 140–190）；LAYOUT_SCHEMA_VERSION 1→2 一次性重置旧布局",
+          "evidence": "layout-measure.json（1080：389/300/189；720：268/110/140）；layout-migration-1080.png"
+        },
+        {
+          "id": "F19",
+          "severity": "minor",
+          "summary": "GN-004 复审发现：工具面写入 400 BPM 后，BPM 输入框聚焦未编辑直接失焦会静默写回 300（version+1）",
+          "root_cause": "commitBpm 无条件按 30–300 收敛并提交",
+          "fix": "未编辑/等值时只回填不提交；补充 transportBar 单测",
+          "evidence": "transportBar.test.tsx『BPM 未编辑直接失焦时原样回填，不提交命令』"
+        }
+      ],
+      "results": {
+        "backend_subset": {
+          "command": "python -m pytest tests/test_cxfc_plugin.py tests/test_tool_registry.py tests/test_draft_registry.py tests/test_contract_alignment.py tests/test_protocol_contract.py -q",
+          "result": "PASS",
+          "detail": "168 passed"
+        },
+        "backend_full": {
+          "command": "python -m pytest -q -rs",
+          "result": "PARTIAL",
+          "detail": "776 passed, 1 skipped, 4 failed；4 项为本机 config.json（%APPDATA% 路径）断言，与本次变更无关；1 skipped 为无 fluidsynth/SoundFont"
+        },
+        "frontend_typecheck": {
+          "command": "npm run typecheck",
+          "result": "PASS",
+          "detail": "0 错"
+        },
+        "frontend_unit": {
+          "command": "npm run test",
+          "result": "PASS",
+          "detail": "39 files / 226 tests（含 transportBar 分数 BPM 与未编辑失焦、composeToolbar 写回链路）"
+        },
+        "frontend_e2e": {
+          "command": "npm run e2e",
+          "result": "PASS",
+          "detail": "24 passed（本机负载下 2 次 flaky，均在重试/单跑通过；无断言改动）"
+        },
+        "frontend_build": {
+          "command": "npm run build",
+          "result": "PASS",
+          "detail": "成功"
+        },
+        "real_backend_bpm": {
+          "command": "node frontend/node_modules/.vws-tutorial/probe-bpm-master.mjs",
+          "result": "PASS",
+          "detail": "v0→v1；标题与走带均 90；刷新后 90；consoleErrors=[]；探针草稿已删除"
+        },
+        "real_backend_master": {
+          "command": "node frontend/node_modules/.vws-tutorial/probe-master-audition.mjs",
+          "result": "PASS",
+          "detail": "徽标可见；BPM 90 锁定；播放拍位 0→0.25；退回预览恢复；consoleErrors=[]；探针草稿与歌曲目录已删除"
+        },
+        "real_backend_layout": {
+          "command": "node frontend/node_modules/.vws-tutorial/measure-layout-real.mjs",
+          "result": "PASS",
+          "detail": "1080：389/300/189；720：268/110/140（全新上下文、真实后端）"
+        },
+        "real_backend_layout_migration": {
+          "command": "node frontend/node_modules/.vws-tutorial/probe-layout-migration.mjs",
+          "result": "PASS",
+          "detail": "旧 v1 信封 → toast 可见、时间线 300、重建后 schemaVersion=2、二次刷新不重复"
+        },
+        "verify_migration": {
+          "command": "python tools/verify_migration.py",
+          "result": "PASS",
+          "detail": "契约 1.3.0 在允许清单内"
+        },
+        "offline_manifest": {
+          "command": "python tools/build_offline_manifest.py --all",
+          "result": "PASS",
+          "detail": "MANIFEST 18480 / checksums 92 / build-info f5141552…"
+        },
+        "verify_offline": {
+          "command": "python tools/verify_offline.py --no-smoke",
+          "result": "PASS",
+          "detail": "PASS=8 WARN=1 FAIL=0（enginepack 既有 WARN；最终构建后重跑）"
+        }
+      },
+      "evidence": {
+        "screenshots": [
+          ".trae/documents/test_reports/ui_fix_20261128/bpm-master-1080.png",
+          ".trae/documents/test_reports/ui_fix_20261128/master-audition-1080.png",
+          ".trae/documents/test_reports/ui_fix_20261128/layout-1440x1080.png",
+          ".trae/documents/test_reports/ui_fix_20261128/layout-1280x720.png",
+          ".trae/documents/test_reports/ui_fix_20261128/layout-migration-1080.png"
+        ],
+        "layout_measure": ".trae/documents/test_reports/ui_fix_20261128/layout-measure.json",
+        "change_doc": ".trae/documents/20261128_模块4_走带BPM统一与成品试听.md"
+      },
+      "gn004": {
+        "agent_id": "95f047cf-bca1-46b0-ab74-ce8e08814a50",
+        "verdict": "通过（PASS；0 阻断 / 0 软阻断；可交付）",
+        "recheck": {
+          "agent_id": "95f047cf-bca1-46b0-ab74-ce8e08814a50",
+          "mode": "resume（完整口径复核）",
+          "verdict": "通过（PASS；90.4→90 真机 version+1、标题/走带一致；400 未编辑失焦不写；迁移不重复）"
+        }
+      },
+      "not_executed": [
+        "真实 SVC 合成→任务完成→自动切成品（引擎/模型未就绪；用真实任务元数据+WAV 验证前端路径）",
+        "1280×720 时间线可见 110 px 为空间约束保底值（谱面保留 268 px）"
+      ],
+      "note": "与顶层历史键 round_4（电脑控制复测）区分"
     }
-  },
+  ],
   "changed_files": [
     "contracts/command-protocol.schema.json",
+    "contracts/score-v2.schema.json",
     "contracts/README.md",
     "workstation/music/draft_registry.py",
+    "workstation/music/score.py",
+    "workstation/protocols/tool_registry.py",
     "workstation/protocols/tool_registry.py",
     "tests/test_draft_registry.py",
     "tests/test_cxfc_plugin.py",
     "tests/fixtures/cxfc_core_tools_snapshot.json",
     "frontend/src/api/types.ts",
     "frontend/src/features/compose/music/commands.ts",
+    "frontend/src/features/compose/music/playback.ts",
     "frontend/src/features/compose/TrackEditor.tsx",
     "frontend/src/app/panels/TracksPanel.tsx",
+    "frontend/src/app/panels/InspectorPanel.tsx",
     "frontend/src/i18n/zh-CN.ts",
     "frontend/src/i18n/en-US.ts",
     "frontend/src/api/mock/handler.ts",
     "frontend/src/api/mock/data.ts",
     "frontend/src/tests/trackEditor.test.tsx",
     "frontend/src/tests/tracksPanel.test.tsx",
+    "frontend/src/tests/composeMusic.test.ts",
+    "frontend/src/tests/playbackTransport.test.tsx",
+    "frontend/src/tests/lastDraft.test.tsx",
+    "frontend/src/tests/scoreGuards.test.ts",
+    "frontend/src/tests/inspectorPanel.test.tsx",
+    "frontend/src/features/compose/lastDraft.ts",
+    "frontend/src/features/compose/useRestoreLastDraft.ts",
+    "frontend/src/features/compose/music/scoreGuards.ts",
+    "frontend/src/features/compose/ComposeToolbar.tsx",
+    "frontend/src/app/App.tsx",
+    "frontend/e2e/probe-user-flow-2.probe.ts",
     "frontend/e2e/compose-workspace.spec.ts",
+    "frontend/e2e/probe-user-flow.probe.ts",
+    "frontend/playwright.probe.config.ts",
+    "frontend/index.html",
+    "frontend/public/favicon.svg",
     "tools/verify_migration.py",
+    ".gitignore",
     "README.md",
     "AGENTS.md",
+    "current-note.md",
     "MANIFEST.sha256",
     "checksums.sha256",
     "frontend/build-info.json"
   ],
+  "evidence": {
+    "screenshots": [
+      ".trae/documents/test_reports/ui_fix_20261128/flow/10-new-draft.png",
+      ".trae/documents/test_reports/ui_fix_20261128/flow/11-auto-track-no-chords.png",
+      ".trae/documents/test_reports/ui_fix_20261128/flow/11-auto-track.png",
+      ".trae/documents/test_reports/ui_fix_20261128/flow/11b-arranged-with-chords.png",
+      ".trae/documents/test_reports/ui_fix_20261128/flow/12-melody-edit.png",
+      ".trae/documents/test_reports/ui_fix_20261128/flow/13-add-note.png",
+      ".trae/documents/test_reports/ui_fix_20261128/flow/14-playing.png",
+      ".trae/documents/test_reports/ui_fix_20261128/flow/15-arranged.png",
+      ".trae/documents/test_reports/ui_fix_20261128/flow/16-renamed.png",
+      ".trae/documents/test_reports/ui_fix_20261128/flow/17-track-removed.png",
+      ".trae/documents/test_reports/ui_fix_20261128/flow/18-compact-tracks.png"
+    ],
+    "flow_summary": ".trae/documents/test_reports/ui_fix_20261128/flow/flow-summary.json",
+    "gitignored": ".trae/documents/test_reports/**/*.png（截图仅本地留证，`.gitignore` 已忽略；文本证据 summary.json / flow-summary.json 仍入库），见 `.trae/documents/20261128_模块0_截图证据纳管.md`",
+    "ui_walkthrough_screenshots": {
+      "path": ".trae/documents/test_reports/ui_fix_20261128/screenshots/",
+      "detail": "01–06 为更早一轮界面走查截图（10:57），非本轮 flow 证据；本轮真实流程证据以 flow/ 为准"
+    },
+    "change_docs": [
+      ".trae/documents/20261128_模块3_轨道重命名命令.md",
+      ".trae/documents/20261128_模块4_修复预览同拍失声.md",
+      ".trae/documents/20261128_模块4_作曲交互细节改进.md",
+      ".trae/documents/20261128_模块4_刷新恢复草稿与末音符保护.md",
+      ".trae/documents/20261128_模块0_截图证据纳管.md",
+      ".trae/documents/20261128_模块4_面板重开尺寸与最后面板提示.md"
+    ]
+  },
+  "round_4": {
+    "id": "round_4",
+    "label": "电脑控制复测：工作区面板关闭后重开",
+    "date": "2026-11-28",
+    "channel": "Windows 电脑控制（Electron 开发态窗口 + 真实后端 127.0.0.1:8200）",
+    "findings": [
+      {
+        "id": "F10",
+        "summary": "面板关闭后重新打开按剩余空间均分，谱面主编辑区被压到约 185px",
+        "severity": "中",
+        "fix": "PANEL_PLACEMENTS 唯一尺寸来源 + resolvePlacement 带入 initialWidth/Height；缺 ≥2 面板时按默认预设重建",
+        "result": "修复后关 4 个再依次重开，谱面恢复中央主编辑区"
+      },
+      {
+        "id": "F11",
+        "summary": "只剩一个面板时点击它自己的显隐开关，静默无反馈",
+        "severity": "低",
+        "fix": "notify('warning', 'compose.keepOnePanel')",
+        "result": "toast「至少保留一个面板，避免工作区空白」且面板保留"
+      }
+    ],
+    "verified": {
+      "panel_close_reopen": "轨道/谱面/检查器/音频时间线/任务 五个面板均关闭后可重开且内容恢复",
+      "last_panel_guard": true,
+      "page_switch_restore": "关闭一个面板后切页再回作曲 → 「已保存布局缺少面板，已回退默认预设」",
+      "app_restart": "重启桌面应用直接进入主界面，未再出现首次向导",
+      "typecheck": "0 错",
+      "unit": "36 文件 / 192 用例 PASS",
+      "e2e": "21 passed（含新增面板重开用例；还原 F10 实现后该用例失败，反向验证成立）",
+      "build": "成功",
+      "offline": "MANIFEST 18480 / checksums 92；verify_offline --no-smoke PASS=8 WARN=1 FAIL=0（enginepack 既有 WARN）"
+    },
+    "observations": [
+      "F12：开发态翻唱页 So-VITS-SVC「未就绪：引擎目录不存在」与向导「内置引擎无需安装」并列时易误解（未改代码）",
+      "O1：缺 ≥2 面板重建会重置手工布局并取消进行中的时间线录音，已加 toast 告知，取舍需人类裁决",
+      "O4：dockview 标签「×」不经「至少保留一个」守卫；合成点击（无 hover）不触发，真实鼠标路径未验证"
+    ],
+    "gn004": {
+      "agent_id": "41c2b301-40d3-4bc8-8436-d4a34aa71cae",
+      "verdict": "警示放行",
+      "hard_blocks": 0,
+      "soft_blocks": 0,
+      "human_decisions_required": [
+        "H1 重建代价",
+        "H2 核心分支覆盖"
+      ],
+      "handled_in_round": [
+        "H2（新增 E2E）",
+        "O1（重建 toast）",
+        "O2（文档闭环）",
+        "O3（current-note 第三轮）"
+      ]
+    }
+  },
+  "round_5": {
+    "id": "round_5",
+    "label": "H1 / F12 处置（用户裁决：完成 h1 与 f12）",
+    "date": "2026-11-28",
+    "channel": "Windows 电脑控制（Electron 开发态窗口 + 真实后端 127.0.0.1:8200）",
+    "h1": {
+      "problem": "缺 ≥2 面板即按默认预设重建，会重置手工布局、卸载时间线编辑器并取消进行中录音",
+      "fix": "shouldRebuildLayout：仅「缺失 ≥2 且打开 ≤2 且无录音」重建；其余增量停靠并带预设尺寸；新增 recordingRegistry 录音标记",
+      "verified": [
+        "打开 5 个 → 关检查器+时间线（剩 3 个）→ 重开检查器：无重建提示，轨道宽度不变",
+        "关到只剩 谱面+任务 → 重开检查器：toast「已按默认预设整理布局（重开多个面板时自动重建）」",
+        "只剩 1 个面板点自身开关：toast「至少保留一个面板，避免工作区空白」且面板保留"
+      ]
+    },
+    "f12": {
+      "problem": "向导宣称 So-VITS-SVC「内置引擎，无需安装，可直接进入工作站」，与翻唱页「未就绪：引擎目录不存在」相悖",
+      "fix": "desktop/renderer/setup.js 文案改为「无需下载安装；仍需本机引擎目录与模型就位（翻唱页 / 模型页会显示具体缺失路径与配置项）」",
+      "verified": "移走首启标记后重启，向导第 3 步日志显示新文案；点「进入工作站」正常进入主界面（首启标记已还原）"
+    },
+    "regression": {
+      "typecheck": "0 错",
+      "unit": "36 文件 / 193 用例 PASS",
+      "e2e": "21 passed",
+      "build": "成功",
+      "offline": "MANIFEST 18480 / checksums 92；verify_offline --no-smoke PASS=8 WARN=1 FAIL=0"
+    },
+    "remaining": [
+      "O5–O8：参考面板回退顺序、重建期间重渲染次数、保存失败 toast 语言、隐藏状态不跨刷新持久"
+    ]
+  },
+  "round_6": {
+    "id": "round_6",
+    "label": "O4 修复（dockview 标签 × 关到 0 个面板）",
+    "date": "2026-11-28",
+    "problem": "工具栏开关有「至少保留一个」守卫，但标签 × / 右键关闭不经过该路径，可把面板关到 0 个，只剩空白工作区",
+    "fix": [
+      "订阅 api.onDidRemovePanel：移除后 panels.length===0 时按 resolvePlacement 原尺寸恢复该面板，并 toast「至少保留一个面板，避免工作区空白」",
+      "新增 rebuildingRef 守卫：applyDefaultPreset(api.clear()) 期间跳过兜底，避免重建被误判为关到 0 个",
+      "三处重建入口（首帧回退 / 重置布局 / 重开时重建）均包在守卫内；卸载时 dispose 订阅"
+    ],
+    "verified": {
+      "e2e_new": "compose-workspace.spec.ts「面板标签 × 关到最后一个时会兜底恢复并提示」通过",
+      "e2e_full": "22 passed",
+      "unit": "36 文件通过（本机内存紧张时需 --pool=forks --poolOptions.forks.singleFork，属环境限制）",
+      "typecheck": "0 错",
+      "build": "成功",
+      "offline": "checksums 92；verify_offline --no-smoke PASS=8 WARN=1 FAIL=0"
+    }
+  },
   "not_executed": [
     {
       "item": "真实安装包（NSIS/portable）重建",
       "detail": "win-unpacked 未在本次重建；安装包仍为 2026-11-08 构建",
       "reason": "本次为命令协议与前端功能变更，未要求重新分发；如需交付安装包应重跑打包"
+    },
+    {
+      "item": "打包态（Electron）内跑真实用户创作流程",
+      "detail": "真实流程在浏览器 + FastAPI 托管 /ui 上执行；Electron 壳未参与本轮验证",
+      "reason": "本轮改动集中在 /ui 前端与后端命令，壳层无变更；打包态冷启动属另一闸门"
+    },
+    {
+      "item": "本地预览音质/复音上限调优",
+      "detail": "PolySynth 默认上限 32 声部，同拍 >32 事件会降级",
+      "reason": "本地预览为草稿试听，非成品音质；未纳入本轮验收口径"
+    },
+    {
+      "item": "草稿自动恢复的 localStorage 边界",
+      "detail": "清空站点数据、换设备或隐私模式不自动恢复；草稿仍在服务端草稿库可手动载入",
+      "reason": "记忆载体为浏览器本地存储，跨设备恢复需账号体系，当前产品明确不做鉴权/账号"
+    },
+    {
+      "item": "真实 SVC 合成→任务完成→自动切成品",
+      "detail": "真实 SVC 合成→任务完成→自动切成品（引擎/模型未就绪；用真实任务元数据+WAV 验证前端路径）",
+      "reason": "本轮明确不记 PASS，见变更文档 5.3"
+    },
+    {
+      "item": "1280×720 时间线可见 110 px 为空间约束保底值",
+      "detail": "1280×720 时间线可见 110 px 为空间约束保底值（谱面保留 268 px）",
+      "reason": "本轮明确不记 PASS，见变更文档 5.3"
     }
   ]
 }

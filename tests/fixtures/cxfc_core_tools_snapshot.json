@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "music_edit_score",
-      "description": "歌谱编辑命令门面单一入口（merged.md §8）：经 draft_registry.execute_command 执行 21 命令之一，原子应用并返回 CommandResult（含 draft_id/version/snapshot/changed_paths/result/error）。draft_id 仅 create_draft 可缺省（新建草稿），其余命令缺省 draft_id 报 COMMAND_ARGS_INVALID；错误码透传 draft_registry 的 10 错误码（SCORE_VALIDATION_FAILED/DRAFT_NOT_FOUND/COMMAND_UNKNOWN/COMMAND_ARGS_INVALID/TRACK_NOT_FOUND/NOTE_NOT_FOUND/CHORD_NOT_FOUND/STYLE_UNKNOWN/TRACK_MODE_INVALID/SUBMIT_FAILED）。命令清单（args 形状见 command-protocol.schema.json definitions.args_<command>）：\n- create_draft(score?)：新建草稿（score 缺省建空白草稿；v1 自动迁移）\n- get_draft/validate_draft：查询快照 / 全谱校验\n- add_note/update_note/move_note/delete_note/set_lyric：音符与歌词编辑\n- add_chord/update_chord/delete_chord：和弦骨架编辑\n- add_track/remove_track/set_track_instrument/set_track_mode/rename_track/arrange_track/set_track_mix：伴奏轨编辑与编排（arrange_track 仅 auto 轨；rename_track 同名=空操作）\n- undo/redo：撤销重做（空栈空操作）\n- submit_draft：物化 auto 轨 + 校验 + 提交合成，返回 {task_id, song_id, status}",
+      "description": "歌谱编辑命令门面单一入口（merged.md §8）：经 draft_registry.execute_command 执行 22 命令之一，原子应用并返回 CommandResult（含 draft_id/version/snapshot/changed_paths/result/error）。draft_id 仅 create_draft 可缺省（新建草稿），其余命令缺省 draft_id 报 COMMAND_ARGS_INVALID；错误码透传 draft_registry 的 10 错误码（SCORE_VALIDATION_FAILED/DRAFT_NOT_FOUND/COMMAND_UNKNOWN/COMMAND_ARGS_INVALID/TRACK_NOT_FOUND/NOTE_NOT_FOUND/CHORD_NOT_FOUND/STYLE_UNKNOWN/TRACK_MODE_INVALID/SUBMIT_FAILED）。命令清单（args 形状见 command-protocol.schema.json definitions.args_<command>）：\n- create_draft(score?)：新建草稿（score 缺省建空白草稿；v1 自动迁移）\n- get_draft/validate_draft：查询快照 / 全谱校验\n- add_note/update_note/move_note/delete_note/set_lyric：音符与歌词编辑\n- add_chord/update_chord/delete_chord：和弦骨架编辑\n- add_track/remove_track/set_track_instrument/set_track_mode/rename_track/arrange_track/set_track_mix：伴奏轨编辑与编排（arrange_track 仅 auto 轨；rename_track 同名=空操作，track_id=\"melody\" 改主旋律显示名）\n- set_bpm：修改草稿 BPM（走带与草稿统一；与当前值相同=空操作）\n- undo/redo：撤销重做（空栈空操作）\n- submit_draft：物化 auto 轨 + 校验 + 提交合成，返回 {task_id, song_id, status}",
       "parameters": {
         "type": "object",
         "required": [
@@ -34,6 +34,7 @@
               "rename_track",
               "arrange_track",
               "set_track_mix",
+              "set_bpm",
               "undo",
               "redo",
               "validate_draft",
@@ -70,8 +71,8 @@
           "score": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "title": "VoiceWorkStation 歌谱契约 v2",
-            "x-version": "2.0.0",
-            "x-changelog": "MAJOR 2.0.0：新增 accompaniment_tracks[]（多乐器伴奏轨）；移除 accompaniment_style（v1 读取时自动迁移，迁移后该字段不再出现）。迁移规则见 x-migration 与 contracts/README.md。",
+            "x-version": "2.1.0",
+            "x-changelog": "MINOR 2.1.0（2026-11-28）：新增可选 melody_name（主旋律显示名，默认语义为「主旋律」，仅影响 UI 标签，不参与 MIDI 渲染与编排）。MAJOR 2.0.0：新增 accompaniment_tracks[]（多乐器伴奏轨）；移除 accompaniment_style（v1 读取时自动迁移，迁移后该字段不再出现）。迁移规则见 x-migration 与 contracts/README.md。",
             "x-migration": {
               "from": "1.0.0",
               "trigger": "输入含 accompaniment_style 且不含 accompaniment_tracks 时判定为 v1",
@@ -107,6 +108,11 @@
                 "minLength": 1,
                 "default": "C",
                 "description": "调号，如 C、G、Am"
+              },
+              "melody_name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "主旋律显示名（可选；缺省视为「主旋律」）。仅影响 UI 标签，不参与 MIDI 渲染与编排；经命令 rename_track(track_id=\"melody\") 修改"
               },
               "melody": {
                 "type": "array",
@@ -281,8 +287,8 @@
           "score": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "title": "VoiceWorkStation 歌谱契约 v2",
-            "x-version": "2.0.0",
-            "x-changelog": "MAJOR 2.0.0：新增 accompaniment_tracks[]（多乐器伴奏轨）；移除 accompaniment_style（v1 读取时自动迁移，迁移后该字段不再出现）。迁移规则见 x-migration 与 contracts/README.md。",
+            "x-version": "2.1.0",
+            "x-changelog": "MINOR 2.1.0（2026-11-28）：新增可选 melody_name（主旋律显示名，默认语义为「主旋律」，仅影响 UI 标签，不参与 MIDI 渲染与编排）。MAJOR 2.0.0：新增 accompaniment_tracks[]（多乐器伴奏轨）；移除 accompaniment_style（v1 读取时自动迁移，迁移后该字段不再出现）。迁移规则见 x-migration 与 contracts/README.md。",
             "x-migration": {
               "from": "1.0.0",
               "trigger": "输入含 accompaniment_style 且不含 accompaniment_tracks 时判定为 v1",
@@ -318,6 +324,11 @@
                 "minLength": 1,
                 "default": "C",
                 "description": "调号，如 C、G、Am"
+              },
+              "melody_name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "主旋律显示名（可选；缺省视为「主旋律」）。仅影响 UI 标签，不参与 MIDI 渲染与编排；经命令 rename_track(track_id=\"melody\") 修改"
               },
               "melody": {
                 "type": "array",

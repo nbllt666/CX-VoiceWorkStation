@@ -1,0 +1,104 @@
+{
+  "draft_id": "93abd057bc1e4cbb9ef9612f93982801",
+  "score": {
+    "title": "未命名",
+    "bpm": 120,
+    "time_signature": "4/4",
+    "key": "C",
+    "melody": [
+      {
+        "pitch": "C5",
+        "beats": 1,
+        "lyric": ""
+      },
+      {
+        "pitch": "C5",
+        "beats": 1,
+        "lyric": ""
+      }
+    ],
+    "chords": [
+      {
+        "chord": "C",
+        "beats": 4
+      },
+      {
+        "chord": "G",
+        "beats": 4
+      },
+      {
+        "chord": "Am",
+        "beats": 4
+      }
+    ],
+    "accompaniment_tracks": [
+      {
+        "id": "trk_f4771b5a",
+        "name": "大钢琴（GM 0）",
+        "program": 0,
+        "mode": "auto",
+        "style": "block_chords",
+        "volume": 100,
+        "pan": 64,
+        "events": [
+          {
+            "pitch": "C2",
+            "beats": 4.0,
+            "offset": 0.0,
+            "velocity": 64
+          },
+          {
+            "pitch": "E2",
+            "beats": 4.0,
+            "offset": 0.0,
+            "velocity": 64
+          },
+          {
+            "pitch": "G2",
+            "beats": 4.0,
+            "offset": 0.0,
+            "velocity": 64
+          },
+          {
+            "pitch": "B2",
+            "beats": 4.0,
+            "offset": 4.0,
+            "velocity": 64
+          },
+          {
+            "pitch": "D3",
+            "beats": 4.0,
+            "offset": 4.0,
+            "velocity": 64
+          },
+          {
+            "pitch": "G2",
+            "beats": 4.0,
+            "offset": 4.0,
+            "velocity": 64
+          },
+          {
+            "pitch": "A2",
+            "beats": 4.0,
+            "offset": 8.0,
+            "velocity": 64
+          },
+          {
+            "pitch": "C3",
+            "beats": 4.0,
+            "offset": 8.0,
+            "velocity": 64
+          },
+          {
+            "pitch": "E3",
+            "beats": 4.0,
+            "offset": 8.0,
+            "velocity": 64
+          }
+        ]
+      }
+    ]
+  },
+  "version": 7,
+  "updated_at": "2026-11-28T17:36:52+08:00"
+}

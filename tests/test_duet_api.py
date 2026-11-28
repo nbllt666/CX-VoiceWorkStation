@@ -3,7 +3,8 @@ Task 3「双人合唱 API」单测（change-id: enhance-cover-pitch-analysis-due
 
 覆盖：
 - POST /api/cover/duet：503 守卫（separation.enabled=false patch）、202 提交、
-  400 参数非法（文件不存在）、422 请求体校验（缺 audio_path）
+  400 参数非法（白名单外路径 / 白名单内文件不存在）、422 请求体校验（缺 audio_path）
+- 输入白名单与 /api/cover/analyze 同源：仅 data/input 上传产物可提交（2026-11-28 审查 P1 #5）
 - GET  /api/cover/duet/{task_id}：404 未知任务、后台任务失败态可查询
 - GET  /api/audio-files/duet/...：duet 类别成品播放、路径穿越防护、未知类别 404
 （后台任务以失败桩分离器快速收敛，避免测试触达真实 demucs 子进程）
@@ -26,8 +27,8 @@ _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PROJECT_DIR not in sys.path:
     sys.path.insert(0, _PROJECT_DIR)
 
-import workstation.api.audio_files as audio_files_mod  # noqa: E402
 import workstation.api.duet as duet_api_mod  # noqa: E402
+import workstation.api.protocol_status as protocol_status_mod  # noqa: E402
 import workstation.services.duet_pipeline as duet_mod  # noqa: E402
 from workstation.api.cover import separation_ready as _real_separation_ready  # noqa: E402
 from workstation.config import get_settings  # noqa: E402
@@ -48,7 +49,7 @@ def _make_wav(path: Path, frames: int = 200) -> Path:
 
 @pytest_asyncio.fixture
 async def client(tmp_path, monkeypatch):
-    """API 测试客户端：duet 产物目录/注册表隔离，分离器替换为快速失败桩。"""
+    """API 测试客户端：duet 产物目录/注册表隔离，上传白名单根指向 tmp，分离器替换为快速失败桩。"""
 
     class _FailingSeparator:
         def __init__(self, config=None):
@@ -57,10 +58,14 @@ async def client(tmp_path, monkeypatch):
         async def separate_vocal_accompaniment(self, audio_path):
             raise SeparationError("demucs", "测试桩：引擎未就绪")
 
+    input_dir = tmp_path / "input"
+    input_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(duet_mod, "DUET_DIR", tmp_path / "duet")
     monkeypatch.setattr(duet_mod, "_duet_tasks", {})
     monkeypatch.setattr(duet_mod, "_duet_bg_tasks", {})
     monkeypatch.setattr(duet_mod, "VocalSeparator", _FailingSeparator)
+    # 输入白名单根（data/input）指向 tmp：白名单口径与 cover/analyze 同源
+    monkeypatch.setattr(get_settings().audio_upload, "input_dir", str(input_dir))
     # 引擎就绪与否在本文件内按用例粒度控制（默认就绪，503 用例单独关闭）
     monkeypatch.setattr(duet_api_mod, "separation_ready", lambda: True)
 
@@ -91,16 +96,17 @@ async def test_post_duet_503_when_separation_disabled(client, tmp_path, monkeypa
     settings = get_settings()
     monkeypatch.setattr(settings.separation, "enabled", False)
 
-    audio = _make_wav(tmp_path / "duet_api_503.wav")
+    audio = _make_wav(tmp_path / "input_dir_503" / "duet_api_503.wav")
     resp = await client.post("/api/cover/duet", json={"audio_path": str(audio)})
     assert resp.status_code == 503
     assert "未启用" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
-async def test_post_duet_202_and_get_status_flow(client, tmp_path):
-    """合法提交 → 202 {status, task_id}；后台任务（失败桩）状态经 GET 可查询"""
-    audio = _make_wav(tmp_path / "input.wav")
+async def test_post_duet_202_and_get_status_flow(client):
+    """合法提交（白名单内 data/input）→ 202 {status, task_id}；后台任务（失败桩）状态经 GET 可查询"""
+    input_dir = Path(get_settings().audio_upload.input_dir)
+    audio = _make_wav(input_dir / "input.wav")
     resp = await client.post(
         "/api/cover/duet",
         json={"audio_path": str(audio), "model_a": "modelA", "auto_transpose": True},
@@ -125,13 +131,25 @@ async def test_post_duet_202_and_get_status_flow(client, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_post_duet_400_when_audio_missing(client, tmp_path):
-    """audio_path 文件不存在 → 400 可读错误，任务不注册"""
+async def test_post_duet_400_when_audio_outside_whitelist(client, tmp_path):
+    """白名单（data/input）外的本地音频 → 400，不注册任务（审查 P1 #5）"""
+    outside = _make_wav(tmp_path / "outside" / "secret.wav")
+    assert outside.is_file()
+    resp = await client.post("/api/cover/duet", json={"audio_path": str(outside)})
+    assert resp.status_code == 400
+    assert "白名单" in resp.json()["detail"]
+    assert duet_mod._duet_tasks == {}
+
+
+@pytest.mark.asyncio
+async def test_post_duet_400_when_audio_missing(client):
+    """白名单内但文件不存在 → 400 可读错误，任务不注册"""
+    input_dir = Path(get_settings().audio_upload.input_dir)
     resp = await client.post(
-        "/api/cover/duet", json={"audio_path": str(tmp_path / "missing.wav")}
+        "/api/cover/duet", json={"audio_path": str(input_dir / "missing.wav")}
     )
     assert resp.status_code == 400
-    assert "音频文件不存在" in resp.json()["detail"]
+    assert "不存在" in resp.json()["detail"]
     assert duet_mod._duet_tasks == {}
 
 
@@ -166,7 +184,8 @@ async def test_get_duet_capability_endpoint(client):
 @pytest.mark.asyncio
 async def test_audio_files_duet_category(tmp_path, monkeypatch):
     """audio-files duet 类别：成品可播放；路径穿越 403；未知类别 404"""
-    monkeypatch.setattr(audio_files_mod, "DUET_DIR", tmp_path / "duet")
+    # 类别 → 目录的唯一真相源是 protocol_status.audio_category_dirs()（audio_files 已收敛）
+    monkeypatch.setattr(protocol_status_mod, "DUET_DIR", tmp_path / "duet")
     task_id = "taskabc123"
     final = _make_wav(tmp_path / "duet" / task_id / "final.wav")
     assert final.is_file()

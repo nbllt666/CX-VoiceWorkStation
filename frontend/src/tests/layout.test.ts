@@ -43,6 +43,15 @@ describe('布局持久化（带 schema 版本）', () => {
     expect(loadLayout()).toBeNull()
   })
 
+  it('schema 版本不匹配时丢弃旧布局并清理旧信封', () => {
+    localStorage.setItem(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({ schemaVersion: 1, savedAt: 'x', layout: LAYOUT }),
+    )
+    expect(loadLayoutWithStatus()).toEqual({ layout: null, error: 'version' })
+    expect(localStorage.getItem(LAYOUT_STORAGE_KEY)).toBeNull()
+  })
+
   it('损坏 JSON 回退为默认预设（null）', () => {
     localStorage.setItem(LAYOUT_STORAGE_KEY, '{not-json')
     expect(loadLayout()).toBeNull()

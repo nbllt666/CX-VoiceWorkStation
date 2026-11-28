@@ -42,6 +42,10 @@ _ENGINE_META: dict[str, dict[str, str]] = {
     "yingmusic": {"name": "YingMusic-SVC", "kind": ENGINE_KINDS["yingmusic"]},
 }
 
+# 引擎级预检缓存失效钩子（engine_id → 适配器模块内的模块级函数名）。
+# 目前仅 yingmusic 的 ``--help`` 预检结果缓存 60s；安装成功后必须同步失效。
+_PRECHECK_INVALIDATOR_HOOKS: dict[str, str] = {"yingmusic": "invalidate_precheck"}
+
 
 def _now() -> float:
     """时钟注入点（测试可 monkeypatch 以验证 60s 缓存）。"""
@@ -127,7 +131,11 @@ def _build_engine(engine_id: str, settings: Any) -> SvcEngine:
         return _UnavailableEngine(engine_id, settings, extra_reason="适配器缺少 create_engine()")
 
     try:
-        return factory()
+        try:
+            return factory(settings)
+        except TypeError:
+            # 仅接受零参的历史适配器：显式回退，避免签名差异直接降级为未就绪
+            return factory()
     except Exception as exc:  # noqa: BLE001 - 构造失败同样降级为未就绪
         logger.error("SVC engine %s construction failed: %s", engine_id, exc)
         return _UnavailableEngine(engine_id, settings, extra_reason=f"适配器初始化失败: {exc}")
@@ -175,11 +183,48 @@ async def get_engine_models(
 
 
 def invalidate_readiness(engine_id: str | None = None) -> None:
-    """清空就绪缓存；安装/卸载引擎后必须调用。"""
+    """清空就绪缓存；安装/卸载引擎后必须调用。
+
+    除注册表级 60s 就绪缓存外，同时失效引擎适配器**自身**的预检缓存
+    （如 ``yingmusic._precheck_cache`` 的 60s TTL）。否则安装成功后最长 60s
+    内仍会报"未就绪"（假未就绪）。``engine_id=None`` 表示全部清理。
+    """
     if engine_id is None:
         _readiness_cache.clear()
-        return
-    _readiness_cache.pop(engine_id, None)
+    else:
+        _readiness_cache.pop(engine_id, None)
+    _invalidate_engine_precheck(engine_id)
+
+
+def _invalidate_engine_precheck(engine_id: str | None) -> None:
+    """按引擎惰性调用适配器的模块级预检失效钩子。
+
+    ``base.py`` 的引擎协议没有该抽象（且不宜为测试便利扩张协议），故以
+    ``engine_id → 钩子函数名`` 映射 + 惰性 import 实现：钩子缺失、模块导入
+    失败或钩子抛错都只告警，不影响就绪缓存已清空的事实。
+    """
+    targets = (
+        list(_PRECHECK_INVALIDATOR_HOOKS)
+        if engine_id is None
+        else [engine_id] if engine_id in _PRECHECK_INVALIDATOR_HOOKS else []
+    )
+    for target in targets:
+        hook_name = _PRECHECK_INVALIDATOR_HOOKS[target]
+        try:
+            module = importlib.import_module(f"{__package__}.{target}")
+        except Exception as exc:  # noqa: BLE001 - 适配器未安装/依赖缺失时无缓存可清
+            logger.warning("SVC 预检缓存失效跳过: engine=%s error=%s", target, exc)
+            continue
+        hook = getattr(module, hook_name, None)
+        if not callable(hook):
+            logger.debug("SVC 适配器缺少预检失效钩子: engine=%s hook=%s", target, hook_name)
+            continue
+        try:
+            hook()
+        except Exception as exc:  # noqa: BLE001 - 钩子失败不改变安装成功语义
+            logger.warning(
+                "SVC 预检缓存失效失败: engine=%s hook=%s error=%s", target, hook_name, exc
+            )
 
 
 def default_engine_id(settings: Any | None = None) -> str:

@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { fileURLToPath } = require('url');
 const {
   app,
   BrowserWindow,
@@ -19,6 +20,7 @@ const {
   dialog,
   ipcMain,
   nativeImage,
+  session,
   shell,
 } = require('electron');
 
@@ -34,6 +36,31 @@ const diagnostics = require('./lib/diagnostics');
 const APP_NAME = 'CX-VoiceWorkStation';
 const projectRoot = process.env.CXO_VWS_ROOT || path.resolve(__dirname, '..');
 let config = null;
+
+/** 本地渲染层目录：只有该目录下的 `file://` 文档被视为可信渲染层（P1 #47）。 */
+const RENDERER_DIR = path.join(__dirname, 'renderer');
+
+/**
+ * 后端 `/ui/` 的 CSP（P1 #47）。
+ *
+ * 基线为审查报告给定策略；相对基线仅追加 `blob:`（script-src / worker-src），原因与实测证据见
+ * `.trae/documents/20261128_模块5_桌面主进程权限收紧.md` 第二章「CSP 取舍」：
+ * Electron 33 实测 `script-src 'self'` 会封杀 Tone.js 的 blob Worker 与 AudioWorklet，
+ * 直接打断音频预览与走带。**未放宽 `unsafe-eval`，也未给 script-src 加 `unsafe-inline`**。
+ */
+const UI_CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' blob:",
+  "worker-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob: data:",
+  "font-src 'self' data:",
+  "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
 
 /**
  * 启动计时（spec: 桌面启动 3 秒内直达主界面）。
@@ -68,6 +95,12 @@ let quitting = false;
 let cleanedUp = false;
 let lastBackendState = null;
 let envCheckCache = null;
+/** 打包态用户配置路径（null=不注入；''=后端跳过用户配置），供 BackendManager spawn 使用。 */
+let userConfigPath = null;
+/** 数据根可写性探针结果：{ok, path, code?, reason?}。 */
+let dataRootState = null;
+/** 数据根不可写的抑制告警是否已写过（避免自动导航反复打日志）。 */
+let dataRootNavigateWarned = false;
 
 app.setName(APP_NAME);
 app.setAppUserModelId('com.cxo.voiceworkstation');
@@ -96,12 +129,24 @@ function resolveRuntimeDataRoot() {
 /**
  * 打包态把后端所有数据路径锚定到数据根：后端 config.json 中的相对路径默认锚定
  * resources/（portable 为临时解压目录），必须改写为绝对路径，否则歌曲/上传/分离/工程会落到程序目录。
- * 用户已有配置优先（deepMerge 的 override 为现有 config.json）。
+ * 用户已有配置优先（deepMerge 的 override 为现有用户配置）。
+ *
+ * P1 #65：用户配置写到 `app.getPath('userData')/config.json`（实现取 desktopHome，E2E 用
+ * `CXO_VWS_DESKTOP_HOME` 覆盖时同样隔离），不再写安装目录下的 `resources/config.json`
+ * （通常无写权限，且升级会整体覆盖）。后端经 `CXO_VWS_USER_CONFIG` 读取该文件。
+ * 旧版本产物 `resources/config.json` 仅作为迁移基线读取，不再写入。
+ *
+ * @returns {{ok: boolean, path: string|null, code?: string, migrated?: boolean, reason?: string}}
  */
 function applyPackagedDataPaths() {
-  if (!app.isPackaged) return null;
-  const file = path.join(projectRoot, 'config.json');
-  const existing = readJson(file) || {};
+  if (!app.isPackaged) return { ok: true, path: null, migrated: false };
+  const targetFile = path.join(desktopHome, 'config.json');
+  const legacyFile = path.join(projectRoot, 'config.json');
+  const existing = readJson(targetFile) || {};
+  const hasExisting = Object.keys(existing).length > 0;
+  const legacy = hasExisting ? {} : (readJson(legacyFile) || {});
+  const baseline = hasExisting ? existing : legacy;
+  const migrated = !hasExisting && Object.keys(legacy).length > 0;
   const dataRoot = config.dataRoot;
   const desired = {
     svc: {
@@ -117,17 +162,60 @@ function applyPackagedDataPaths() {
     cover_analysis: { voice_profiles_dir: path.join(dataRoot, 'voice_profiles') },
     sovits_svc: { infer_output_dir: path.join(dataRoot, 'svc-results') },
   };
-  const merged = deepMerge(desired, existing);
-  if (canonicalJson(merged) === canonicalJson(existing)) return null;
+  const merged = deepMerge(desired, baseline);
+  if (hasExisting && canonicalJson(merged) === canonicalJson(existing)) {
+    return { ok: true, path: targetFile, migrated: false };
+  }
   try {
-    fs.writeFileSync(file, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
-    logger.info(`已写入打包态数据路径配置：${file}`, 'desktop');
-    return file;
+    fs.mkdirSync(desktopHome, { recursive: true });
+    fs.writeFileSync(targetFile, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
   } catch (error) {
-    logger.error(`写入打包态配置失败（沿用默认相对路径）：${error.message}`, 'desktop');
-    return null;
+    // 不再静默回退相对路径：显式上报，并退化为「仅用 CXO_VWS_DATA_ROOT 锚定数据根」。
+    logger.error(
+      `用户配置不可写（${targetFile}）：${error.message}；`
+        + '已退化为仅通过 CXO_VWS_DATA_ROOT 锚定数据根，本次启动不写入用户配置。'
+        + '请检查 %APPDATA% 目录权限或磁盘空间后重启。',
+      'desktop',
+    );
+    return { ok: false, code: 'CONFIG_UNWRITABLE', path: null, reason: error.message };
+  }
+  if (migrated) {
+    logger.info(`已从旧版 ${legacyFile} 迁移用户配置基线到：${targetFile}`, 'desktop');
+  }
+  logger.info(`已写入打包态数据路径配置：${targetFile}`, 'desktop');
+  return { ok: true, path: targetFile, migrated };
+}
+
+/**
+ * 数据根可写性探针（P1 #65 第 4 点）：写临时文件再删除。
+ * 失败时给出中文可操作提示，并抑制「自动导航到 /ui/」，让状态页/日志页可读该行；
+ * 手动「打开工作站界面」仍可用，避免把应用卡死在空白窗口。
+ */
+function verifyDataRootWritable() {
+  const dir = config.dataRoot;
+  const probe = path.join(dir, `.write-probe-${process.pid}-${Date.now()}`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(probe, 'ok', 'utf8');
+    fs.unlinkSync(probe);
+    return { ok: true, path: dir };
+  } catch (error) {
+    try {
+      if (fs.existsSync(probe)) fs.unlinkSync(probe);
+    } catch (_error) {
+      // 清理失败不影响判定
+    }
+    logger.error(
+      `数据根不可写：${dir}（${error.message}）。请任选其一处理后重启：`
+        + '① 以有写权限的账户运行；② 为该目录授予当前用户写权限；'
+        + '③ 设置环境变量 CXO_VWS_DATA_ROOT 指向可写目录。'
+        + '在此之前歌曲/上传/工程数据将无法保存，已停留在启动状态页（可点「打开工作站界面」继续只读浏览）。',
+      'desktop',
+    );
+    return { ok: false, code: 'DATA_ROOT_UNWRITABLE', path: dir, reason: error.message };
   }
 }
+
 
 function flagPath() {
   return path.join(desktopHome, 'setup-complete.json');
@@ -156,21 +244,136 @@ function loadOrCreateInstanceId() {
   return generated;
 }
 
+/** `file://` URL → 本地绝对路径；非法 URL 返回 null。query/hash 先剥离，避免干扰路径比较。 */
+function toLocalPath(url) {
+  try {
+    const parsed = new URL(url);
+    parsed.search = '';
+    parsed.hash = '';
+    return fileURLToPath(parsed);
+  } catch (_error) {
+    return null;
+  }
+}
+
+/** 路径是否位于目录之内（Windows 下大小写不敏感；前缀后必须紧跟分隔符，避免 renderer-evil）。 */
+function isInsideDir(candidate, dir) {
+  if (!candidate) return false;
+  const normalize = (value) => {
+    const resolved = path.resolve(value);
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  };
+  const base = normalize(dir);
+  const target = normalize(candidate);
+  if (target === base) return true;
+  const prefix = base.endsWith(path.sep) ? base : `${base}${path.sep}`;
+  return target.startsWith(prefix);
+}
+
+/**
+ * IPC 发送方校验（P1 #47）：仅接受 `renderer/` 目录下的本地 `file://` 文档。
+ * `/ui/` 等网络源页面即使被加载进同一窗口，也拿不到特权通道。
+ */
+function isTrustedRenderer(event) {
+  const frame = event && event.senderFrame;
+  if (!frame || typeof frame.url !== 'string') return false;
+  if (!frame.url.startsWith('file://')) return false;
+  return isInsideDir(toLocalPath(frame.url), RENDERER_DIR);
+}
+
+/**
+ * 统一的特权 IPC 注册入口：不可信来源直接拒绝（返回 `{ok:false, code:'UNTRUSTED_SENDER'}`），
+ * 原 handler 逻辑不执行，并记录来源 url 便于排查。
+ */
+function handleTrusted(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!isTrustedRenderer(event)) {
+      const senderUrl = (event && event.senderFrame && event.senderFrame.url) || '未知来源';
+      logger.error(`拒绝 IPC「${channel}」：发送方不在可信渲染层（${senderUrl}）`, 'desktop');
+      return { ok: false, code: 'UNTRUSTED_SENDER' };
+    }
+    return handler(event, ...args);
+  });
+}
+
+/** 当前后端 origin（`http://127.0.0.1:<port>`）；未分配端口时返回 null。 */
+function backendOrigin() {
+  if (!backend || !backend.port) return null;
+  return `http://127.0.0.1:${backend.port}`;
+}
+
+/** 是否来自后端 origin（含端口范围内的重启/复用实例），用于 CSP 注入判定。 */
+function isBackendOriginUrl(url) {
+  if (typeof url !== 'string') return false;
+  const match = url.match(/^http:\/\/(127\.0\.0\.1|localhost):(\d+)(?:\/|$)/i);
+  if (!match) return false;
+  const port = Number(match[2]);
+  if (!config) return Boolean(backend && port === backend.port);
+  return port >= config.portRange.start && port <= config.portRange.end;
+}
+
+/** 后端 `/ui/` HTML 响应注入 CSP（不触碰静态资源响应）。 */
+function installContentSecurityPolicy() {
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    const responseHeaders = { ...(details.responseHeaders || {}) };
+    const isDocument = details.resourceType === 'mainFrame' || details.resourceType === 'subFrame';
+    if (isDocument && isBackendOriginUrl(details.url)) {
+      for (const key of Object.keys(responseHeaders)) {
+        if (key.toLowerCase() === 'content-security-policy') delete responseHeaders[key];
+      }
+      responseHeaders['Content-Security-Policy'] = [UI_CONTENT_SECURITY_POLICY];
+    }
+    callback({ responseHeaders });
+  });
+}
+
+/**
+ * 权限一律拒绝（P1 #47）：本应用不需要摄像头/麦克风/定位/通知/剪贴板读取等任何 Web 权限。
+ * 注意：`media` 权限只影响 WebRTC 采集（getUserMedia），不影响 `<audio>`/`<video>` 播放，
+ * 因此统一拒绝不会影响成品试听与本地预览。
+ */
+function installPermissionPolicy() {
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const source = (details && details.requestingUrl)
+      || (webContents && typeof webContents.getURL === 'function' ? webContents.getURL() : '未知来源');
+    logger.info(`拒绝 Web 权限请求：${permission}（来源 ${source}）`, 'desktop');
+    callback(false);
+  });
+  ses.setPermissionCheckHandler((webContents, permission) => {
+    logger.info(`拒绝 Web 权限检查：${permission}`, 'desktop');
+    return false;
+  });
+}
+
 function applySecurityPolicy() {
   app.on('web-contents-created', (_event, contents) => {
     contents.setWindowOpenHandler(({ url }) => {
-      if (/^https?:\/\/127\.0\.0\.1:/i.test(url) || /^https?:\/\/localhost:/i.test(url)) {
+      // 新窗口一律 deny；仅把 http/https 外链交给系统浏览器。
+      if (/^https?:\/\//i.test(url)) {
         shell.openExternal(url);
+      } else {
+        logger.error(`已拒绝打开窗口：${url}`, 'desktop');
       }
       return { action: 'deny' };
     });
     contents.on('will-navigate', (event, url) => {
-      const allowed = url.startsWith('file://')
-        || /^https?:\/\/127\.0\.0\.1:/i.test(url)
-        || /^https?:\/\/localhost:/i.test(url);
-      if (!allowed) event.preventDefault();
+      const isLocalRenderer = url.startsWith('file://')
+        && isInsideDir(toLocalPath(url), RENDERER_DIR);
+      let isBackendPage = false;
+      if (!isLocalRenderer) {
+        const origin = backendOrigin();
+        // 仅放行当前后端 origin 前缀（下含 /ui/ 及其静态资源与查询参数）。
+        isBackendPage = Boolean(origin) && url.startsWith(`${origin}/`);
+      }
+      if (isLocalRenderer || isBackendPage) return;
+      event.preventDefault();
+      logger.error(`已阻止导航：${url}`, 'desktop');
+      if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     });
   });
+  installPermissionPolicy();
+  installContentSecurityPolicy();
 }
 
 function createBrowserWindow(options) {
@@ -353,10 +556,24 @@ function loadStatusPage() {
 /**
  * 导航到工作站界面（/ui/）。后端「端口可导航」或 READY 都走这里：
  * 首启向导未完成时保持状态页，避免把向导挡在后面。
+ * 数据根不可写时抑制「自动」导航（停在状态页让用户读日志），手动入口不受限。
+ *
+ * @param {string} url
+ * @param {{manual?: boolean}} [options] manual=true 表示由用户显式点击触发
  */
-function navigateToUi(url) {
+function navigateToUi(url, options = {}) {
   if (!mainWindow || mainWindow.isDestroyed()) return false;
   if (setupRequired() && setupWindow) return false;
+  if (dataRootState && !dataRootState.ok && !options.manual) {
+    if (!dataRootNavigateWarned) {
+      dataRootNavigateWarned = true;
+      logger.error(
+        `数据根不可写，已停留在启动状态页（不自动进入工作站界面）：${dataRootState.path}`,
+        'desktop',
+      );
+    }
+    return false;
+  }
   const current = mainWindow.webContents.getURL();
   if (current.startsWith(url)) return true;
   pendingUiUrl = url;
@@ -430,7 +647,8 @@ function openUi() {
     const url = `http://127.0.0.1:${backend.port}/ui/`;
     if (mainWindow && !mainWindow.isDestroyed()) {
       showMainWindow();
-      navigateToUi(url);
+      // 用户显式触发：数据根不可写时仍允许进入（只读浏览），但保留阻断日志。
+      navigateToUi(url, { manual: true });
     } else {
       shell.openExternal(url);
     }
@@ -549,14 +767,14 @@ async function shutdown() {
 }
 
 function registerIpc() {
-  ipcMain.handle('bootstrap:status', () => backend.snapshot());
+  handleTrusted('bootstrap:status', () => backend.snapshot());
 
-  ipcMain.handle('bootstrap:env-check', async () => {
+  handleTrusted('bootstrap:env-check', async () => {
     envCheckCache = await diagnostics.runEnvironmentCheck({ projectRoot, config });
     return envCheckCache;
   });
 
-  ipcMain.handle('bootstrap:install-engine', (event, options = {}) => {
+  handleTrusted('bootstrap:install-engine', (event, options = {}) => {
     if (!installer) throw new Error('安装器未初始化');
     const pythonInfo = backend.python && backend.python.exe
       ? backend.python
@@ -583,26 +801,26 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('bootstrap:cancel-install', () => (installer ? installer.cancel() : { cancelled: false }));
+  handleTrusted('bootstrap:cancel-install', () => (installer ? installer.cancel() : { cancelled: false }));
 
-  ipcMain.handle('bootstrap:log-tail', (_event, lines) => ({
+  handleTrusted('bootstrap:log-tail', (_event, lines) => ({
     path: logger.filePath,
     lines: logger.tail(Number(lines) || 2000),
   }));
 
-  ipcMain.handle('bootstrap:export-diagnostics', () => exportDiagnosticsInteractive());
+  handleTrusted('bootstrap:export-diagnostics', () => exportDiagnosticsInteractive());
 
-  ipcMain.handle('bootstrap:restart-backend', async () => {
+  handleTrusted('bootstrap:restart-backend', async () => {
     await backend.restart();
     return backend.snapshot();
   });
 
-  ipcMain.handle('bootstrap:quit', () => {
+  handleTrusted('bootstrap:quit', () => {
     quitApp();
     return { quitting: true };
   });
 
-  ipcMain.handle('bootstrap:open-dir', (_event, which) => {
+  handleTrusted('bootstrap:open-dir', (_event, which) => {
     const targets = {
       data: config.dataRoot,
       engines: config.engineRoot,
@@ -619,14 +837,14 @@ function registerIpc() {
     return { ok: true, path: target };
   });
 
-  ipcMain.handle('bootstrap:open-log-window', () => {
+  handleTrusted('bootstrap:open-log-window', () => {
     openLogWindow();
     return { ok: true };
   });
 
-  ipcMain.handle('bootstrap:open-ui', () => openUi());
+  handleTrusted('bootstrap:open-ui', () => openUi());
 
-  ipcMain.handle('bootstrap:check-update', async () => {
+  handleTrusted('bootstrap:check-update', async () => {
     if (!updater) return { ok: false, code: 'UPDATER_UNAVAILABLE', reason: '更新器未初始化' };
     try {
       const result = await updater.check();
@@ -642,7 +860,7 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('bootstrap:download-update', async () => {
+  handleTrusted('bootstrap:download-update', async () => {
     if (!updater) return { ok: false, code: 'UPDATER_UNAVAILABLE', reason: '更新器未初始化' };
     try {
       const result = await updater.download();
@@ -658,13 +876,13 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('bootstrap:get-autostart', () => ({
+  handleTrusted('bootstrap:get-autostart', () => ({
     enabled: Boolean(app.getLoginItemSettings().openAtLogin),
   }));
 
-  ipcMain.handle('bootstrap:set-autostart', (_event, enabled) => setAutostart(enabled));
+  handleTrusted('bootstrap:set-autostart', (_event, enabled) => setAutostart(enabled));
 
-  ipcMain.handle('bootstrap:complete-setup', (_event, payload = {}) => {
+  handleTrusted('bootstrap:complete-setup', (_event, payload = {}) => {
     try {
       fs.mkdirSync(desktopHome, { recursive: true });
       fs.writeFileSync(
@@ -678,7 +896,8 @@ function registerIpc() {
     if (setupWindow && !setupWindow.isDestroyed()) setupWindow.close();
     showMainWindow();
     if (backend.port && (backend.state === 'READY' || backend.navigable)) {
-      navigateToUi(`http://127.0.0.1:${backend.port}/ui/`);
+      // 向导刚完成，属于用户显式推进：允许进入工作站界面。
+      navigateToUi(`http://127.0.0.1:${backend.port}/ui/`, { manual: true });
     }
     return { ok: true };
   });
@@ -697,9 +916,21 @@ async function bootstrap() {
   logger.info(`启动 ${APP_NAME} 桌面壳 v${app.getVersion()}（Electron ${process.versions.electron}）`, 'desktop');
   logger.info(`项目根：${projectRoot}；桌面数据目录：${desktopHome}`, 'desktop');
   logger.info(`数据根：${config.dataRoot}（${isPortable() ? 'portable' : app.isPackaged ? '安装版' : '开发态'}）`, 'desktop');
-  if (applyPackagedDataPaths()) {
-    config = loadDesktopConfig(projectRoot, configOptions);
+  // P1 #65：打包态用户配置落 userData/config.json，并经 CXO_VWS_USER_CONFIG 交给后端；
+  // 写失败时退化为「仅 CXO_VWS_DATA_ROOT 锚定数据根 + 后端跳过用户配置」。
+  const packagedConfig = applyPackagedDataPaths();
+  if (packagedConfig.ok) {
+    userConfigPath = packagedConfig.path;
+    if (packagedConfig.path) config = loadDesktopConfig(projectRoot, configOptions);
+  } else {
+    userConfigPath = '';
+    logger.error(
+      `用户配置不可写（code=${packagedConfig.code}）；本次启动跳过用户配置写入，`
+        + `仅用环境变量 CXO_VWS_DATA_ROOT 锚定数据根（${config.dataRoot}）。`,
+      'desktop',
+    );
   }
+  dataRootState = verifyDataRootWritable();
 
   instanceId = loadOrCreateInstanceId();
   backend = new BackendManager({
@@ -708,6 +939,7 @@ async function bootstrap() {
     config,
     logger,
     instanceId,
+    userConfigPath,
   });
   installer = new EngineInstaller({
     projectRoot,
@@ -748,6 +980,8 @@ async function bootstrap() {
       logFile: logger.filePath,
       dataRoot: config.dataRoot,
       engineRoot: config.engineRoot,
+      userConfigPath,
+      dataRootState: dataRootState ? { ...dataRootState } : null,
       timing: { ...startupTiming },
     }),
     getConfig: () => ({ projectRoot, desktopHome, portRange: config.portRange }),

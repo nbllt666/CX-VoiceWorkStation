@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import sys
@@ -16,7 +17,9 @@ if _PROJECT_DIR not in sys.path:
     sys.path.insert(0, _PROJECT_DIR)
 
 from tools.install_svc_engine import main as install_main  # noqa: E402
+from workstation.services.svc import install_manager  # noqa: E402
 from workstation.services.svc import manifest as svc_manifest  # noqa: E402
+from workstation.services.svc import registry  # noqa: E402
 from workstation.services.svc import yingmusic  # noqa: E402
 from workstation.services.svc.base import SvcError, SvcRequest  # noqa: E402
 
@@ -391,23 +394,201 @@ def test_infer_fails_when_fixed_output_dir_has_no_new_audio(tmp_path, monkeypatc
     assert excinfo.value.details["collect_dir"].endswith("outputs")
 
 
-def test_collect_latest_audio_skips_stale_files(tmp_path):
+def test_claim_new_audio_ignores_baseline_files(tmp_path):
+    """基线快照内的既有产物不认领；只认领快照后新增的文件。"""
     outputs = tmp_path / "outputs"
     outputs.mkdir()
     stale = outputs / "old.wav"
     stale.write_bytes(b"old")
-    os.utime(stale, (1000.0, 1000.0))
+    baseline = yingmusic._snapshot_collect_dir(outputs)
 
-    assert yingmusic._collect_latest_audio(outputs, 2000.0) is None
-    assert yingmusic._collect_latest_audio(tmp_path / "missing", 2000.0) is None
+    assert yingmusic._claim_new_audio(outputs, baseline) is None
+    assert yingmusic._claim_new_audio(tmp_path / "missing", baseline) is None
 
     fresh = outputs / "new.wav"
     fresh.write_bytes(b"new")
-    os.utime(fresh, (2001.0, 2001.0))
     (outputs / "ignore.txt").write_text("x", encoding="utf-8")
-    os.utime(outputs / "ignore.txt", (2002.0, 2002.0))
 
-    assert yingmusic._collect_latest_audio(outputs, 2000.0) == fresh
+    assert yingmusic._claim_new_audio(outputs, baseline) == fresh
+
+
+def test_claim_new_audio_prefers_newest_and_warns_on_ignored(tmp_path, caplog):
+    """多候选取 mtime_ns 最大者，并对被忽略的候选写 warning（不静默）。"""
+    outputs = tmp_path / "outputs"
+    outputs.mkdir()
+    baseline = yingmusic._snapshot_collect_dir(outputs)
+    older = outputs / "take_001.wav"
+    older.write_bytes(b"1")
+    newest = outputs / "take_002.wav"
+    newest.write_bytes(b"2")
+    os.utime(older, ns=(1_000_000_000, 1_000_000_000))
+    os.utime(newest, ns=(2_000_000_000, 2_000_000_000))
+
+    with caplog.at_level(logging.WARNING, logger=yingmusic.__name__):
+        claimed = yingmusic._claim_new_audio(outputs, baseline)
+
+    assert claimed == newest
+    assert "take_001.wav" in caplog.text, "被忽略的候选必须在 warning 中记录"
+
+
+def test_validate_audio_relative_path_anchors_project_root(tmp_path, monkeypatch):
+    """相对 audio_path 锚定项目根（非 CWD）；改 CWD 到别处仍解析到项目根下。"""
+    settings, _ = _write_engine(tmp_path)
+    settings.svc.data_root = "data"
+    settings.svc.reference_root = "data/voice_refs"
+    monkeypatch.setattr(svc_manifest, "PROJECT_ROOT", tmp_path)
+    audio = tmp_path / "data" / "input" / "song.wav"
+    audio.write_bytes(b"audio")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    engine = yingmusic.YingMusicEngine(settings)
+
+    assert engine._validate_audio("data/input/song.wav") == audio.resolve()
+
+    with pytest.raises(SvcError) as excinfo:
+        engine._validate_audio("data/input/ghost.wav")
+    assert "不存在" in excinfo.value.message
+    assert str(audio.parent / "ghost.wav") in excinfo.value.message
+
+
+def test_resolve_reference_relative_path_anchors_project_root(tmp_path, monkeypatch):
+    """相对 reference_audio_path 同样锚定项目根，不锚定 CWD。"""
+    settings, _ = _write_engine(tmp_path)
+    settings.svc.data_root = "data"
+    settings.svc.reference_root = "data/voice_refs"
+    monkeypatch.setattr(svc_manifest, "PROJECT_ROOT", tmp_path)
+    reference = tmp_path / "data" / "voice_refs" / "vr1" / "ref.wav"
+    reference.parent.mkdir(parents=True, exist_ok=True)
+    reference.write_bytes(b"ref")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    engine = yingmusic.YingMusicEngine(settings)
+    request = SvcRequest(
+        engine="yingmusic", audio_path="x.wav", reference_audio_path="data/voice_refs/vr1/ref.wav"
+    )
+
+    assert engine._resolve_reference(request) == reference.resolve()
+
+
+def test_infer_claims_only_new_artifact_and_keeps_existing(tmp_path, monkeypatch):
+    """并发防护：既有产物不被 move 走，只认领本次新增的产物。"""
+    settings, engine_dir = _write_engine(
+        tmp_path,
+        args_template=["--source", "{audio}", "--target", "{reference}"],
+    )
+    outputs = engine_dir / "outputs"
+    outputs.mkdir(parents=True, exist_ok=True)
+    existing = outputs / "previous_run.wav"
+    existing.write_bytes(b"previous")
+    other_existing = outputs / "another_run.wav"
+    other_existing.write_bytes(b"other")
+
+    claimed: list[str] = []
+    real_move = yingmusic._move_or_convert
+
+    def spy_move(source: Path, target: Path) -> None:
+        claimed.append(source.name)
+        real_move(source, target)
+
+    def on_infer(args: list[str]) -> None:
+        (outputs / "singer_002.wav").write_bytes(b"new")
+
+    monkeypatch.setattr(yingmusic, "_move_or_convert", spy_move)
+    _install_fake_subprocess(monkeypatch, on_infer=on_infer)
+    audio = tmp_path / "data" / "input" / "song.wav"
+    audio.write_bytes(b"audio")
+    reference = tmp_path / "data" / "voice_refs" / "vr1" / "ref.wav"
+    reference.parent.mkdir(parents=True, exist_ok=True)
+    reference.write_bytes(b"ref")
+
+    result = asyncio.run(
+        yingmusic.YingMusicEngine(settings).infer(
+            SvcRequest(engine="yingmusic", audio_path=str(audio), voice_ref_id="vr1")
+        )
+    )
+
+    assert result.status == "success"
+    assert claimed == ["singer_002.wav"], "只能认领本次新增产物"
+    assert existing.is_file() and other_existing.is_file(), "既有产物不得被 move 走"
+
+
+def test_infer_serializes_fixed_output_dir_runs(tmp_path, monkeypatch):
+    """无 {output} 的收集路径串行化：两次并发推理的子进程不得重叠。"""
+    settings, engine_dir = _write_engine(
+        tmp_path,
+        args_template=["--source", "{audio}", "--target", "{reference}"],
+    )
+    audio = tmp_path / "data" / "input" / "song.wav"
+    audio.write_bytes(b"audio")
+    reference = tmp_path / "data" / "voice_refs" / "vr1" / "ref.wav"
+    reference.parent.mkdir(parents=True, exist_ok=True)
+    reference.write_bytes(b"ref")
+
+    active = 0
+    max_active = 0
+    counter = [0]
+
+    async def fake(args, *, cwd, timeout):
+        nonlocal active, max_active
+        if "--help" in args:
+            return b"help", b""
+        active += 1
+        max_active = max(max_active, active)
+        try:
+            await asyncio.sleep(0.02)
+            counter[0] += 1
+            outputs = engine_dir / "outputs"
+            outputs.mkdir(parents=True, exist_ok=True)
+            (outputs / f"singer_{counter[0]:03d}.wav").write_bytes(b"wav")
+        finally:
+            active -= 1
+        return b"", b""
+
+    monkeypatch.setattr(yingmusic, "_run_subprocess", fake)
+    request = SvcRequest(engine="yingmusic", audio_path=str(audio), voice_ref_id="vr1")
+
+    async def run_twice():
+        engine = yingmusic.YingMusicEngine(settings)
+        return await asyncio.gather(engine.infer(request), engine.infer(request))
+
+    results = asyncio.run(run_twice())
+
+    assert [result.status for result in results] == ["success", "success"]
+    assert max_active == 1, "固定输出目录的收集路径必须串行，不得并发启动子进程"
+
+
+def test_install_finalize_clears_yingmusic_precheck_cache(monkeypatch):
+    """安装成功收尾必须同时失效 yingmusic 的 60s 预检缓存（P1 #20）。"""
+    yingmusic._precheck_cache[("yingmusic", "py", "entry", ("--help",), 60.0)] = (
+        123.0,
+        True,
+        "",
+    )
+    task = install_manager.InstallTask(engine_id="yingmusic")
+
+    install_manager.SvcInstallManager()._finalize(task, 0)
+
+    assert task.status == install_manager.STATUS_SUCCEEDED
+    assert yingmusic._precheck_cache == {}, "安装成功后不得残留 60s 预检缓存"
+
+
+def test_invalidate_readiness_none_clears_all_precheck_caches():
+    """engine_id=None 时注册表与引擎预检缓存全清。"""
+    yingmusic._precheck_cache[("yingmusic", "py", "entry", ("--help",), 60.0)] = (
+        1.0,
+        False,
+        "boom",
+    )
+    registry._readiness_cache["yingmusic"] = (0.0, object())
+
+    registry.invalidate_readiness()
+
+    assert yingmusic._precheck_cache == {}
+    assert registry._readiness_cache == {}
 
 
 def test_move_or_convert_transcodes_non_wav_to_wav(tmp_path):

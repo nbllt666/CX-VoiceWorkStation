@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -164,7 +165,8 @@ async def analyze_with_separation(
         SeparationError: 分离引擎未就绪/子进程失败（separator 为 None 时不会发生）。
     """
     try:
-        profile = analyze_pitch(audio_path, f0_confidence)
+        # pyin/librosa 解码与推理为重 CPU 同步操作 → 线程池执行，避免阻塞事件循环
+        profile = await asyncio.to_thread(analyze_pitch, audio_path, f0_confidence)
         return profile, False
     except VoiceAnalysisError as direct_error:
         if separator is None:
@@ -176,5 +178,5 @@ async def analyze_with_separation(
     vocals_path, _accompaniment_path = await separator.separate_vocal_accompaniment(
         str(audio_path)
     )
-    profile = analyze_pitch(vocals_path, f0_confidence)
+    profile = await asyncio.to_thread(analyze_pitch, vocals_path, f0_confidence)
     return profile, True

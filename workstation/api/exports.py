@@ -7,23 +7,29 @@
 语义：
 - MIDI / MusicXML 由 music21 从歌谱生成（复用 `protocols/tool_registry._build_music21_stream`
   的谱面构建逻辑，保持与 CXFC `music_export` 工具一致的音符/和弦/歌词处理）；
-- WAV 返回既有合成成品 `final.wav` 文件流（不重新合成；未完成/缺文件给可读错误）；
-- MP3 仅当 `config.audio_edit.ffmpeg_path` 实际存在时经 ffmpeg 转码，否则 503 可读指引；
+- WAV 返回既有合成成品 `final.wav`（`FileResponse` 文件流，不整文件读入内存）；
+- MP3 仅当 `config.audio_edit.ffmpeg_path` 实际存在时经 ffmpeg 转码（写临时文件后
+  `FileResponse` + 后台清理），否则 503 可读指引；
 - 草稿导出 MIDI/MusicXML 取草稿快照；草稿 WAV/MP3 需提供 `song_id`（草稿本身不含音频）。
+
+所有响应都是二进制附件流（`Content-Disposition: attachment`），**不返回任何下载信息 JSON**。
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 
 from workstation.config import get_settings
 from workstation.music import draft_registry
@@ -43,7 +49,8 @@ _MEDIA_TYPE = {
     "wav": "audio/wav",
     "mp3": "audio/mpeg",
 }
-_FFMPEG_TIMEOUT = 120.0
+# 兜底值：配置项 `audio_edit.mixdown_timeout_seconds` 缺失/非法时保持历史行为（120s）
+_DEFAULT_FFMPEG_TIMEOUT = 120.0
 
 
 class DraftExportRequest(BaseModel):
@@ -58,6 +65,15 @@ class DraftExportRequest(BaseModel):
 # ---------------------------------------------------------------------------
 # 辅助
 # ---------------------------------------------------------------------------
+
+
+def ffmpeg_timeout_seconds() -> float:
+    """MP3 转码超时：优先读 `audio_edit.mixdown_timeout_seconds`，读不到回退兜底值。"""
+    try:
+        value = float(getattr(get_settings().audio_edit, "mixdown_timeout_seconds"))
+    except (AttributeError, TypeError, ValueError):
+        return _DEFAULT_FFMPEG_TIMEOUT
+    return value if value > 0 else _DEFAULT_FFMPEG_TIMEOUT
 
 
 def _safe_filename(title: str) -> str:
@@ -113,8 +129,12 @@ def ffmpeg_available() -> tuple[bool, str]:
     return True, str(path)
 
 
-def convert_wav_to_mp3(wav_path: Path) -> bytes:
-    """WAV → MP3（ffmpeg 子进程，超时/失败可读错误）。"""
+def convert_wav_to_mp3(wav_path: Path, target: Path) -> None:
+    """WAV → MP3 写入 ``target``（同步阻塞，调用方必须放到线程池执行）。
+
+    - 超时时间读 `audio_edit.mixdown_timeout_seconds`，超时抛 504；
+    - ffmpeg 失败只回稳定中文摘要，stderr 细节落日志（不泄露内部路径）。
+    """
     available, detail = ffmpeg_available()
     if not available:
         raise HTTPException(
@@ -124,37 +144,45 @@ def convert_wav_to_mp3(wav_path: Path) -> bytes:
                 "将 ffmpeg 放入 tools/ffmpeg 或配置 audio_edit.ffmpeg_path 后启用"
             ),
         )
-    with tempfile.TemporaryDirectory() as temp_dir:
-        target = Path(temp_dir) / "export.mp3"
-        command = [
-            detail,
-            "-y",
-            "-i",
-            str(wav_path),
-            "-codec:a",
-            "libmp3lame",
-            "-q:a",
-            "2",
-            str(target),
-        ]
-        try:
-            completed = subprocess.run(
-                command,
-                capture_output=True,
-                timeout=_FFMPEG_TIMEOUT,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise HTTPException(
-                status_code=500, detail=f"MP3 转换失败: {type(exc).__name__}: {exc}"
-            ) from exc
-        if completed.returncode != 0 or not target.is_file():
-            tail = (completed.stderr or b"").decode("utf-8", errors="replace")[-400:]
-            raise HTTPException(
-                status_code=500,
-                detail=f"MP3 转换失败（ffmpeg 退出码 {completed.returncode}）: {tail.strip()}",
-            )
-        return target.read_bytes()
+    timeout = ffmpeg_timeout_seconds()
+    command = [
+        detail,
+        "-y",
+        "-i",
+        str(wav_path),
+        "-codec:a",
+        "libmp3lame",
+        "-q:a",
+        "2",
+        str(target),
+    ]
+    try:
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(
+            status_code=504,
+            detail=f"MP3 转换超时（超过 {int(timeout)} 秒），请缩短音频时长后重试",
+        ) from exc
+    except OSError as exc:
+        logger.exception("MP3 转换子进程启动失败")
+        raise HTTPException(
+            status_code=500, detail="MP3 转换失败：无法启动 ffmpeg，请检查配置后重试"
+        ) from exc
+    if completed.returncode != 0 or not target.is_file():
+        logger.error(
+            "MP3 转换失败（ffmpeg 退出码 %s）: %s",
+            completed.returncode,
+            (completed.stderr or b"").decode("utf-8", errors="replace")[-800:],
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="MP3 转换失败：ffmpeg 未能处理该音频，请确认成品音频完整后重试",
+        )
 
 
 def _song_final_wav(song_id: str) -> Path:
@@ -167,7 +195,7 @@ def _song_final_wav(song_id: str) -> Path:
 
 
 def _file_response(payload: bytes, fmt: str, filename: str) -> Response:
-    """构造附件下载响应（文件名支持中文：ASCII 兜底 + RFC 5987 `filename*`）。"""
+    """构造附件下载响应（歌谱类小文件；文件名 ASCII 兜底 + RFC 5987 `filename*`）。"""
     from urllib.parse import quote
 
     ascii_fallback = filename.encode("ascii", "ignore").decode("ascii").strip()
@@ -184,19 +212,61 @@ def _file_response(payload: bytes, fmt: str, filename: str) -> Response:
     )
 
 
+def _content_disposition(filename: str, fmt: str) -> dict[str, str]:
+    """与 `_file_response` 同口径的 Content-Disposition（FileResponse 复用）。"""
+    from urllib.parse import quote
+
+    ascii_fallback = filename.encode("ascii", "ignore").decode("ascii").strip()
+    if not ascii_fallback or ascii_fallback.startswith("."):
+        ascii_fallback = f"export{_SUFFIX[fmt]}"
+    return {
+        "Content-Disposition": (
+            f'attachment; filename="{ascii_fallback}"; '
+            f"filename*=UTF-8''{quote(filename, safe='')}"
+        )
+    }
+
+
+def _audio_file_response(
+    path: Path,
+    fmt: str,
+    filename: str,
+    temp_dir: Optional[Path] = None,
+) -> FileResponse:
+    """音频附件响应：文件流下发（不整文件读入内存）。
+
+    ``temp_dir`` 非空时挂后台清理任务（MP3 转码临时目录）。
+    """
+    background = (
+        BackgroundTask(shutil.rmtree, str(temp_dir), ignore_errors=True)
+        if temp_dir is not None
+        else None
+    )
+    return FileResponse(
+        path=str(path),
+        media_type=_MEDIA_TYPE[fmt],
+        headers=_content_disposition(filename, fmt),
+        background=background,
+    )
+
+
 def _export_from_score(score: dict, fmt: str) -> Response:
     """按歌谱导出 MIDI/MusicXML。"""
     normalized = _validated_score(score)
     try:
         payload = render_score_bytes(normalized, fmt)
     except RuntimeError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        logger.exception("歌谱渲染为 %s 失败", fmt)
+        raise HTTPException(
+            status_code=500,
+            detail=f"导出失败：歌谱无法渲染为 {fmt.upper()}，请检查歌谱内容后重试",
+        ) from exc
     title = _safe_filename(normalized.get("title", "score"))
     return _file_response(payload, fmt, f"{title}{_SUFFIX[fmt]}")
 
 
-def _export_song_audio(song_id: str, fmt: str) -> Response:
-    """导出歌曲成品音频：wav 直接文件流，mp3 经 ffmpeg 转码。"""
+async def _export_song_audio(song_id: str, fmt: str) -> Response:
+    """导出歌曲成品音频：wav 走 `FileResponse`，mp3 线程池转码后走 `FileResponse`。"""
     info = get_song_pipeline().get_task(song_id)
     if info is None:
         raise HTTPException(status_code=404, detail=f"歌曲不存在: {song_id}")
@@ -209,11 +279,18 @@ def _export_song_audio(song_id: str, fmt: str) -> Response:
     if not wav_path.is_file():
         raise HTTPException(status_code=404, detail=f"歌曲成品音频缺失: {wav_path.name}")
     title = _safe_filename(info.get("title") or song_id)
+    filename = f"{title}{_SUFFIX[fmt]}"
     if fmt == "wav":
-        payload = wav_path.read_bytes()
-    else:
-        payload = convert_wav_to_mp3(wav_path)
-    return _file_response(payload, fmt, f"{title}{_SUFFIX[fmt]}")
+        return _audio_file_response(wav_path, fmt, filename)
+
+    temp_dir = Path(tempfile.mkdtemp(prefix="vws-export-"))
+    target = temp_dir / "export.mp3"
+    try:
+        await asyncio.to_thread(convert_wav_to_mp3, wav_path, target)
+    except BaseException:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
+    return _audio_file_response(target, fmt, filename, temp_dir=temp_dir)
 
 
 # ---------------------------------------------------------------------------
@@ -233,7 +310,7 @@ async def export_song(song_id: str, format: str = Query("wav", description="导�
         if not isinstance(score, dict):
             raise HTTPException(status_code=409, detail=f"歌曲元数据缺少歌谱快照: {song_id}")
         return _export_from_score(score, fmt)
-    return _export_song_audio(song_id, fmt)
+    return await _export_song_audio(song_id, fmt)
 
 
 @router.post("/drafts/{draft_id}/export")
@@ -250,6 +327,10 @@ async def export_draft(draft_id: str, request: DraftExportRequest):
     if not song_id:
         raise HTTPException(
             status_code=400,
-            detail="草稿不含音频：wav/mp3 导出需要提供 song_id（经 music_sing 合成后的任务 id）",
+            detail=(
+                f"草稿不含音频，请先在任务中心完成合成后导出音频"
+                f"（草稿导出 {fmt} 需要提供合成任务 song_id；MIDI/MusicXML 可直接导出）"
+            ),
         )
-    return _export_song_audio(song_id, fmt)
+    return await _export_song_audio(song_id, fmt)
+

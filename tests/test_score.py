@@ -426,6 +426,79 @@ class TestPitchToMidi:
             with pytest.raises(ValueError):
                 pitch_to_midi(bad)
 
+    def test_midi_boundary_accepted(self):
+        """MIDI 0–127 边界合法：C-1=0、G9=127"""
+        assert pitch_to_midi("C-1") == 0
+        assert pitch_to_midi("G9") == 127
+
+    def test_out_of_range_pitch_raises(self):
+        """越界音高必须抛 ValueError（审查 P1 #7：修复前 C99 静默通过并在渲染侧被 &0x7F 截断）"""
+        for bad, expected in (("C99", 1200), ("C10", 132), ("C-5", -48), ("C-2", -12)):
+            with pytest.raises(ValueError, match="超出 MIDI 范围"):
+                pitch_to_midi(bad)
+            # 边界断言：越界值确实落在 0–127 之外（避免"只是消息变了"的假修复）
+            assert not 0 <= expected <= 127
+
+    def test_validate_score_rejects_out_of_range_melody_pitch(self):
+        """validate_score 把越界音高定位到 melody[i].pitch（不进入渲染链路）"""
+        data = _valid_score()
+        data["melody"][2]["pitch"] = "C99"
+        ok, errors, normalized = validate_score(data)
+        assert ok is False
+        assert normalized is None
+        assert any("melody[2].pitch" in e and "超出 MIDI 范围" in e for e in errors)
+
+    def test_validate_score_rejects_out_of_range_event_pitch(self):
+        """伴奏轨越界音高定位到 accompaniment_tracks[i].events[j].pitch"""
+        data = _valid_score()
+        data["accompaniment_tracks"] = [
+            {
+                "id": "trk_bass",
+                "name": "贝斯",
+                "program": 33,
+                "mode": "manual",
+                "events": [{"pitch": "C10", "beats": 1.0, "offset": 0.0}],
+            }
+        ]
+        ok, errors, normalized = validate_score(data)
+        assert ok is False
+        assert normalized is None
+        assert any(
+            "accompaniment_tracks[0].events[0].pitch" in e and "超出 MIDI 范围" in e
+            for e in errors
+        )
+
+
+class TestTimeSignatureValidation:
+    """拍号取值范围（审查 P1 #14：修复前 4/0、13/3 通过校验）"""
+
+    @pytest.mark.parametrize("ts", ["4/4", "3/4", "6/8", "2/2", "1/1", "5/4", "32/32", "7/16"])
+    def test_valid_time_signatures(self, ts):
+        data = _valid_score()
+        data["time_signature"] = ts
+        ok, errors, normalized = validate_score(data)
+        assert ok is True, errors
+        assert normalized["time_signature"] == ts
+
+    @pytest.mark.parametrize(
+        "ts, fragment",
+        [
+            ("4/0", "非法拍号分母"),
+            ("13/3", "非法拍号分母"),
+            ("6/5", "非法拍号分母"),
+            ("0/4", "非法拍号分子"),
+            ("33/4", "非法拍号分子"),
+            ("4/64", "非法拍号分母"),
+        ],
+    )
+    def test_invalid_time_signatures_rejected(self, ts, fragment):
+        data = _valid_score()
+        data["time_signature"] = ts
+        ok, errors, normalized = validate_score(data)
+        assert ok is False
+        assert normalized is None
+        assert any("time_signature" in e and fragment in e for e in errors)
+
 
 class TestTotalBeats:
     """总节拍计算用例"""

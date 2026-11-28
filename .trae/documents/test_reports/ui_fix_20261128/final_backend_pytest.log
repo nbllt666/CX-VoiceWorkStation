@@ -1,0 +1,1438 @@
+........................................................................ [  9%]
+s...........................................................F........... [ 18%]
+.............F.F.F........................F............................. [ 27%]
+........................................................................ [ 36%]
+........................................................................ [ 46%]
+........................................................................ [ 55%]
+........................................................................ [ 64%]
+........................................................................ [ 73%]
+........................................................................ [ 83%]
+...........................................F............................ [ 92%]
+...........................................................              [100%]
+================================== FAILURES ===================================
+_ TestUploadDirMatchesInferWhitelist.test_upload_input_dir_equals_infer_allowed_root _
+
+self = <tests.test_audio_uploads.TestUploadDirMatchesInferWhitelist object at 0x0000024182098B90>
+
+    def test_upload_input_dir_equals_infer_allowed_root(self):
+        """config.audio_upload.input_dir 默认值 == SoVITSSVCInferer 默认白名单根
+        （data/input/）：上传产物天然通过 infer 的 audio_path 校验，上传即可推理"""
+        from workstation.services.sovits_svc_infer import SoVITSSVCInferer
+    
+        inferer = SoVITSSVCInferer()
+>       assert Path(get_settings().audio_upload.input_dir).resolve() == (
+            inferer._allowed_audio_root
+        )
+E       AssertionError: assert WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/input') == WindowsPath('C:/CX-VoiceWorkStation/data/input')
+E        +  where WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/input') = resolve()
+E        +    where resolve = WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/input').resolve
+E        +      where WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/input') = Path('C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\input')
+E        +        where 'C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\input' = AudioUploadConfig(max_size_mb=50, input_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\input').input_dir
+E        +          where AudioUploadConfig(max_size_mb=50, input_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\input') = WorkstationSettings(server=ServerConfig(host='127.0.0.1', port=8200, log_level='INFO', debug=True, cors_origins=['http...epacks', index_path='C:\\CX-VoiceWorkStation\\dist\\enginepacks\\INDEX.json', allow_diff=True, require_signature=True)).audio_upload
+E        +            where WorkstationSettings(server=ServerConfig(host='127.0.0.1', port=8200, log_level='INFO', debug=True, cors_origins=['http...epacks', index_path='C:\\CX-VoiceWorkStation\\dist\\enginepacks\\INDEX.json', allow_diff=True, require_signature=True)) = get_settings()
+E        +  and   WindowsPath('C:/CX-VoiceWorkStation/data/input') = <workstation.services.sovits_svc_infer.SoVITSSVCInferer object at 0x0000024182BE1940>._allowed_audio_root
+
+tests\test_audio_uploads.py:144: AssertionError
+_______________ test_path_fields_resolved_against_project_root ________________
+
+    def test_path_fields_resolved_against_project_root():
+        reset_settings_cache()
+        s = get_settings()
+        root = Path(__file__).resolve().parent.parent
+        assert Path(s.projects.data_dir).is_absolute()
+        assert Path(s.audio_edit.ffmpeg_path).is_absolute()
+        assert Path(s.separation.demucs_engine_dir).is_absolute()
+>       assert Path(s.projects.data_dir) == root / "data" / "projects"
+E       AssertionError: assert WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/projects') == ((WindowsPath('C:/CX-VoiceWorkStation') / 'data') / 'projects')
+E        +  where WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/projects') = Path('C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\projects')
+E        +    where 'C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\projects' = ProjectsConfig(enabled=True, data_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\projects').data_dir
+E        +      where ProjectsConfig(enabled=True, data_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\projects') = WorkstationSettings(server=ServerConfig(host='127.0.0.1', port=8200, log_level='INFO', debug=True, cors_origins=['http...epacks', index_path='C:\\CX-VoiceWorkStation\\dist\\enginepacks\\INDEX.json', allow_diff=True, require_signature=True)).projects
+
+tests\test_config_contract.py:27: AssertionError
+_________________ test_svc_section_defaults_and_engine_matrix _________________
+
+    def test_svc_section_defaults_and_engine_matrix():
+        """svc 段：默认引擎 sovits_svc，三引擎参数齐全且路径字段锚定项目根。"""
+        reset_settings_cache()
+        s = get_settings()
+        root = Path(__file__).resolve().parent.parent
+        assert s.svc.default_engine == "sovits_svc"
+>       assert Path(s.svc.engine_root) == root / "engines"
+E       AssertionError: assert WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/engines') == (WindowsPath('C:/CX-VoiceWorkStation') / 'engines')
+E        +  where WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/engines') = Path('C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\engines')
+E        +    where 'C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\engines' = SvcConfig(default_engine='sovits_svc', engine_root='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\engine...on': '', 'entry': '', 'checkpoints': 'engines/yingmusic-svc/checkpoints', 'device': 'auto', 'timeout_seconds': 900.0}}).engine_root
+E        +      where SvcConfig(default_engine='sovits_svc', engine_root='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\engine...on': '', 'entry': '', 'checkpoints': 'engines/yingmusic-svc/checkpoints', 'device': 'auto', 'timeout_seconds': 900.0}}) = WorkstationSettings(server=ServerConfig(host='127.0.0.1', port=8200, log_level='INFO', debug=True, cors_origins=['http...epacks', index_path='C:\\CX-VoiceWorkStation\\dist\\enginepacks\\INDEX.json', allow_diff=True, require_signature=True)).svc
+
+tests\test_config_contract.py:49: AssertionError
+_________ test_new_sections_voice_library_desktop_updater_enginepack __________
+
+    def test_new_sections_voice_library_desktop_updater_enginepack():
+        reset_settings_cache()
+        s = get_settings()
+        root = Path(__file__).resolve().parent.parent
+>       assert Path(s.voice_library.data_dir) == root / "data" / "voice_refs"
+E       AssertionError: assert WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/voice_refs') == ((WindowsPath('C:/CX-VoiceWorkStation') / 'data') / 'voice_refs')
+E        +  where WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/voice_refs') = Path('C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\voice_refs')
+E        +    where 'C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\voice_refs' = VoiceLibraryConfig(data_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\voice_refs', min_duration_seconds=8.0, max_duration_seconds=60.0, sample_rate=44100, max_upload_mb=50).data_dir
+E        +      where VoiceLibraryConfig(data_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\voice_refs', min_duration_seconds=8.0, max_duration_seconds=60.0, sample_rate=44100, max_upload_mb=50) = WorkstationSettings(server=ServerConfig(host='127.0.0.1', port=8200, log_level='INFO', debug=True, cors_origins=['http...epacks', index_path='C:\\CX-VoiceWorkStation\\dist\\enginepacks\\INDEX.json', allow_diff=True, require_signature=True)).voice_library
+
+tests\test_config_contract.py:81: AssertionError
+_____________ TestToolsEndpoint.test_tools_score_schema_reference _____________
+
+self = <tests.test_cxfc_plugin.TestToolsEndpoint object at 0x000002418209AC10>
+cxfc_client = (<httpx.AsyncClient object at 0x00000241856D3650>, <workstation.services.song_pipeline.SongPipelineService object at 0x0000024182DE9D10>)
+
+    @pytest.mark.asyncio
+    async def test_tools_score_schema_reference(self, cxfc_client):
+        """工具参数引用冻结契约：SCORE_SCHEMA_V2 / command-protocol / music-inventory"""
+        client, _ = cxfc_client
+        tools = (await client.get("/tools")).json()["tools"]
+        by_name = {t["name"]: t for t in tools}
+    
+        # music_validate_score：required=["score"]，score 引用 SCORE_SCHEMA_V2
+        vs_params = by_name["music_validate_score"]["parameters"]
+        assert vs_params["required"] == ["score"]
+        vs_score = vs_params["properties"]["score"]
+        assert vs_score["required"] == ["title", "bpm", "melody"]
+        assert "melody" in vs_score["properties"]
+    
+        # music_sing：draft_id 与 score 二选一（required 不强制 score），含 draft_id + 可选参数
+        sing_params = by_name["music_sing"]["parameters"]
+        assert "score" not in sing_params.get("required", [])  # 二选一，不强制
+        sing_props = sing_params["properties"]
+        assert "draft_id" in sing_props, "music_sing 缺 draft_id 参数"
+        assert sing_props["score"]["required"] == ["title", "bpm", "melody"]  # 引用 SCORE_SCHEMA_V2
+        for opt in ("svc_model", "transpose", "vocal_gain", "accompaniment_gain"):
+            assert opt in sing_props, f"music_sing 缺可选参数 {opt}"
+    
+        # music_edit_score：required=["command","args"]，command enum 来自契约（21 命令）
+        es_params = by_name["music_edit_score"]["parameters"]
+        assert es_params["required"] == ["command", "args"]
+        es_command = es_params["properties"]["command"]
+        assert "create_draft" in es_command["enum"]
+        assert "submit_draft" in es_command["enum"]
+        assert "rename_track" in es_command["enum"]
+>       assert len(es_command["enum"]) == 21  # command-protocol 1.1.0：21 命令
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: assert 22 == 21
+E        +  where 22 = len(['create_draft', 'get_draft', 'add_note', 'update_note', 'move_note', 'delete_note', ...])
+
+tests\test_cxfc_plugin.py:161: AssertionError
+_________________ test_core_definitions_match_legacy_snapshot _________________
+
+    def test_core_definitions_match_legacy_snapshot():
+        """core 6 工具定义（含 description/parameters schema）与改造前快照逐字段一致。"""
+        snapshot = json.loads(_SNAPSHOT_PATH.read_text(encoding="utf-8"))
+>       assert tool_registry.get_tool_definitions("core") == snapshot["tools"]
+E       assert [{'descriptio...': 'object'}}] == [{'descriptio...': 'object'}}]
+E         
+E         At index 0 diff: {'name': 'music_edit_score', 'description': '歌谱编辑命令门面单一入口（merged.md §8）：经 draft_registry.execute_command 执行 21 命令之一，原子应用并返回 CommandResult（含 draft_id/version/snapshot/changed_paths/result/error）。draft_id 仅 create_draft 可缺省（新建草稿），其余命令缺省 draft_id 报 COMMAND_ARGS_INVALID；错误码透传 draft_registry 的 10 错误码（SCORE_VALIDATION_FAILED/DRAFT_NOT_FOUND/COMMAND_UNKNOWN/COMMAND_ARGS_INVALID/TRACK_NOT_FOUND/NOTE_NOT_FOUND/CHORD_NOT_FOUND/STYLE_UNKNOWN/TRACK_MODE_INVALID/SUBMIT_FAILED）。命令清单（args 形状见 command-protocol.schema.json definitions.args_<command>）：\n- create_draft(score?)：新建草稿（score 缺省建空白草稿；v1 自动迁移）\n- get_draft/validate_draft：查询快照 / 全谱校验\n- add_note/update_note/move_note/delete_note/set_lyric：音符与歌词编辑\n- add_chord/update_chord/delete_chord：和弦骨架编辑\n- add_track/remove_track/set_track_instrument/set_track_mode/rename_track/arrange_track/set_track_mix：伴奏轨编辑与编排（arrange_track 仅 auto 轨；rename_track 同名=空操作，track_id="melody" 改主旋律显示名）\n- undo/redo：撤销重做（空栈空操作）\n- submit_draft：物化 auto 轨 + 校验 + 提交合成，返回 {task_id, song_id, status}', 'parameters': {'type': 'object', 'required': ['command', 'args'], 'properties': {'draft_id': {'type': 'string', 'description': '草稿 id（create_draft 返回）。仅 command=create_draft 时可缺省（新建草稿，忽略本字段）；其余命令必填，缺省报 COMMAND_ARGS_INVALID'}, 'command': {'type': 'string', 'enum': ['create_draft', 'get_draft', 'add_note', 'update_note', 'move_note', 'delete_note', 'set_lyric', 'add_chord', 'update_chord', 'delete_chord', 'add_track', 'remove_track', 'set_track_instrument', 'set_track_mode', 'rename_track', 'arrange_track', 'set_track_mix', 'set_bpm', 'undo', 'redo', 'validate_draft', 'submit_draft'], 'description': '命令名（枚举来自 command-protocol.schema.json）'}, 'args': {'type': 'object', 'description': '命令参数，形状随 command 而变，见 command-protocol.schema.json definitions.args_<command>'}}, 'additionalProperties': False}} != {'name': 'music_edit_score', 'description': '歌谱编辑命令门面单一入口（merged.md §8）：经 draft_registry.execute_command 执行 21 命令之一，原子应用并返回 CommandResult（含 draft_id/version/snapshot/changed_paths/result/error）。draft_id 仅 create_draft 可缺省（新建草稿），其余命令缺省 draft_id 报 COMMAND_ARGS_INVALID；错误码透传 draft_registry 的 10 错误码（SCORE_VALIDATION_FAILED/DRAFT_NOT_FOUND/COMMAND_UNKNOWN/COMMAND_ARGS_INVALID/TRACK_NOT_FOUND/NOTE_NOT_FOUND/CHORD_NOT_FOUND/STYLE_UNKNOWN/TRACK_MODE_INVALID/SUBMIT_FAILED）。命令清单（args 形状见 command-protocol.schema.json definitions.args_<command>）：\n- create_draft(score?)：新建草稿（score 缺省建空白草稿；v1 自动迁移）\n- get_draft/validate_draft：查询快照 / 全谱校验\n- add_note/update_note/move_note/delete_note/set_lyric：音符与歌词编辑\n- add_chord/update_chord/delete_chord：和弦骨架编辑\n- add_track/remove_track/set_track_instrument/set_track_mode/rename_track/arrange_track/set_track_mix：伴奏轨编辑与编排（arrange_track 仅 auto 轨；rename_track 同名=空操作，track_id="melody" 改主旋律显示名）\n- undo/redo：撤销重做（空栈空操作）\n- submit_draft：物化 auto 轨 + 校验 + 提交合成，返回 {task_id, song_id, status}', 'parameters': {'type': 'object', 'required': ['command', 'args'], 'properties': {'draft_id': {'type': 'string', 'description': '草稿 id（create_draft 返回）。仅 command=create_draft 时可缺省（新建草稿，忽略本字段）；其余命令必填，缺省报 COMMAND_ARGS_INVALID'}, 'command': {'type': 'string', 'enum': ['create_draft', 'get_draft', 'add_note', 'update_note', 'move_note', 'delete_note', 'set_lyric', 'add_chord', 'update_chord', 'delete_chord', 'add_track', 'remove_track', 'set_track_instrument', 'set_track_mode', 'rename_track', 'arrange_track', 'set_track_mix', 'undo', 'redo', 'validate_draft', 'submit_draft'], 'description': '命令名（枚举来自 command-protocol.schema.json）'}, 'args': {'type': 'object', 'description': '命令参数，形状随 command 而变，见 command-protocol.schema.json definitions.args_<command>'}}, 'additionalProperties': False}}
+E         
+E         Full diff:
+E           [
+E               {
+E                   'description': '歌谱编辑命令门面单一入口（merged.md §8）：经 draft_registry.execute_command 执行 21 '
+E                   '命令之一，原子应用并返回 CommandResult（含 '
+E                   'draft_id/version/snapshot/changed_paths/result/error）。draft_id 仅 '
+E                   'create_draft 可缺省（新建草稿），其余命令缺省 draft_id 报 COMMAND_ARGS_INVALID；错误码透传 '
+E                   'draft_registry 的 10 '
+E                   '错误码（SCORE_VALIDATION_FAILED/DRAFT_NOT_FOUND/COMMAND_UNKNOWN/COMMAND_ARGS_INVALID/TRACK_NOT_FOUND/NOTE_NOT_FOUND/CHORD_NOT_FOUND/STYLE_UNKNOWN/TRACK_MODE_INVALID/SUBMIT_FAILED）。命令清单（args '
+E                   '形状见 command-protocol.schema.json definitions.args_<command>）：\n'
+E                   '- create_draft(score?)：新建草稿（score 缺省建空白草稿；v1 自动迁移）\n'
+E                   '- get_draft/validate_draft：查询快照 / 全谱校验\n'
+E                   '- add_note/update_note/move_note/delete_note/set_lyric：音符与歌词编辑\n'
+E                   '- add_chord/update_chord/delete_chord：和弦骨架编辑\n'
+E                   '- '
+E                   'add_track/remove_track/set_track_instrument/set_track_mode/rename_track/arrange_track/set_track_mix：伴奏轨编辑与编排（arrange_track '
+E                   '仅 auto 轨；rename_track 同名=空操作，track_id="melody" 改主旋律显示名）\n'
+E                   '- undo/redo：撤销重做（空栈空操作）\n'
+E                   '- submit_draft：物化 auto 轨 + 校验 + 提交合成，返回 {task_id, song_id, status}',
+E                   'name': 'music_edit_score',
+E                   'parameters': {
+E                       'additionalProperties': False,
+E                       'properties': {
+E                           'args': {
+E                               'description': '命令参数，形状随 command 而变，见 command-protocol.schema.json '
+E                               'definitions.args_<command>',
+E                               'type': 'object',
+E                           },
+E                           'command': {
+E                               'description': '命令名（枚举来自 command-protocol.schema.json）',
+E                               'enum': [
+E                                   'create_draft',
+E                                   'get_draft',
+E                                   'add_note',
+E                                   'update_note',
+E                                   'move_note',
+E                                   'delete_note',
+E                                   'set_lyric',
+E                                   'add_chord',
+E                                   'update_chord',
+E                                   'delete_chord',
+E                                   'add_track',
+E                                   'remove_track',
+E                                   'set_track_instrument',
+E                                   'set_track_mode',
+E                                   'rename_track',
+E                                   'arrange_track',
+E                                   'set_track_mix',
+E         +                         'set_bpm',
+E                                   'undo',
+E                                   'redo',
+E                                   'validate_draft',
+E                                   'submit_draft',
+E                               ],
+E                               'type': 'string',
+E                           },
+E                           'draft_id': {
+E                               'description': '草稿 id（create_draft 返回）。仅 command=create_draft '
+E                               '时可缺省（新建草稿，忽略本字段）；其余命令必填，缺省报 COMMAND_ARGS_INVALID',
+E                               'type': 'string',
+E                           },
+E                       },
+E                       'required': [
+E                           'command',
+E                           'args',
+E                       ],
+E                       'type': 'object',
+E                   },
+E               },
+E               {
+E                   'description': '列出音乐枚举清单（GM 128 音色按 16 组分组 + 编排节奏型枚举 + GM 鼓键映射）。返回 '
+E                   'music-inventory.schema.json 形状 {instrument_groups, styles, '
+E                   'drum_keys}。用于选择音色/节奏型、解析打击乐鼓键名（add_track/set_track_instrument 的 '
+E                   'program、arrange_track 的 style、打击乐轨 events.pitch 的鼓键名均以此清单为合法取值真源）。',
+E                   'name': 'music_list_instruments',
+E                   'parameters': {
+E                       'additionalProperties': False,
+E                       'properties': {},
+E                       'type': 'object',
+E                   },
+E               },
+E               {
+E                   'description': '校验歌谱 JSON 是否符合 VoiceWorkStation 歌谱规范 v2。返回 {valid, errors, '
+E                   'normalized_score?}：valid 为是否合法，errors 为逐条可读错误（含字段定位），合法时附带默认值填充后的规范化 '
+E                   'v2 歌谱（normalized_score）。v1 输入（含 accompaniment_style）自动迁移为 '
+E                   'v2。作曲后、演唱前必须先校验。',
+E                   'name': 'music_validate_score',
+E                   'parameters': {
+E                       'additionalProperties': False,
+E                       'properties': {
+E                           'score': {
+E                               '$schema': 'http://json-schema.org/draft-07/schema#',
+E                               'additionalProperties': False,
+E                               'properties': {
+E                                   'accompaniment_tracks': {
+E                                       'default': [],
+E                                       'description': '多乐器伴奏轨列表，允许为空数组（纯主旋律）。同一歌谱内各轨 id 必须唯一（JSON Schema '
+E                                       '无法表达数组内字段唯一性，由 validate_score 在结构校验后追加唯一性检查）',
+E                                       'items': {
+E                                           'additionalProperties': False,
+E                                           'properties': {
+E                                               'events': {
+E                                                   'default': [],
+E                                                   'description': '轨道音符事件列表，按 offset 升序排列，重叠事件即同度和音。auto '
+E                                                   '模式下为空数组（合成/编排时由 arranger 按 '
+E                                                   'chords+style 生成；arrange_track '
+E                                                   '命令可将生成结果物化写入本字段以便逐音符微调）',
+E                                                   'items': {
+E                                                       'additionalProperties': False,
+E                                                       'properties': {
+E                                                           'beats': {
+E                                                               'description': '持续节拍数（四分音符=1 拍），必须大于 0',
+E                                                               'exclusiveMinimum': 0,
+E                                                               'type': 'number',
+E                                                           },
+E                                                           'offset': {
+E                                                               'description': '相对轨道起点的拍数位置（显式定位，允许休止与对位空隙）',
+E                                                               'minimum': 0,
+E                                                               'type': 'number',
+E                                                           },
+E                                                           'pitch': {
+E                                                               'description': '音高。program≥0 时为科学音高记谱（如 '
+E                                                               'C2、G2）；program=-1（打击乐轨）时为 '
+E                                                               'GM 鼓键名（如 kick、snare，枚举别名见 '
+E                                                               'music-inventory.schema.json，底层映射 '
+E                                                               'MIDI 音号）',
+E                                                               'type': 'string',
+E                                                           },
+E                                                           'velocity': {
+E                                                               'default': 64,
+E                                                               'description': '力度（MIDI velocity 1–127）',
+E                                                               'maximum': 127,
+E                                                               'minimum': 1,
+E                                                               'type': 'integer',
+E                                                           },
+E                                                       },
+E                                                       'required': [
+E                                                           'pitch',
+E                                                           'beats',
+E                                                           'offset',
+E                                                       ],
+E                                                       'type': 'object',
+E                                                   },
+E                                                   'type': 'array',
+E                                               },
+E                                               'id': {
+E                                                   'description': '轨道稳定标识，草稿内唯一，小写字母/数字/下划线；编辑命令按 id 寻址',
+E                                                   'pattern': '^[a-z0-9_]+$',
+E                                                   'type': 'string',
+E                                               },
+E                                               'mode': {
+E                                                   'default': 'manual',
+E                                                   'description': 'auto=按和弦骨架+节奏型自动生成音符（生成结果可物化后逐音符微调）；manual=逐音符编辑',
+E                                                   'enum': [
+E                                                       'auto',
+E                                                       'manual',
+E                                                   ],
+E                                                   'type': 'string',
+E                                               },
+E                                               'name': {
+E                                                   'description': '轨道显示名（谱表左侧标签）',
+E                                                   'minLength': 1,
+E                                                   'type': 'string',
+E                                               },
+E                                               'pan': {
+E                                                   'default': 64,
+E                                                   'description': '轨道声像，GM 原生量纲 0–127（64=中央），渲染时直写 MIDI '
+E                                                   'CC10',
+E                                                   'maximum': 127,
+E                                                   'minimum': 0,
+E                                                   'type': 'integer',
+E                                               },
+E                                               'program': {
+E                                                   'default': 0,
+E                                                   'description': 'General MIDI 音色号 0–127；特殊值 -1 '
+E                                                   '表示打击乐轨（渲染时全部事件强制走通道 9，不写 program '
+E                                                   'change，events.pitch 使用 GM 鼓键名，鼓键名枚举见 '
+E                                                   'music-inventory.schema.json）',
+E                                                   'maximum': 127,
+E                                                   'minimum': -1,
+E                                                   'type': 'integer',
+E                                               },
+E                                               'style': {
+E                                                   'default': '',
+E                                                   'description': '编排节奏型 id，仅 auto 模式有效（manual '
+E                                                   '模式忽略）。当前枚举：block_chords（柱式和弦）/arpeggio（八分分解）/root_eighth（根音八分）/rock_4beat（鼓组四拍型），枚举真源见 '
+E                                                   'music-inventory.schema.json，可扩展（扩展属数据层变更，不改本 '
+E                                                   'schema）。auto 模式下 style '
+E                                                   '为空串时回退默认：program=-1 → rock_4beat，其余 → '
+E                                                   'block_chords',
+E                                                   'type': 'string',
+E                                               },
+E                                               'volume': {
+E                                                   'default': 100,
+E                                                   'description': '轨道音量，GM 原生量纲 0–127，渲染时直写 MIDI CC7',
+E                                                   'maximum': 127,
+E                                                   'minimum': 0,
+E                                                   'type': 'integer',
+E                                               },
+E                                           },
+E                                           'required': [
+E                                               'id',
+E                                               'name',
+E                                               'program',
+E                                               'mode',
+E                                           ],
+E                                           'type': 'object',
+E                                       },
+E                                       'type': 'array',
+E                                   },
+E                                   'bpm': {
+E                                       'description': '每分钟拍数，必须大于 0',
+E                                       'exclusiveMinimum': 0,
+E                                       'type': 'number',
+E                                   },
+E                                   'chords': {
+E                                       'default': [],
+E                                       'description': '和弦骨架（和声进行），允许为空数组。用途：①auto 模式伴奏轨的生成源；②谱面上排的和弦标记',
+E                                       'items': {
+E                                           'additionalProperties': False,
+E                                           'properties': {
+E                                               'beats': {
+E                                                   'description': '持续节拍数，必须大于 0',
+E                                                   'exclusiveMinimum': 0,
+E                                                   'type': 'number',
+E                                               },
+E                                               'chord': {
+E                                                   'description': '和弦标记，如 C、G7、Am',
+E                                                   'minLength': 1,
+E                                                   'type': 'string',
+E                                               },
+E                                           },
+E                                           'required': [
+E                                               'chord',
+E                                               'beats',
+E                                           ],
+E                                           'type': 'object',
+E                                       },
+E                                       'type': 'array',
+E                                   },
+E                                   'key': {
+E                                       'default': 'C',
+E                                       'description': '调号，如 C、G、Am',
+E                                       'minLength': 1,
+E                                       'type': 'string',
+E                                   },
+E                                   'melody': {
+E                                       'description': '主旋律音符序列（至少一个音符）。旋律轨为逐字歌词轨，事件按顺序累加定位（无 offset '
+E                                       '字段），与伴奏轨事件的显式 offset 定位不同',
+E                                       'items': {
+E                                           'additionalProperties': False,
+E                                           'properties': {
+E                                               'beats': {
+E                                                   'description': '节拍数（四分音符=1 拍），必须大于 0',
+E                                                   'exclusiveMinimum': 0,
+E                                                   'type': 'number',
+E                                               },
+E                                               'lyric': {
+E                                                   'default': '',
+E                                                   'description': '逐字歌词，空串表示延音',
+E                                                   'type': 'string',
+E                                               },
+E                                               'pitch': {
+E                                                   'description': '科学音高记谱，如 C4、A#3、Bb5（C4=60）',
+E                                                   'type': 'string',
+E                                               },
+E                                           },
+E                                           'required': [
+E                                               'pitch',
+E                                               'beats',
+E                                           ],
+E                                           'type': 'object',
+E                                       },
+E                                       'minItems': 1,
+E                                       'type': 'array',
+E                                   },
+E                                   'melody_name': {
+E                                       'description': '主旋律显示名（可选；缺省视为「主旋律」）。仅影响 UI 标签，不参与 MIDI 渲染与编排；经命令 '
+E                                       'rename_track(track_id="melody") 修改',
+E                                       'minLength': 1,
+E                                       'type': 'string',
+E                                   },
+E                                   'time_signature': {
+E                                       'default': '4/4',
+E                                       'description': '拍号，如 4/4、3/4、6/8',
+E                                       'pattern': '^\\d+/\\d+$',
+E                                       'type': 'string',
+E                                   },
+E                                   'title': {
+E                                       'description': '歌名',
+E                                       'minLength': 1,
+E                                       'type': 'string',
+E                                   },
+E                               },
+E                               'required': [
+E                                   'title',
+E                                   'bpm',
+E                                   'melody',
+E                               ],
+E                               'title': 'VoiceWorkStation 歌谱契约 v2',
+E                               'type': 'object',
+E                               'x-changelog': 'MINOR 2.1.0（2026-11-28）：新增可选 '
+E                               'melody_name（主旋律显示名，默认语义为「主旋律」，仅影响 UI 标签，不参与 MIDI '
+E                               '渲染与编排）。MAJOR 2.0.0：新增 accompaniment_tracks[]（多乐器伴奏轨）；移除 '
+E                               'accompaniment_style（v1 读取时自动迁移，迁移后该字段不再出现）。迁移规则见 '
+E                               'x-migration 与 contracts/README.md。',
+E                               'x-migration': {
+E                                   'executor': 'validate_score 前置执行（幂等纯函数，对调用方透明）；已含 '
+E                                   'accompaniment_tracks 的输入不触发迁移',
+E                                   'from': '1.0.0',
+E                                   'rule': '生成首条 auto 模式钢琴轨 {id: "trk_0", name: "钢琴", program: 0, '
+E                                   'mode: "auto", style: <accompaniment_style '
+E                                   '映射，piano→block_chords，其余原样保留>, volume: 100, pan: 64, '
+E                                   'events: []}，随后删除 accompaniment_style 字段；chords/melody '
+E                                   '原样保留',
+E                                   'submission': '合成提交路径只接受 v2（经迁移规范化后的结果）',
+E                                   'trigger': '输入含 accompaniment_style 且不含 accompaniment_tracks 时判定为 '
+E                                   'v1',
+E                               },
+E                               'x-version': '2.1.0',
+E                           },
+E                       },
+E                       'required': [
+E                           'score',
+E                       ],
+E                       'type': 'object',
+E                   },
+E               },
+E               {
+E                   'description': '提交歌曲合成任务：歌谱 → 伴奏渲染 → 歌声合成 → （可选）SVC 变声 → 混音。立即返回 {song_id, task_id, '
+E                   'status}（task_id 即 song_id）；用 music_get_task 轮询直至 status=completed，取 '
+E                   'audio_url 播放成品。支持两种输入：① draft_id（从草稿取 score，经 submit_draft '
+E                   '提交，草稿保留可继续编辑）；② score（直接提交）。draft_id 与 score 二选一，draft_id 优先。',
+E                   'name': 'music_sing',
+E                   'parameters': {
+E                       'additionalProperties': False,
+E                       'properties': {
+E                           'accompaniment_gain': {
+E                               'default': 0.8,
+E                               'description': '伴奏增益（≥0）',
+E                               'minimum': 0,
+E                               'type': 'number',
+E                           },
+E                           'draft_id': {
+E                               'description': '草稿 id。提供时从草稿取 score 走 submit_draft 路径（与 score '
+E                               '二选一，draft_id 优先）',
+E                               'type': 'string',
+E                           },
+E                           'score': {
+E                               '$schema': 'http://json-schema.org/draft-07/schema#',
+E                               'additionalProperties': False,
+E                               'properties': {
+E                                   'accompaniment_tracks': {
+E                                       'default': [],
+E                                       'description': '多乐器伴奏轨列表，允许为空数组（纯主旋律）。同一歌谱内各轨 id 必须唯一（JSON Schema '
+E                                       '无法表达数组内字段唯一性，由 validate_score 在结构校验后追加唯一性检查）',
+E                                       'items': {
+E                                           'additionalProperties': False,
+E                                           'properties': {
+E                                               'events': {
+E                                                   'default': [],
+E                                                   'description': '轨道音符事件列表，按 offset 升序排列，重叠事件即同度和音。auto '
+E                                                   '模式下为空数组（合成/编排时由 arranger 按 '
+E                                                   'chords+style 生成；arrange_track '
+E                                                   '命令可将生成结果物化写入本字段以便逐音符微调）',
+E                                                   'items': {
+E                                                       'additionalProperties': False,
+E                                                       'properties': {
+E                                                           'beats': {
+E                                                               'description': '持续节拍数（四分音符=1 拍），必须大于 0',
+E                                                               'exclusiveMinimum': 0,
+E                                                               'type': 'number',
+E                                                           },
+E                                                           'offset': {
+E                                                               'description': '相对轨道起点的拍数位置（显式定位，允许休止与对位空隙）',
+E                                                               'minimum': 0,
+E                                                               'type': 'number',
+E                                                           },
+E                                                           'pitch': {
+E                                                               'description': '音高。program≥0 时为科学音高记谱（如 '
+E                                                               'C2、G2）；program=-1（打击乐轨）时为 '
+E                                                               'GM 鼓键名（如 kick、snare，枚举别名见 '
+E                                                               'music-inventory.schema.json，底层映射 '
+E                                                               'MIDI 音号）',
+E                                                               'type': 'string',
+E                                                           },
+E                                                           'velocity': {
+E                                                               'default': 64,
+E                                                               'description': '力度（MIDI velocity 1–127）',
+E                                                               'maximum': 127,
+E                                                               'minimum': 1,
+E                                                               'type': 'integer',
+E                                                           },
+E                                                       },
+E                                                       'required': [
+E                                                           'pitch',
+E                                                           'beats',
+E                                                           'offset',
+E                                                       ],
+E                                                       'type': 'object',
+E                                                   },
+E                                                   'type': 'array',
+E                                               },
+E                                               'id': {
+E                                                   'description': '轨道稳定标识，草稿内唯一，小写字母/数字/下划线；编辑命令按 id 寻址',
+E                                                   'pattern': '^[a-z0-9_]+$',
+E                                                   'type': 'string',
+E                                               },
+E                                               'mode': {
+E                                                   'default': 'manual',
+E                                                   'description': 'auto=按和弦骨架+节奏型自动生成音符（生成结果可物化后逐音符微调）；manual=逐音符编辑',
+E                                                   'enum': [
+E                                                       'auto',
+E                                                       'manual',
+E                                                   ],
+E                                                   'type': 'string',
+E                                               },
+E                                               'name': {
+E                                                   'description': '轨道显示名（谱表左侧标签）',
+E                                                   'minLength': 1,
+E                                                   'type': 'string',
+E                                               },
+E                                               'pan': {
+E                                                   'default': 64,
+E                                                   'description': '轨道声像，GM 原生量纲 0–127（64=中央），渲染时直写 MIDI '
+E                                                   'CC10',
+E                                                   'maximum': 127,
+E                                                   'minimum': 0,
+E                                                   'type': 'integer',
+E                                               },
+E                                               'program': {
+E                                                   'default': 0,
+E                                                   'description': 'General MIDI 音色号 0–127；特殊值 -1 '
+E                                                   '表示打击乐轨（渲染时全部事件强制走通道 9，不写 program '
+E                                                   'change，events.pitch 使用 GM 鼓键名，鼓键名枚举见 '
+E                                                   'music-inventory.schema.json）',
+E                                                   'maximum': 127,
+E                                                   'minimum': -1,
+E                                                   'type': 'integer',
+E                                               },
+E                                               'style': {
+E                                                   'default': '',
+E                                                   'description': '编排节奏型 id，仅 auto 模式有效（manual '
+E                                                   '模式忽略）。当前枚举：block_chords（柱式和弦）/arpeggio（八分分解）/root_eighth（根音八分）/rock_4beat（鼓组四拍型），枚举真源见 '
+E                                                   'music-inventory.schema.json，可扩展（扩展属数据层变更，不改本 '
+E                                                   'schema）。auto 模式下 style '
+E                                                   '为空串时回退默认：program=-1 → rock_4beat，其余 → '
+E                                                   'block_chords',
+E                                                   'type': 'string',
+E                                               },
+E                                               'volume': {
+E                                                   'default': 100,
+E                                                   'description': '轨道音量，GM 原生量纲 0–127，渲染时直写 MIDI CC7',
+E                                                   'maximum': 127,
+E                                                   'minimum': 0,
+E                                                   'type': 'integer',
+E                                               },
+E                                           },
+E                                           'required': [
+E                                               'id',
+E                                               'name',
+E                                               'program',
+E                                               'mode',
+E                                           ],
+E                                           'type': 'object',
+E                                       },
+E                                       'type': 'array',
+E                                   },
+E                                   'bpm': {
+E                                       'description': '每分钟拍数，必须大于 0',
+E                                       'exclusiveMinimum': 0,
+E                                       'type': 'number',
+E                                   },
+E                                   'chords': {
+E                                       'default': [],
+E                                       'description': '和弦骨架（和声进行），允许为空数组。用途：①auto 模式伴奏轨的生成源；②谱面上排的和弦标记',
+E                                       'items': {
+E                                           'additionalProperties': False,
+E                                           'properties': {
+E                                               'beats': {
+E                                                   'description': '持续节拍数，必须大于 0',
+E                                                   'exclusiveMinimum': 0,
+E                                                   'type': 'number',
+E                                               },
+E                                               'chord': {
+E                                                   'description': '和弦标记，如 C、G7、Am',
+E                                                   'minLength': 1,
+E                                                   'type': 'string',
+E                                               },
+E                                           },
+E                                           'required': [
+E                                               'chord',
+E                                               'beats',
+E                                           ],
+E                                           'type': 'object',
+E                                       },
+E                                       'type': 'array',
+E                                   },
+E                                   'key': {
+E                                       'default': 'C',
+E                                       'description': '调号，如 C、G、Am',
+E                                       'minLength': 1,
+E                                       'type': 'string',
+E                                   },
+E                                   'melody': {
+E                                       'description': '主旋律音符序列（至少一个音符）。旋律轨为逐字歌词轨，事件按顺序累加定位（无 offset '
+E                                       '字段），与伴奏轨事件的显式 offset 定位不同',
+E                                       'items': {
+E                                           'additionalProperties': False,
+E                                           'properties': {
+E                                               'beats': {
+E                                                   'description': '节拍数（四分音符=1 拍），必须大于 0',
+E                                                   'exclusiveMinimum': 0,
+E                                                   'type': 'number',
+E                                               },
+E                                               'lyric': {
+E                                                   'default': '',
+E                                                   'description': '逐字歌词，空串表示延音',
+E                                                   'type': 'string',
+E                                               },
+E                                               'pitch': {
+E                                                   'description': '科学音高记谱，如 C4、A#3、Bb5（C4=60）',
+E                                                   'type': 'string',
+E                                               },
+E                                           },
+E                                           'required': [
+E                                               'pitch',
+E                                               'beats',
+E                                           ],
+E                                           'type': 'object',
+E                                       },
+E                                       'minItems': 1,
+E                                       'type': 'array',
+E                                   },
+E                                   'melody_name': {
+E                                       'description': '主旋律显示名（可选；缺省视为「主旋律」）。仅影响 UI 标签，不参与 MIDI 渲染与编排；经命令 '
+E                                       'rename_track(track_id="melody") 修改',
+E                                       'minLength': 1,
+E                                       'type': 'string',
+E                                   },
+E                                   'time_signature': {
+E                                       'default': '4/4',
+E                                       'description': '拍号，如 4/4、3/4、6/8',
+E                                       'pattern': '^\\d+/\\d+$',
+E                                       'type': 'string',
+E                                   },
+E                                   'title': {
+E                                       'description': '歌名',
+E                                       'minLength': 1,
+E                                       'type': 'string',
+E                                   },
+E                               },
+E                               'required': [
+E                                   'title',
+E                                   'bpm',
+E                                   'melody',
+E                               ],
+E                               'title': 'VoiceWorkStation 歌谱契约 v2',
+E                               'type': 'object',
+E                               'x-changelog': 'MINOR 2.1.0（2026-11-28）：新增可选 '
+E                               'melody_name（主旋律显示名，默认语义为「主旋律」，仅影响 UI 标签，不参与 MIDI '
+E                               '渲染与编排）。MAJOR 2.0.0：新增 accompaniment_tracks[]（多乐器伴奏轨）；移除 '
+E                               'accompaniment_style（v1 读取时自动迁移，迁移后该字段不再出现）。迁移规则见 '
+E                               'x-migration 与 contracts/README.md。',
+E                               'x-migration': {
+E                                   'executor': 'validate_score 前置执行（幂等纯函数，对调用方透明）；已含 '
+E                                   'accompaniment_tracks 的输入不触发迁移',
+E                                   'from': '1.0.0',
+E                                   'rule': '生成首条 auto 模式钢琴轨 {id: "trk_0", name: "钢琴", program: 0, '
+E                                   'mode: "auto", style: <accompaniment_style '
+E                                   '映射，piano→block_chords，其余原样保留>, volume: 100, pan: 64, '
+E                                   'events: []}，随后删除 accompaniment_style 字段；chords/melody '
+E                                   '原样保留',
+E                                   'submission': '合成提交路径只接受 v2（经迁移规范化后的结果）',
+E                                   'trigger': '输入含 accompaniment_style 且不含 accompaniment_tracks 时判定为 '
+E                                   'v1',
+E                               },
+E                               'x-version': '2.1.0',
+E                           },
+E                           'speaker_id': {
+E                               'default': 0,
+E                               'description': 'SVC 说话人 id（不变声时忽略）',
+E                               'type': 'integer',
+E                           },
+E                           'svc_model': {
+E                               'default': '',
+E                               'description': 'SVC 模型路径；空串表示不变声，直接使用原始歌声',
+E                               'type': 'string',
+E                           },
+E                           'transpose': {
+E                               'default': 0,
+E                               'description': 'SVC 变调（半音数，可为负）',
+E                               'type': 'integer',
+E                           },
+E                           'vocal_gain': {
+E                               'default': 1.0,
+E                               'description': '歌声增益（≥0）',
+E                               'minimum': 0,
+E                               'type': 'number',
+E                           },
+E                       },
+E                       'type': 'object',
+E                   },
+E               },
+E               {
+E                   'description': '查询歌曲合成任务：status（pending/running/completed/failed）、stage（当前步骤）、progress（0~1）、error（失败原因）、steps（逐步状态）与 '
+E                   'audio_url（成品音频，完成后可用）。',
+E                   'name': 'music_get_task',
+E                   'parameters': {
+E                       'additionalProperties': False,
+E                       'properties': {
+E                           'task_id': {
+E                               'description': 'music_sing 返回的任务 id（即 song_id）',
+E                               'minLength': 1,
+E                               'type': 'string',
+E                           },
+E                       },
+E                       'required': [
+E                           'task_id',
+E                       ],
+E                       'type': 'object',
+E                   },
+E               },
+E               {
+E                   'description': '列出历史歌曲：metadata 摘要（song_id/title/status/progress/audio_url '
+E                   '等），按创建时间倒序。',
+E                   'name': 'music_list_songs',
+E                   'parameters': {
+E                       'additionalProperties': False,
+E                       'properties': {},
+E                       'type': 'object',
+E                   },
+E               },
+E           ]
+
+tests\test_tool_registry.py:140: AssertionError
+============================== warnings summary ===============================
+tests/test_events_sse.py::test_sse_last_event_id_replay
+  C:\Users\NBLLT666\AppData\Roaming\Python\Python314\site-packages\websockets\legacy\__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/test_events_sse.py::test_sse_last_event_id_replay
+  C:\Users\NBLLT666\AppData\Roaming\Python\Python314\site-packages\uvicorn\protocols\websockets\websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_audio_uploads.py::TestUploadDirMatchesInferWhitelist::test_upload_input_dir_equals_infer_allowed_root - AssertionError: assert WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/input') == WindowsPath('C:/CX-VoiceWorkStation/data/input')
+ +  where WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/input') = resolve()
+ +    where resolve = WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/input').resolve
+ +      where WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/input') = Path('C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\input')
+ +        where 'C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\input' = AudioUploadConfig(max_size_mb=50, input_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\input').input_dir
+ +          where AudioUploadConfig(max_size_mb=50, input_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\input') = WorkstationSettings(server=ServerConfig(host='127.0.0.1', port=8200, log_level='INFO', debug=True, cors_origins=['http...epacks', index_path='C:\\CX-VoiceWorkStation\\dist\\enginepacks\\INDEX.json', allow_diff=True, require_signature=True)).audio_upload
+ +            where WorkstationSettings(server=ServerConfig(host='127.0.0.1', port=8200, log_level='INFO', debug=True, cors_origins=['http...epacks', index_path='C:\\CX-VoiceWorkStation\\dist\\enginepacks\\INDEX.json', allow_diff=True, require_signature=True)) = get_settings()
+ +  and   WindowsPath('C:/CX-VoiceWorkStation/data/input') = <workstation.services.sovits_svc_infer.SoVITSSVCInferer object at 0x0000024182BE1940>._allowed_audio_root
+FAILED tests/test_config_contract.py::test_path_fields_resolved_against_project_root - AssertionError: assert WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/projects') == ((WindowsPath('C:/CX-VoiceWorkStation') / 'data') / 'projects')
+ +  where WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/projects') = Path('C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\projects')
+ +    where 'C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\projects' = ProjectsConfig(enabled=True, data_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\projects').data_dir
+ +      where ProjectsConfig(enabled=True, data_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\projects') = WorkstationSettings(server=ServerConfig(host='127.0.0.1', port=8200, log_level='INFO', debug=True, cors_origins=['http...epacks', index_path='C:\\CX-VoiceWorkStation\\dist\\enginepacks\\INDEX.json', allow_diff=True, require_signature=True)).projects
+FAILED tests/test_config_contract.py::test_svc_section_defaults_and_engine_matrix - AssertionError: assert WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/engines') == (WindowsPath('C:/CX-VoiceWorkStation') / 'engines')
+ +  where WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/engines') = Path('C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\engines')
+ +    where 'C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\engines' = SvcConfig(default_engine='sovits_svc', engine_root='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\engine...on': '', 'entry': '', 'checkpoints': 'engines/yingmusic-svc/checkpoints', 'device': 'auto', 'timeout_seconds': 900.0}}).engine_root
+ +      where SvcConfig(default_engine='sovits_svc', engine_root='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\engine...on': '', 'entry': '', 'checkpoints': 'engines/yingmusic-svc/checkpoints', 'device': 'auto', 'timeout_seconds': 900.0}}) = WorkstationSettings(server=ServerConfig(host='127.0.0.1', port=8200, log_level='INFO', debug=True, cors_origins=['http...epacks', index_path='C:\\CX-VoiceWorkStation\\dist\\enginepacks\\INDEX.json', allow_diff=True, require_signature=True)).svc
+FAILED tests/test_config_contract.py::test_new_sections_voice_library_desktop_updater_enginepack - AssertionError: assert WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/voice_refs') == ((WindowsPath('C:/CX-VoiceWorkStation') / 'data') / 'voice_refs')
+ +  where WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/voice_refs') = Path('C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\voice_refs')
+ +    where 'C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\voice_refs' = VoiceLibraryConfig(data_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\voice_refs', min_duration_seconds=8.0, max_duration_seconds=60.0, sample_rate=44100, max_upload_mb=50).data_dir
+ +      where VoiceLibraryConfig(data_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\voice_refs', min_duration_seconds=8.0, max_duration_seconds=60.0, sample_rate=44100, max_upload_mb=50) = WorkstationSettings(server=ServerConfig(host='127.0.0.1', port=8200, log_level='INFO', debug=True, cors_origins=['http...epacks', index_path='C:\\CX-VoiceWorkStation\\dist\\enginepacks\\INDEX.json', allow_diff=True, require_signature=True)).voice_library
+FAILED tests/test_cxfc_plugin.py::TestToolsEndpoint::test_tools_score_schema_reference - AssertionError: assert 22 == 21
+ +  where 22 = len(['create_draft', 'get_draft', 'add_note', 'update_note', 'move_note', 'delete_note', ...])
+FAILED tests/test_tool_registry.py::test_core_definitions_match_legacy_snapshot - assert [{'descriptio...': 'object'}}] == [{'descriptio...': 'object'}}]
+  
+  At index 0 diff: {'name': 'music_edit_score', 'description': '歌谱编辑命令门面单一入口（merged.md §8）：经 draft_registry.execute_command 执行 21 命令之一，原子应用并返回 CommandResult（含 draft_id/version/snapshot/changed_paths/result/error）。draft_id 仅 create_draft 可缺省（新建草稿），其余命令缺省 draft_id 报 COMMAND_ARGS_INVALID；错误码透传 draft_registry 的 10 错误码（SCORE_VALIDATION_FAILED/DRAFT_NOT_FOUND/COMMAND_UNKNOWN/COMMAND_ARGS_INVALID/TRACK_NOT_FOUND/NOTE_NOT_FOUND/CHORD_NOT_FOUND/STYLE_UNKNOWN/TRACK_MODE_INVALID/SUBMIT_FAILED）。命令清单（args 形状见 command-protocol.schema.json definitions.args_<command>）：\n- create_draft(score?)：新建草稿（score 缺省建空白草稿；v1 自动迁移）\n- get_draft/validate_draft：查询快照 / 全谱校验\n- add_note/update_note/move_note/delete_note/set_lyric：音符与歌词编辑\n- add_chord/update_chord/delete_chord：和弦骨架编辑\n- add_track/remove_track/set_track_instrument/set_track_mode/rename_track/arrange_track/set_track_mix：伴奏轨编辑与编排（arrange_track 仅 auto 轨；rename_track 同名=空操作，track_id="melody" 改主旋律显示名）\n- undo/redo：撤销重做（空栈空操作）\n- submit_draft：物化 auto 轨 + 校验 + 提交合成，返回 {task_id, song_id, status}', 'parameters': {'type': 'object', 'required': ['command', 'args'], 'properties': {'draft_id': {'type': 'string', 'description': '草稿 id（create_draft 返回）。仅 command=create_draft 时可缺省（新建草稿，忽略本字段）；其余命令必填，缺省报 COMMAND_ARGS_INVALID'}, 'command': {'type': 'string', 'enum': ['create_draft', 'get_draft', 'add_note', 'update_note', 'move_note', 'delete_note', 'set_lyric', 'add_chord', 'update_chord', 'delete_chord', 'add_track', 'remove_track', 'set_track_instrument', 'set_track_mode', 'rename_track', 'arrange_track', 'set_track_mix', 'set_bpm', 'undo', 'redo', 'validate_draft', 'submit_draft'], 'description': '命令名（枚举来自 command-protocol.schema.json）'}, 'args': {'type': 'object', 'description': '命令参数，形状随 command 而变，见 command-protocol.schema.json definitions.args_<command>'}}, 'additionalProperties': False}} != {'name': 'music_edit_score', 'description': '歌谱编辑命令门面单一入口（merged.md §8）：经 draft_registry.execute_command 执行 21 命令之一，原子应用并返回 CommandResult（含 draft_id/version/snapshot/changed_paths/result/error）。draft_id 仅 create_draft 可缺省（新建草稿），其余命令缺省 draft_id 报 COMMAND_ARGS_INVALID；错误码透传 draft_registry 的 10 错误码（SCORE_VALIDATION_FAILED/DRAFT_NOT_FOUND/COMMAND_UNKNOWN/COMMAND_ARGS_INVALID/TRACK_NOT_FOUND/NOTE_NOT_FOUND/CHORD_NOT_FOUND/STYLE_UNKNOWN/TRACK_MODE_INVALID/SUBMIT_FAILED）。命令清单（args 形状见 command-protocol.schema.json definitions.args_<command>）：\n- create_draft(score?)：新建草稿（score 缺省建空白草稿；v1 自动迁移）\n- get_draft/validate_draft：查询快照 / 全谱校验\n- add_note/update_note/move_note/delete_note/set_lyric：音符与歌词编辑\n- add_chord/update_chord/delete_chord：和弦骨架编辑\n- add_track/remove_track/set_track_instrument/set_track_mode/rename_track/arrange_track/set_track_mix：伴奏轨编辑与编排（arrange_track 仅 auto 轨；rename_track 同名=空操作，track_id="melody" 改主旋律显示名）\n- undo/redo：撤销重做（空栈空操作）\n- submit_draft：物化 auto 轨 + 校验 + 提交合成，返回 {task_id, song_id, status}', 'parameters': {'type': 'object', 'required': ['command', 'args'], 'properties': {'draft_id': {'type': 'string', 'description': '草稿 id（create_draft 返回）。仅 command=create_draft 时可缺省（新建草稿，忽略本字段）；其余命令必填，缺省报 COMMAND_ARGS_INVALID'}, 'command': {'type': 'string', 'enum': ['create_draft', 'get_draft', 'add_note', 'update_note', 'move_note', 'delete_note', 'set_lyric', 'add_chord', 'update_chord', 'delete_chord', 'add_track', 'remove_track', 'set_track_instrument', 'set_track_mode', 'rename_track', 'arrange_track', 'set_track_mix', 'undo', 'redo', 'validate_draft', 'submit_draft'], 'description': '命令名（枚举来自 command-protocol.schema.json）'}, 'args': {'type': 'object', 'description': '命令参数，形状随 command 而变，见 command-protocol.schema.json definitions.args_<command>'}}, 'additionalProperties': False}}
+  
+  Full diff:
+    [
+        {
+            'description': '歌谱编辑命令门面单一入口（merged.md §8）：经 draft_registry.execute_command 执行 21 '
+            '命令之一，原子应用并返回 CommandResult（含 '
+            'draft_id/version/snapshot/changed_paths/result/error）。draft_id 仅 '
+            'create_draft 可缺省（新建草稿），其余命令缺省 draft_id 报 COMMAND_ARGS_INVALID；错误码透传 '
+            'draft_registry 的 10 '
+            '错误码（SCORE_VALIDATION_FAILED/DRAFT_NOT_FOUND/COMMAND_UNKNOWN/COMMAND_ARGS_INVALID/TRACK_NOT_FOUND/NOTE_NOT_FOUND/CHORD_NOT_FOUND/STYLE_UNKNOWN/TRACK_MODE_INVALID/SUBMIT_FAILED）。命令清单（args '
+            '形状见 command-protocol.schema.json definitions.args_<command>）：\n'
+            '- create_draft(score?)：新建草稿（score 缺省建空白草稿；v1 自动迁移）\n'
+            '- get_draft/validate_draft：查询快照 / 全谱校验\n'
+            '- add_note/update_note/move_note/delete_note/set_lyric：音符与歌词编辑\n'
+            '- add_chord/update_chord/delete_chord：和弦骨架编辑\n'
+            '- '
+            'add_track/remove_track/set_track_instrument/set_track_mode/rename_track/arrange_track/set_track_mix：伴奏轨编辑与编排（arrange_track '
+            '仅 auto 轨；rename_track 同名=空操作，track_id="melody" 改主旋律显示名）\n'
+            '- undo/redo：撤销重做（空栈空操作）\n'
+            '- submit_draft：物化 auto 轨 + 校验 + 提交合成，返回 {task_id, song_id, status}',
+            'name': 'music_edit_score',
+            'parameters': {
+                'additionalProperties': False,
+                'properties': {
+                    'args': {
+                        'description': '命令参数，形状随 command 而变，见 command-protocol.schema.json '
+                        'definitions.args_<command>',
+                        'type': 'object',
+                    },
+                    'command': {
+                        'description': '命令名（枚举来自 command-protocol.schema.json）',
+                        'enum': [
+                            'create_draft',
+                            'get_draft',
+                            'add_note',
+                            'update_note',
+                            'move_note',
+                            'delete_note',
+                            'set_lyric',
+                            'add_chord',
+                            'update_chord',
+                            'delete_chord',
+                            'add_track',
+                            'remove_track',
+                            'set_track_instrument',
+                            'set_track_mode',
+                            'rename_track',
+                            'arrange_track',
+                            'set_track_mix',
+  +                         'set_bpm',
+                            'undo',
+                            'redo',
+                            'validate_draft',
+                            'submit_draft',
+                        ],
+                        'type': 'string',
+                    },
+                    'draft_id': {
+                        'description': '草稿 id（create_draft 返回）。仅 command=create_draft '
+                        '时可缺省（新建草稿，忽略本字段）；其余命令必填，缺省报 COMMAND_ARGS_INVALID',
+                        'type': 'string',
+                    },
+                },
+                'required': [
+                    'command',
+                    'args',
+                ],
+                'type': 'object',
+            },
+        },
+        {
+            'description': '列出音乐枚举清单（GM 128 音色按 16 组分组 + 编排节奏型枚举 + GM 鼓键映射）。返回 '
+            'music-inventory.schema.json 形状 {instrument_groups, styles, '
+            'drum_keys}。用于选择音色/节奏型、解析打击乐鼓键名（add_track/set_track_instrument 的 '
+            'program、arrange_track 的 style、打击乐轨 events.pitch 的鼓键名均以此清单为合法取值真源）。',
+            'name': 'music_list_instruments',
+            'parameters': {
+                'additionalProperties': False,
+                'properties': {},
+                'type': 'object',
+            },
+        },
+        {
+            'description': '校验歌谱 JSON 是否符合 VoiceWorkStation 歌谱规范 v2。返回 {valid, errors, '
+            'normalized_score?}：valid 为是否合法，errors 为逐条可读错误（含字段定位），合法时附带默认值填充后的规范化 '
+            'v2 歌谱（normalized_score）。v1 输入（含 accompaniment_style）自动迁移为 '
+            'v2。作曲后、演唱前必须先校验。',
+            'name': 'music_validate_score',
+            'parameters': {
+                'additionalProperties': False,
+                'properties': {
+                    'score': {
+                        '$schema': 'http://json-schema.org/draft-07/schema#',
+                        'additionalProperties': False,
+                        'properties': {
+                            'accompaniment_tracks': {
+                                'default': [],
+                                'description': '多乐器伴奏轨列表，允许为空数组（纯主旋律）。同一歌谱内各轨 id 必须唯一（JSON Schema '
+                                '无法表达数组内字段唯一性，由 validate_score 在结构校验后追加唯一性检查）',
+                                'items': {
+                                    'additionalProperties': False,
+                                    'properties': {
+                                        'events': {
+                                            'default': [],
+                                            'description': '轨道音符事件列表，按 offset 升序排列，重叠事件即同度和音。auto '
+                                            '模式下为空数组（合成/编排时由 arranger 按 '
+                                            'chords+style 生成；arrange_track '
+                                            '命令可将生成结果物化写入本字段以便逐音符微调）',
+                                            'items': {
+                                                'additionalProperties': False,
+                                                'properties': {
+                                                    'beats': {
+                                                        'description': '持续节拍数（四分音符=1 拍），必须大于 0',
+                                                        'exclusiveMinimum': 0,
+                                                        'type': 'number',
+                                                    },
+                                                    'offset': {
+                                                        'description': '相对轨道起点的拍数位置（显式定位，允许休止与对位空隙）',
+                                                        'minimum': 0,
+                                                        'type': 'number',
+                                                    },
+                                                    'pitch': {
+                                                        'description': '音高。program≥0 时为科学音高记谱（如 '
+                                                        'C2、G2）；program=-1（打击乐轨）时为 '
+                                                        'GM 鼓键名（如 kick、snare，枚举别名见 '
+                                                        'music-inventory.schema.json，底层映射 '
+                                                        'MIDI 音号）',
+                                                        'type': 'string',
+                                                    },
+                                                    'velocity': {
+                                                        'default': 64,
+                                                        'description': '力度（MIDI velocity 1–127）',
+                                                        'maximum': 127,
+                                                        'minimum': 1,
+                                                        'type': 'integer',
+                                                    },
+                                                },
+                                                'required': [
+                                                    'pitch',
+                                                    'beats',
+                                                    'offset',
+                                                ],
+                                                'type': 'object',
+                                            },
+                                            'type': 'array',
+                                        },
+                                        'id': {
+                                            'description': '轨道稳定标识，草稿内唯一，小写字母/数字/下划线；编辑命令按 id 寻址',
+                                            'pattern': '^[a-z0-9_]+$',
+                                            'type': 'string',
+                                        },
+                                        'mode': {
+                                            'default': 'manual',
+                                            'description': 'auto=按和弦骨架+节奏型自动生成音符（生成结果可物化后逐音符微调）；manual=逐音符编辑',
+                                            'enum': [
+                                                'auto',
+                                                'manual',
+                                            ],
+                                            'type': 'string',
+                                        },
+                                        'name': {
+                                            'description': '轨道显示名（谱表左侧标签）',
+                                            'minLength': 1,
+                                            'type': 'string',
+                                        },
+                                        'pan': {
+                                            'default': 64,
+                                            'description': '轨道声像，GM 原生量纲 0–127（64=中央），渲染时直写 MIDI '
+                                            'CC10',
+                                            'maximum': 127,
+                                            'minimum': 0,
+                                            'type': 'integer',
+                                        },
+                                        'program': {
+                                            'default': 0,
+                                            'description': 'General MIDI 音色号 0–127；特殊值 -1 '
+                                            '表示打击乐轨（渲染时全部事件强制走通道 9，不写 program '
+                                            'change，events.pitch 使用 GM 鼓键名，鼓键名枚举见 '
+                                            'music-inventory.schema.json）',
+                                            'maximum': 127,
+                                            'minimum': -1,
+                                            'type': 'integer',
+                                        },
+                                        'style': {
+                                            'default': '',
+                                            'description': '编排节奏型 id，仅 auto 模式有效（manual '
+                                            '模式忽略）。当前枚举：block_chords（柱式和弦）/arpeggio（八分分解）/root_eighth（根音八分）/rock_4beat（鼓组四拍型），枚举真源见 '
+                                            'music-inventory.schema.json，可扩展（扩展属数据层变更，不改本 '
+                                            'schema）。auto 模式下 style '
+                                            '为空串时回退默认：program=-1 → rock_4beat，其余 → '
+                                            'block_chords',
+                                            'type': 'string',
+                                        },
+                                        'volume': {
+                                            'default': 100,
+                                            'description': '轨道音量，GM 原生量纲 0–127，渲染时直写 MIDI CC7',
+                                            'maximum': 127,
+                                            'minimum': 0,
+                                            'type': 'integer',
+                                        },
+                                    },
+                                    'required': [
+                                        'id',
+                                        'name',
+                                        'program',
+                                        'mode',
+                                    ],
+                                    'type': 'object',
+                                },
+                                'type': 'array',
+                            },
+                            'bpm': {
+                                'description': '每分钟拍数，必须大于 0',
+                                'exclusiveMinimum': 0,
+                                'type': 'number',
+                            },
+                            'chords': {
+                                'default': [],
+                                'description': '和弦骨架（和声进行），允许为空数组。用途：①auto 模式伴奏轨的生成源；②谱面上排的和弦标记',
+                                'items': {
+                                    'additionalProperties': False,
+                                    'properties': {
+                                        'beats': {
+                                            'description': '持续节拍数，必须大于 0',
+                                            'exclusiveMinimum': 0,
+                                            'type': 'number',
+                                        },
+                                        'chord': {
+                                            'description': '和弦标记，如 C、G7、Am',
+                                            'minLength': 1,
+                                            'type': 'string',
+                                        },
+                                    },
+                                    'required': [
+                                        'chord',
+                                        'beats',
+                                    ],
+                                    'type': 'object',
+                                },
+                                'type': 'array',
+                            },
+                            'key': {
+                                'default': 'C',
+                                'description': '调号，如 C、G、Am',
+                                'minLength': 1,
+                                'type': 'string',
+                            },
+                            'melody': {
+                                'description': '主旋律音符序列（至少一个音符）。旋律轨为逐字歌词轨，事件按顺序累加定位（无 offset '
+                                '字段），与伴奏轨事件的显式 offset 定位不同',
+                                'items': {
+                                    'additionalProperties': False,
+                                    'properties': {
+                                        'beats': {
+                                            'description': '节拍数（四分音符=1 拍），必须大于 0',
+                                            'exclusiveMinimum': 0,
+                                            'type': 'number',
+                                        },
+                                        'lyric': {
+                                            'default': '',
+                                            'description': '逐字歌词，空串表示延音',
+                                            'type': 'string',
+                                        },
+                                        'pitch': {
+                                            'description': '科学音高记谱，如 C4、A#3、Bb5（C4=60）',
+                                            'type': 'string',
+                                        },
+                                    },
+                                    'required': [
+                                        'pitch',
+                                        'beats',
+                                    ],
+                                    'type': 'object',
+                                },
+                                'minItems': 1,
+                                'type': 'array',
+                            },
+                            'melody_name': {
+                                'description': '主旋律显示名（可选；缺省视为「主旋律」）。仅影响 UI 标签，不参与 MIDI 渲染与编排；经命令 '
+                                'rename_track(track_id="melody") 修改',
+                                'minLength': 1,
+                                'type': 'string',
+                            },
+                            'time_signature': {
+                                'default': '4/4',
+                                'description': '拍号，如 4/4、3/4、6/8',
+                                'pattern': '^\\d+/\\d+$',
+                                'type': 'string',
+                            },
+                            'title': {
+                                'description': '歌名',
+                                'minLength': 1,
+                                'type': 'string',
+                            },
+                        },
+                        'required': [
+                            'title',
+                            'bpm',
+                            'melody',
+                        ],
+                        'title': 'VoiceWorkStation 歌谱契约 v2',
+                        'type': 'object',
+                        'x-changelog': 'MINOR 2.1.0（2026-11-28）：新增可选 '
+                        'melody_name（主旋律显示名，默认语义为「主旋律」，仅影响 UI 标签，不参与 MIDI '
+                        '渲染与编排）。MAJOR 2.0.0：新增 accompaniment_tracks[]（多乐器伴奏轨）；移除 '
+                        'accompaniment_style（v1 读取时自动迁移，迁移后该字段不再出现）。迁移规则见 '
+                        'x-migration 与 contracts/README.md。',
+                        'x-migration': {
+                            'executor': 'validate_score 前置执行（幂等纯函数，对调用方透明）；已含 '
+                            'accompaniment_tracks 的输入不触发迁移',
+                            'from': '1.0.0',
+                            'rule': '生成首条 auto 模式钢琴轨 {id: "trk_0", name: "钢琴", program: 0, '
+                            'mode: "auto", style: <accompaniment_style '
+                            '映射，piano→block_chords，其余原样保留>, volume: 100, pan: 64, '
+                            'events: []}，随后删除 accompaniment_style 字段；chords/melody '
+                            '原样保留',
+                            'submission': '合成提交路径只接受 v2（经迁移规范化后的结果）',
+                            'trigger': '输入含 accompaniment_style 且不含 accompaniment_tracks 时判定为 '
+                            'v1',
+                        },
+                        'x-version': '2.1.0',
+                    },
+                },
+                'required': [
+                    'score',
+                ],
+                'type': 'object',
+            },
+        },
+        {
+            'description': '提交歌曲合成任务：歌谱 → 伴奏渲染 → 歌声合成 → （可选）SVC 变声 → 混音。立即返回 {song_id, task_id, '
+            'status}（task_id 即 song_id）；用 music_get_task 轮询直至 status=completed，取 '
+            'audio_url 播放成品。支持两种输入：① draft_id（从草稿取 score，经 submit_draft '
+            '提交，草稿保留可继续编辑）；② score（直接提交）。draft_id 与 score 二选一，draft_id 优先。',
+            'name': 'music_sing',
+            'parameters': {
+                'additionalProperties': False,
+                'properties': {
+                    'accompaniment_gain': {
+                        'default': 0.8,
+                        'description': '伴奏增益（≥0）',
+                        'minimum': 0,
+                        'type': 'number',
+                    },
+                    'draft_id': {
+                        'description': '草稿 id。提供时从草稿取 score 走 submit_draft 路径（与 score '
+                        '二选一，draft_id 优先）',
+                        'type': 'string',
+                    },
+                    'score': {
+                        '$schema': 'http://json-schema.org/draft-07/schema#',
+                        'additionalProperties': False,
+                        'properties': {
+                            'accompaniment_tracks': {
+                                'default': [],
+                                'description': '多乐器伴奏轨列表，允许为空数组（纯主旋律）。同一歌谱内各轨 id 必须唯一（JSON Schema '
+                                '无法表达数组内字段唯一性，由 validate_score 在结构校验后追加唯一性检查）',
+                                'items': {
+                                    'additionalProperties': False,
+                                    'properties': {
+                                        'events': {
+                                            'default': [],
+                                            'description': '轨道音符事件列表，按 offset 升序排列，重叠事件即同度和音。auto '
+                                            '模式下为空数组（合成/编排时由 arranger 按 '
+                                            'chords+style 生成；arrange_track '
+                                            '命令可将生成结果物化写入本字段以便逐音符微调）',
+                                            'items': {
+                                                'additionalProperties': False,
+                                                'properties': {
+                                                    'beats': {
+                                                        'description': '持续节拍数（四分音符=1 拍），必须大于 0',
+                                                        'exclusiveMinimum': 0,
+                                                        'type': 'number',
+                                                    },
+                                                    'offset': {
+                                                        'description': '相对轨道起点的拍数位置（显式定位，允许休止与对位空隙）',
+                                                        'minimum': 0,
+                                                        'type': 'number',
+                                                    },
+                                                    'pitch': {
+                                                        'description': '音高。program≥0 时为科学音高记谱（如 '
+                                                        'C2、G2）；program=-1（打击乐轨）时为 '
+                                                        'GM 鼓键名（如 kick、snare，枚举别名见 '
+                                                        'music-inventory.schema.json，底层映射 '
+                                                        'MIDI 音号）',
+                                                        'type': 'string',
+                                                    },
+                                                    'velocity': {
+                                                        'default': 64,
+                                                        'description': '力度（MIDI velocity 1–127）',
+                                                        'maximum': 127,
+                                                        'minimum': 1,
+                                                        'type': 'integer',
+                                                    },
+                                                },
+                                                'required': [
+                                                    'pitch',
+                                                    'beats',
+                                                    'offset',
+                                                ],
+                                                'type': 'object',
+                                            },
+                                            'type': 'array',
+                                        },
+                                        'id': {
+                                            'description': '轨道稳定标识，草稿内唯一，小写字母/数字/下划线；编辑命令按 id 寻址',
+                                            'pattern': '^[a-z0-9_]+$',
+                                            'type': 'string',
+                                        },
+                                        'mode': {
+                                            'default': 'manual',
+                                            'description': 'auto=按和弦骨架+节奏型自动生成音符（生成结果可物化后逐音符微调）；manual=逐音符编辑',
+                                            'enum': [
+                                                'auto',
+                                                'manual',
+                                            ],
+                                            'type': 'string',
+                                        },
+                                        'name': {
+                                            'description': '轨道显示名（谱表左侧标签）',
+                                            'minLength': 1,
+                                            'type': 'string',
+                                        },
+                                        'pan': {
+                                            'default': 64,
+                                            'description': '轨道声像，GM 原生量纲 0–127（64=中央），渲染时直写 MIDI '
+                                            'CC10',
+                                            'maximum': 127,
+                                            'minimum': 0,
+                                            'type': 'integer',
+                                        },
+                                        'program': {
+                                            'default': 0,
+                                            'description': 'General MIDI 音色号 0–127；特殊值 -1 '
+                                            '表示打击乐轨（渲染时全部事件强制走通道 9，不写 program '
+                                            'change，events.pitch 使用 GM 鼓键名，鼓键名枚举见 '
+                                            'music-inventory.schema.json）',
+                                            'maximum': 127,
+                                            'minimum': -1,
+                                            'type': 'integer',
+                                        },
+                                        'style': {
+                                            'default': '',
+                                            'description': '编排节奏型 id，仅 auto 模式有效（manual '
+                                            '模式忽略）。当前枚举：block_chords（柱式和弦）/arpeggio（八分分解）/root_eighth（根音八分）/rock_4beat（鼓组四拍型），枚举真源见 '
+                                            'music-inventory.schema.json，可扩展（扩展属数据层变更，不改本 '
+                                            'schema）。auto 模式下 style '
+                                            '为空串时回退默认：program=-1 → rock_4beat，其余 → '
+                                            'block_chords',
+                                            'type': 'string',
+                                        },
+                                        'volume': {
+                                            'default': 100,
+                                            'description': '轨道音量，GM 原生量纲 0–127，渲染时直写 MIDI CC7',
+                                            'maximum': 127,
+                                            'minimum': 0,
+                                            'type': 'integer',
+                                        },
+                                    },
+                                    'required': [
+                                        'id',
+                                        'name',
+                                        'program',
+                                        'mode',
+                                    ],
+                                    'type': 'object',
+                                },
+                                'type': 'array',
+                            },
+                            'bpm': {
+                                'description': '每分钟拍数，必须大于 0',
+                                'exclusiveMinimum': 0,
+                                'type': 'number',
+                            },
+                            'chords': {
+                                'default': [],
+                                'description': '和弦骨架（和声进行），允许为空数组。用途：①auto 模式伴奏轨的生成源；②谱面上排的和弦标记',
+                                'items': {
+                                    'additionalProperties': False,
+                                    'properties': {
+                                        'beats': {
+                                            'description': '持续节拍数，必须大于 0',
+                                            'exclusiveMinimum': 0,
+                                            'type': 'number',
+                                        },
+                                        'chord': {
+                                            'description': '和弦标记，如 C、G7、Am',
+                                            'minLength': 1,
+                                            'type': 'string',
+                                        },
+                                    },
+                                    'required': [
+                                        'chord',
+                                        'beats',
+                                    ],
+                                    'type': 'object',
+                                },
+                                'type': 'array',
+                            },
+                            'key': {
+                                'default': 'C',
+                                'description': '调号，如 C、G、Am',
+                                'minLength': 1,
+                                'type': 'string',
+                            },
+                            'melody': {
+                                'description': '主旋律音符序列（至少一个音符）。旋律轨为逐字歌词轨，事件按顺序累加定位（无 offset '
+                                '字段），与伴奏轨事件的显式 offset 定位不同',
+                                'items': {
+                                    'additionalProperties': False,
+                                    'properties': {
+                                        'beats': {
+                                            'description': '节拍数（四分音符=1 拍），必须大于 0',
+                                            'exclusiveMinimum': 0,
+                                            'type': 'number',
+                                        },
+                                        'lyric': {
+                                            'default': '',
+                                            'description': '逐字歌词，空串表示延音',
+                                            'type': 'string',
+                                        },
+                                        'pitch': {
+                                            'description': '科学音高记谱，如 C4、A#3、Bb5（C4=60）',
+                                            'type': 'string',
+                                        },
+                                    },
+                                    'required': [
+                                        'pitch',
+                                        'beats',
+                                    ],
+                                    'type': 'object',
+                                },
+                                'minItems': 1,
+                                'type': 'array',
+                            },
+                            'melody_name': {
+                                'description': '主旋律显示名（可选；缺省视为「主旋律」）。仅影响 UI 标签，不参与 MIDI 渲染与编排；经命令 '
+                                'rename_track(track_id="melody") 修改',
+                                'minLength': 1,
+                                'type': 'string',
+                            },
+                            'time_signature': {
+                                'default': '4/4',
+                                'description': '拍号，如 4/4、3/4、6/8',
+                                'pattern': '^\\d+/\\d+$',
+                                'type': 'string',
+                            },
+                            'title': {
+                                'description': '歌名',
+                                'minLength': 1,
+                                'type': 'string',
+                            },
+                        },
+                        'required': [
+                            'title',
+                            'bpm',
+                            'melody',
+                        ],
+                        'title': 'VoiceWorkStation 歌谱契约 v2',
+                        'type': 'object',
+                        'x-changelog': 'MINOR 2.1.0（2026-11-28）：新增可选 '
+                        'melody_name（主旋律显示名，默认语义为「主旋律」，仅影响 UI 标签，不参与 MIDI '
+                        '渲染与编排）。MAJOR 2.0.0：新增 accompaniment_tracks[]（多乐器伴奏轨）；移除 '
+                        'accompaniment_style（v1 读取时自动迁移，迁移后该字段不再出现）。迁移规则见 '
+                        'x-migration 与 contracts/README.md。',
+                        'x-migration': {
+                            'executor': 'validate_score 前置执行（幂等纯函数，对调用方透明）；已含 '
+                            'accompaniment_tracks 的输入不触发迁移',
+                            'from': '1.0.0',
+                            'rule': '生成首条 auto 模式钢琴轨 {id: "trk_0", name: "钢琴", program: 0, '
+                            'mode: "auto", style: <accompaniment_style '
+                            '映射，piano→block_chords，其余原样保留>, volume: 100, pan: 64, '
+                            'events: []}，随后删除 accompaniment_style 字段；chords/melody '
+                            '原样保留',
+                            'submission': '合成提交路径只接受 v2（经迁移规范化后的结果）',
+                            'trigger': '输入含 accompaniment_style 且不含 accompaniment_tracks 时判定为 '
+                            'v1',
+                        },
+                        'x-version': '2.1.0',
+                    },
+                    'speaker_id': {
+                        'default': 0,
+                        'description': 'SVC 说话人 id（不变声时忽略）',
+                        'type': 'integer',
+                    },
+                    'svc_model': {
+                        'default': '',
+                        'description': 'SVC 模型路径；空串表示不变声，直接使用原始歌声',
+                        'type': 'string',
+                    },
+                    'transpose': {
+                        'default': 0,
+                        'description': 'SVC 变调（半音数，可为负）',
+                        'type': 'integer',
+                    },
+                    'vocal_gain': {
+                        'default': 1.0,
+                        'description': '歌声增益（≥0）',
+                        'minimum': 0,
+                        'type': 'number',
+                    },
+                },
+                'type': 'object',
+            },
+        },
+        {
+            'description': '查询歌曲合成任务：status（pending/running/completed/failed）、stage（当前步骤）、progress（0~1）、error（失败原因）、steps（逐步状态）与 '
+            'audio_url（成品音频，完成后可用）。',
+            'name': 'music_get_task',
+            'parameters': {
+                'additionalProperties': False,
+                'properties': {
+                    'task_id': {
+                        'description': 'music_sing 返回的任务 id（即 song_id）',
+                        'minLength': 1,
+                        'type': 'string',
+                    },
+                },
+                'required': [
+                    'task_id',
+                ],
+                'type': 'object',
+            },
+        },
+        {
+            'description': '列出历史歌曲：metadata 摘要（song_id/title/status/progress/audio_url '
+            '等），按创建时间倒序。',
+            'name': 'music_list_songs',
+            'parameters': {
+                'additionalProperties': False,
+                'properties': {},
+                'type': 'object',
+            },
+        },
+    ]
+6 failed, 772 passed, 1 skipped, 2 warnings in 153.88s (0:02:33)

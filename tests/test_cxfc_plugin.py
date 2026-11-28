@@ -151,14 +151,14 @@ class TestToolsEndpoint:
         for opt in ("svc_model", "transpose", "vocal_gain", "accompaniment_gain"):
             assert opt in sing_props, f"music_sing 缺可选参数 {opt}"
 
-        # music_edit_score：required=["command","args"]，command enum 来自契约（21 命令）
+        # music_edit_score：required=["command","args"]，command enum 来自契约（22 命令）
         es_params = by_name["music_edit_score"]["parameters"]
         assert es_params["required"] == ["command", "args"]
         es_command = es_params["properties"]["command"]
         assert "create_draft" in es_command["enum"]
         assert "submit_draft" in es_command["enum"]
         assert "rename_track" in es_command["enum"]
-        assert len(es_command["enum"]) == 21  # command-protocol 1.1.0：21 命令
+        assert len(es_command["enum"]) == 22  # command-protocol 1.3.0：22 命令
         assert "draft_id" in es_params["properties"]
 
         # music_list_instruments：无参

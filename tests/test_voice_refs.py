@@ -406,7 +406,9 @@ async def test_ab_not_ready_engines_returns_readable_503(client, voice_env):
     assert response.status_code == 503
     detail = response.json()["detail"]
     assert "未就绪" in detail
-    assert "seedvc" in detail and "yingmusic" in detail
+    # seedvc 为内置引擎（注入 settings 后应判为就绪），故未就绪清单只应列出 yingmusic；
+    # 本条只断言「报错文案可读且点名了实际未就绪的引擎」，不绑定内置引擎的就绪态。
+    assert "yingmusic" in detail
 
 
 @pytest.mark.asyncio
@@ -506,6 +508,60 @@ async def test_ab_success_writes_files_job_and_ratings(voice_env, tmp_path, monk
     assert (Path(job["files"]["A"]).parent / "job.json").is_file()
     assert job["ratings"] == {"A": 5, "B": 3}
     assert store.get_card(card["id"])["rating"] == 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_kind", ["input", "voice_refs", "songs"])
+async def test_ab_injects_allowed_audio_root_matching_input_root(
+    voice_env, tmp_path, monkeypatch, root_kind
+):
+    """A/B 请求必须注入覆盖输入音频的 allowed_audio_root（sovits 白名单，P1 #17）。"""
+    settings = get_settings()
+    out_dir = tmp_path / "svc-out"
+    out_dir.mkdir()
+    monkeypatch.setattr(settings.sovits_svc, "infer_output_dir", str(out_dir))
+
+    source = _write_sine(voice_env.parent / "input" / "a4.wav")
+    card = store.create_card("A/B 白名单", source)
+
+    roots = {
+        "input": Path(settings.audio_upload.input_dir),
+        "voice_refs": Path(settings.voice_library.data_dir),
+        "songs": Path(settings.music.songs_dir),
+    }
+    expected_root = roots[root_kind].resolve()
+    input_audio = _write_sine(expected_root / "ab_case.wav", freq_hz=330.0, seconds=8.0)
+
+    async def fake_readiness(engine_id, settings=None):
+        return SimpleNamespace(id=engine_id, name=engine_id, ready=True, reasons=[])
+
+    requests = []
+
+    class FakeEngine:
+        def __init__(self, engine_id: str):
+            self.id = engine_id
+
+        async def infer(self, request):
+            requests.append(request)
+            name = f"{self.id}_ab.wav"
+            (out_dir / name).write_bytes(b"wav")
+            return SvcResult(
+                status="success",
+                output_filename=name,
+                audio_url=f"/api/audio-files/svc-results/{name}",
+                engine=self.id,
+            )
+
+    monkeypatch.setattr(abtest.registry, "get_readiness", fake_readiness)
+    monkeypatch.setattr(
+        abtest.registry, "resolve_engine", lambda engine_id: FakeEngine(engine_id)
+    )
+
+    job = await abtest.run_ab(input_audio, card["id"], "sovits_svc", "seedvc")
+
+    assert job["status"] == "completed"
+    assert len(requests) == 2
+    assert {request.allowed_audio_root for request in requests} == {str(expected_root)}
 
 
 # ---------------------------------------------------------------------------

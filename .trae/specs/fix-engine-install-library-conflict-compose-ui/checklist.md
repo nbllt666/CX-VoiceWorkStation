@@ -132,3 +132,32 @@
 
 - [x] GN-004 独立审查（警示放行 + SOFT_BLOCK SB-A：轨道重命名/时间线偏差未获事前授权；无硬阻断）
 - [x] 交付 [V] 人类裁决：AskUserQuestion 被用户跳过，按既有约定视为采用推荐口径——接受重命名限制、接受时间线偏差、放行 T5 未实跑项、批准交付（ASK-20261108-04）
+
+## H. 真实用户流程收敛（2026-11-28 后续，不属原 spec 范围）
+
+> 触发：用户要求「模拟真实用户进行创作以发现问题并改进」。本节记录其后新增的契约 MINOR 与前端缺陷修复，不改动 A–G 段既有结论。
+
+- [x] 真实后端流程跑通并留证：建草稿→加 auto 轨（无和弦告警）→加和弦/编排→旋律编辑→新增音符→撤销/重做→Space 播放→停止→重命名（伴奏轨 + 主旋律）→删轨→紧凑布局；`melodyName=主唱`、`consoleErrors=[]`
+- [x] F1 阻断缺陷修复：旋律与伴奏同拍时本地预览失败 → `playback.ts` 改 `Tone.PolySynth`
+- [x] F2 无和弦骨架 auto 轨静默为空 → 新增可读告警
+- [x] F3 删轨后空态误导新建草稿 → 按 `hasDraft` 双文案
+- [x] F4 界面泄漏内部编号「T6」→ 重写文案（zh/en）
+- [x] F5 favicon 404 → 本地 SVG + `index.html` 声明
+- [x] F6 重命名失焦隐式保存 / 无长度上限 / 主旋律不可改名 → Enter 保存 + 失焦取消、40 字上限、`melody_name`（契约 1.2.0 + score 2.1.0）
+- [x] 契约变更登记：`contracts/README.md` 尾部注记；`verify_migration` 契约允许清单增补 `score-v2.schema.json`
+- [x] 回归：后端 `774 passed, 2 skipped`（契约子集 203）；前端 typecheck 0 / 单测 32 文件 176 / E2E 20 / build 成功；`verify_migration` PASS；MANIFEST/checksums/build-info 重建后 `verify_offline --no-smoke` PASS=8 WARN=1 FAIL=0
+- [x] 变更文档：`20261128_模块3_轨道重命名命令.md`（第二轮节）、`20261128_模块4_修复预览同拍失声.md`、`20261128_模块4_作曲交互细节改进.md`
+- [x] GN-004 第一轮交付前审查（警示放行 + 软阻断 S1「契约新增缺人类授权」+ 14 项观察；观察项已逐项处置，见 `summary.json` 的 `round_2.gn004`）
+- [x] 人类授权：ASK-20261128-02「批准保留」——授权 score-v2 2.1.0 `melody_name` 与 command-protocol 1.2.0 melody 语义
+- [x] GN-004 复审（ASK-20261128-02 裁决后执行）：警示放行，0 硬阻断 / 0 软阻断；N1–N4 已修正文字，N5（未提交的 11 个未纳管文件）留交付说明
+
+### H2. 第二轮真实用户流程（2026-11-28 下午）
+
+- [x] 更深剧本二轮实跑：4 和弦→auto 钢琴轨自动编排（12 events）→打击乐 manual 轨 2 鼓点→音量 80/独奏/静音→旋律音高/拍数/歌词→Esc/撤销/重做/Delete→循环+播放中改 BPM→校验→导出 MIDI→草稿库新建与切回→刷新恢复→英文切换（`frontend/e2e/probe-user-flow-2.probe.ts`）
+- [x] F7 刷新后自动恢复上次草稿（`lastDraft.ts` + `useRestoreLastDraft.ts`，提示「已恢复上次草稿」）
+- [x] F8 删除主旋律末音符前置守卫（`scoreGuards.isLastMelodyNote`，快捷键与检查器同守卫）
+- [x] F9 探针清理改为只删本次新建草稿（运行前基线差集），避免误删用户数据
+- [x] 回归：后端 `774 passed, 2 skipped`；前端 typecheck 0 / 单测 35 文件 188 / E2E 20 / build 成功；`verify_migration` PASS；`verify_offline --no-smoke` PASS=8 WARN=1 FAIL=0
+- [x] 变更文档：`20261128_模块4_刷新恢复草稿与末音符保护.md`；证据 `test_reports/ui_fix_20261128/flow2/`
+- [x] GN-004 交付前审查：警示放行（0 阻断 / 0 软阻断）；R1 StrictMode 恢复失效已修复并补测，R2/R3 补竞态与两调用点用例，R4–R8/R10 已对齐；R9（新增文件未提交）保留交付说明
+- [x] GN-004 复核（处置后，完整口径）：警示放行（0 阻断）；N1 台账脱表已并入表格、N2 补「多音符照常删除」面板用例；单测 35 文件 188

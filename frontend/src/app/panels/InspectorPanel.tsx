@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import { Panel } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { useComposerStore } from '@/stores/composerStore'
+import { useToastStore } from '@/stores/toastStore'
 import { useComposerCommands } from '@/features/compose/useComposerCommands'
 import { useSharedTransportOptional } from '@/features/compose/music/TransportProvider'
+import { isLastMelodyNote } from '@/features/compose/music/scoreGuards'
 import { InspectorEditor } from '@/features/compose/InspectorEditor'
 import type { ValidationState } from '@/features/compose/ValidationPanel'
 import type { CommandCall } from '@/features/compose/music/commands'
@@ -26,6 +28,7 @@ export function InspectorPanel() {
   const selectNote = useComposerStore((state) => state.selectNote)
   const commands = useComposerCommands()
   const transport = useSharedTransportOptional()
+  const notify = useToastStore((state) => state.notify)
   const [validation, setValidation] = useState<ValidationState>(EMPTY_VALIDATION)
 
   useEffect(() => {
@@ -59,7 +62,11 @@ export function InspectorPanel() {
   return (
     <Panel
       title={t('workspace.inspector')}
-      subtitle={selection.trackId === 'melody' ? t('compose.melodyTrack') : t('compose.selection')}
+      subtitle={
+        selection.trackId === 'melody'
+          ? score?.melody_name || t('compose.melodyTrack')
+          : t('compose.selection')
+      }
       contentClassName="flex flex-col gap-3 p-3"
     >
       <InspectorEditor
@@ -73,6 +80,10 @@ export function InspectorPanel() {
         }
         onSetLyric={(noteIndex, lyric) => void exec(buildSetLyricCommand(noteIndex, lyric))}
         onDeleteNote={(trackId, noteIndex) => {
+          if (isLastMelodyNote(score, trackId, noteIndex)) {
+            notify('warning', t('compose.keepOneMelodyNote'))
+            return
+          }
           void exec(buildDeleteNoteCommand(trackId, noteIndex))
           selectNote(trackId, null)
         }}

@@ -28,7 +28,6 @@ class ServerConfig:
             "http://127.0.0.1:3100",
             "http://localhost:5173",
             "http://127.0.0.1:5173",
-            "null",
         ]
     )
 
@@ -390,10 +389,21 @@ def _apply_env(settings: WorkstationSettings, environ: dict) -> None:
 _settings: Optional[WorkstationSettings] = None
 
 
+def _user_config_path() -> Optional[Path]:
+    """用户配置路径：`CXO_VWS_USER_CONFIG` 可覆盖（空串=跳过用户配置，供测试/受控部署使用）。"""
+    override = os.environ.get("CXO_VWS_USER_CONFIG")
+    if override is None:
+        return _USER_CONFIG_PATH
+    override = override.strip()
+    return Path(override) if override else None
+
+
 def load_settings() -> WorkstationSettings:
     settings = WorkstationSettings()
     _apply_file(settings, _read_json(_DEFAULT_CONFIG_PATH))
-    _apply_file(settings, _read_json(_USER_CONFIG_PATH))
+    user_path = _user_config_path()
+    if user_path is not None:
+        _apply_file(settings, _read_json(user_path))
     _apply_env(settings, dict(os.environ))
     return settings
 

@@ -1,13 +1,19 @@
 """离线包清单与构建元数据生成（Task 13）。
 
 职责（只读源码，只写清单/元数据文件）：
-  1. 默认：生成 `MANIFEST.sha256`（vendor + frontend/dist + 关键脚本）与
-     `checksums.sha256`（核心交付物）。
+  1. 默认：生成 `MANIFEST.sha256`（程序本体 + 离线物料 + 关键脚本）、
+     `checksums.sha256`（核心交付物）与 `vendor/wheelhouse-manifest.txt`
+     （wheel 版本锁 `name==version`，由 wheel 实体反推，禁止手写）。
   2. `--build-info`：生成 `frontend/build-info.json`（构建时间、git/版本、
      node/npm/vite、dist 逐文件 sha256 与整体指纹）。
   3. `--npm-cache-manifest`：生成 `vendor/npm-cache-manifest.json`
      （package-lock 哈希 + 缓存内 tarball 清单）。
   4. `--all`：以上全部。
+
+清单覆盖范围（P0-5）：`MANIFEST.sha256` 必须同时覆盖**程序本体**
+（`workstation/` / `contracts/` / `deploy/` / `desktop/{lib,renderer,scripts}/` /
+`frontend/src/`）与**离线物料**（`vendor/` / `frontend/dist/`），否则改动后端
+源码后 `tools/verify_offline.py` 仍会 PASS，交付介质被篡改不可发现。
 
 用法：
     .venv\\Scripts\\python.exe tools\\build_offline_manifest.py [--all]
@@ -33,9 +39,20 @@ MANIFEST_NAME = "MANIFEST.sha256"
 CHECKSUMS_NAME = "checksums.sha256"
 BUILD_INFO_NAME = "frontend/build-info.json"
 NPM_CACHE_MANIFEST_NAME = "vendor/npm-cache-manifest.json"
+WHEELHOUSE_LOCK_NAME = "vendor/wheelhouse-manifest.txt"
 
-# MANIFEST 覆盖范围：vendor + dist + 关键脚本/配置
-MANIFEST_TREES = ["vendor", "frontend/dist"]
+# MANIFEST 覆盖范围：程序本体（源码/契约/部署/桌面壳/前端源码）+ 离线物料 + 关键脚本
+MANIFEST_TREES = [
+    "workstation",
+    "contracts",
+    "deploy",
+    "desktop/lib",
+    "desktop/renderer",
+    "desktop/scripts",
+    "frontend/src",
+    "vendor",
+    "frontend/dist",
+]
 MANIFEST_FILES = [
     "start.bat",
     "install-offline.bat",
@@ -65,13 +82,26 @@ CHECKSUMS_FILES = [
 ]
 
 # 不参与哈希的文件（会随每次运行变化，或本身是清单）
-SKIP_SUFFIXES = {".log", ".pyc"}
-SKIP_DIR_NAMES = {"__pycache__", ".pytest_cache", ".mypy_cache"}
+SKIP_SUFFIXES = {".log", ".pyc", ".pyo", ".tmp", ".swp"}
+SKIP_DIR_NAMES = {
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".git",
+    ".venv",
+    "node_modules",
+    "test-results",
+}
+# 整树排除（可由网络重建的下载缓存 / 用户运行时数据，不进交付清单）
+# - data/：用户数据区（草稿/曲库/上传），随使用变化，不属交付介质
+# - vendor/engine-cache：引擎克隆探针缓存（约 1.7 GB），属开发期物料（P2-2 另案）
+# - vendor/npm-cache/_logs：npm 运行日志
+SKIP_TREE_PREFIXES = ("data/", "vendor/engine-cache", "vendor/npm-cache/_logs")
 SKIP_EXACT = {
     MANIFEST_NAME,
     CHECKSUMS_NAME,
     BUILD_INFO_NAME,
-    "vendor/npm-cache/_logs",
 }
 
 
@@ -100,25 +130,36 @@ def rel_posix(path: Path) -> str:
 
 
 def is_skipped(rel: str) -> bool:
-    """判断相对路径是否应从清单中排除。"""
+    """判断相对路径是否应从清单中排除（缓存/临时产物/整树排除项）。"""
     if rel in SKIP_EXACT:
+        return True
+    if rel.startswith(SKIP_TREE_PREFIXES):
         return True
     if Path(rel).suffix in SKIP_SUFFIXES:
         return True
     parts = rel.split("/")
     if any(part in SKIP_DIR_NAMES for part in parts):
         return True
-    return rel.startswith("vendor/npm-cache/_logs")
+    return False
 
 
 def walk(root: Path) -> list[Path]:
-    """递归列出 root 下的普通文件（跳过缓存/日志/清单自身）。"""
+    """递归列出 root 下的普通文件（跳过缓存/日志/清单自身）。
+
+    目录名与顺序统一处理：缓存目录在遍历前剪枝，最终结果按相对路径排序，
+    保证同一工作树两次生成字节一致。
+    """
     files: list[Path] = []
     if not root.is_dir():
         return files
     for current, dirs, names in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIR_NAMES]
-        for name in names:
+        dirs[:] = sorted(
+            d
+            for d in dirs
+            if d not in SKIP_DIR_NAMES
+            and not rel_posix(Path(current) / d).startswith(SKIP_TREE_PREFIXES)
+        )
+        for name in sorted(names):
             path = Path(current) / name
             rel = rel_posix(path)
             if is_skipped(rel):
@@ -143,6 +184,48 @@ def write_manifest(rel_name: str, items: list[tuple[str, Path]]) -> int:
     """写入 `<sha256>  <relpath>` 清单（LF、UTF-8 无 BOM），返回条目数。"""
     lines = [f"{sha256_file(path)}  {rel}" for rel, path in items]
     target = PROJECT_ROOT / rel_name
+    with open(target, "w", encoding="utf-8", newline="\n") as fp:
+        fp.write("\n".join(lines) + ("\n" if lines else ""))
+    return len(lines)
+
+
+def parse_wheel_filename(filename: str) -> tuple[str, str]:
+    """解析 PEP 427 wheel 文件名 → (PEP 503 归一化分发名, 版本)。
+
+    `pydantic_core-2.50.2-cp313-cp313-win_amd64.whl` → `("pydantic-core", "2.50.2")`。
+    分发名本身可能含 `-`，故以「首个以数字开头的段」作为版本起点，
+    避免把 build tag 或 python tag 误当版本。
+    """
+    stem = filename[:-4] if filename.endswith(".whl") else filename
+    segments = stem.split("-")
+    name_parts: list[str] = []
+    for segment in segments:
+        if segment and segment[0].isdigit():
+            break
+        name_parts.append(segment)
+    name = re.sub(r"[-_.]+", "-", "-".join(name_parts)).lower()
+    rest = segments[len(name_parts) :]
+    return name, (rest[0] if rest else "")
+
+
+def wheelhouse_lock_entries() -> list[tuple[str, str]]:
+    """vendor/wheelhouse/*.whl 的 (归一化名, 版本) 列表，按名字升序。"""
+    wheel_dir = PROJECT_ROOT / "vendor" / "wheelhouse"
+    if not wheel_dir.is_dir():
+        return []
+    return sorted(parse_wheel_filename(path.name) for path in wheel_dir.glob("*.whl"))
+
+
+def write_wheelhouse_lock() -> int:
+    """由 wheel 实体生成版本锁 `name==version`（单一真相源，禁止手写）。
+
+    该锁是 `tools/verify_offline.py` 校验「wheel 版本 == 锁」的基准：锁与介质
+    由同一次生成写入，此后任何 wheel 被替换/新增/删除都会在校验时 FAIL。
+    """
+    entries = wheelhouse_lock_entries()
+    lines = [f"{name}=={version}" for name, version in entries]
+    target = PROJECT_ROOT / WHEELHOUSE_LOCK_NAME
+    target.parent.mkdir(parents=True, exist_ok=True)
     with open(target, "w", encoding="utf-8", newline="\n") as fp:
         fp.write("\n".join(lines) + ("\n" if lines else ""))
     return len(lines)
@@ -362,6 +445,9 @@ def main() -> int:
         )
 
     if do_all:
+        # 顺序敏感：版本锁先写，两份清单后写（checksums 收录版本锁的哈希）
+        count = write_wheelhouse_lock()
+        print(f"[{stamp}] [INFO] 写入 {WHEELHOUSE_LOCK_NAME}（{count} 条 name==version）")
         count = write_manifest(MANIFEST_NAME, collect(MANIFEST_TREES, MANIFEST_FILES))
         print(f"[{stamp}] [INFO] 写入 {MANIFEST_NAME}（{count} 条）")
         count = write_manifest(CHECKSUMS_NAME, collect(CHECKSUMS_TREES, CHECKSUMS_FILES))

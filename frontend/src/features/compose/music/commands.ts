@@ -65,7 +65,8 @@ export function shouldAcceptVersion(current: number, incoming: number | undefine
   return !isStaleVersion(current, incoming)
 }
 
-function isPlaceholderMelody(melody: ScoreNote[]): boolean {
+/** 空白草稿的占位旋律（单个 C4 全音符、无歌词）；首次 add_note 会被替换 */
+export function isPlaceholderMelody(melody: ScoreNote[]): boolean {
   return (
     melody.length === 1 &&
     melody[0].pitch === 'C4' &&
@@ -174,6 +175,11 @@ export function buildSetInstrumentCommand(trackId: string, program: number): Com
 
 export function buildSetModeCommand(trackId: string, mode: 'auto' | 'manual'): CommandCall {
   return { command: 'set_track_mode', args: { track_id: trackId, mode } }
+}
+
+/** 修改草稿 BPM（走带 BPM 与草稿统一，幂等：相同值=空操作） */
+export function buildSetBpmCommand(bpm: number): CommandCall {
+  return { command: 'set_bpm', args: { bpm } }
 }
 
 export function buildRenameTrackCommand(trackId: string, name: string): CommandCall {

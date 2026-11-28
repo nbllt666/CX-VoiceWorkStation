@@ -297,6 +297,7 @@ export function SongLibrary({
                   <span className="text-[10px] text-muted">{t('compose.export')}</span>
                   <ExportMenu
                     mp3Available={mp3Available}
+                    allowAudio
                     busyFormat={busyFormat}
                     compact
                     onExport={(format) => onExport(detail.song_id, format)}

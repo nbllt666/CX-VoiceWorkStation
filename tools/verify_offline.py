@@ -2,10 +2,12 @@
 
 硬校验（任一失败则退出码 1）：
   1. 离线物料结构完整（wheelhouse / npm-cache / dist / build-info / 两份 sha256 清单）
-  2. `MANIFEST.sha256` 逐条存在性与 sha256 一致
+  2. `MANIFEST.sha256` 逐条存在性与 sha256 一致，且**必须覆盖程序本体**
+     （`workstation/` / `contracts/` / `deploy/` / `desktop/lib/` / `frontend/src/`）
   3. `checksums.sha256` 逐条存在性与 sha256 一致
   4. `frontend/dist` 与 `frontend/build-info.json` 逐文件哈希一致且无多余/缺失文件
-  5. wheelhouse 能覆盖 `requirements.txt` 全部要求
+  5. wheelhouse 与 `requirements.txt`、`vendor/wheelhouse-manifest.txt`（版本锁）
+     及清单哈希**三级一致**：名字覆盖 → 版本满足约束 → 版本 == 锁 → sha256 相符
   6. npm 缓存清单有效（package-lock 哈希一致、tarball 均在缓存索引中）
   7. 前端产物无未登记外链（html 禁止外链；js/css 的 CDN 域名须在
      `vendor/offline-exceptions.json` 登记，登记项降级为 WARN）
@@ -39,10 +41,21 @@ from build_offline_manifest import (  # noqa: E402
     MANIFEST_NAME,
     NPM_CACHE_MANIFEST_NAME,
     PROJECT_ROOT,
+    WHEELHOUSE_LOCK_NAME,
+    parse_wheel_filename,
     sha256_file,
 )
 
 EXCEPTIONS_NAME = "vendor/offline-exceptions.json"
+
+# MANIFEST.sha256 必须覆盖的程序本体目录（P0-5：缺失即交付篡改不可发现）
+REQUIRED_MANIFEST_PREFIXES = (
+    "workstation/",
+    "contracts/",
+    "deploy/",
+    "desktop/lib/",
+    "frontend/src/",
+)
 
 # 运行时按 CDN 拉取资源的常见域名（命中即需登记豁免）
 CDN_DOMAINS = {
@@ -80,37 +93,89 @@ def canonical(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def wheel_dist_name(path: Path) -> str:
-    """从 wheel 文件名解析分发名（首个以数字开头的段之前即名称）。"""
-    segments = path.name.split("-")
-    name_parts: list[str] = []
-    for segment in segments:
-        if segment and segment[0].isdigit():
-            break
-        name_parts.append(segment)
-    return canonical("-".join(name_parts))
+def parse_requirement_specs(path: Path) -> dict[str, list[str]]:
+    """解析 requirements.txt → {PEP 503 分发名: [版本约束, ...]}（保留约束）。
 
-
-def parse_requirements(path: Path) -> list[str]:
-    """解析 requirements.txt 的分发名（忽略注释、选项与行内标记）。"""
-    names: list[str] = []
+    只跳过注释、pip 选项（`-r`/`--index-url` 等）与环境标记（`; python_version`），
+    保留 `>=`/`~=`/`==` 等版本约束，供 `name==version` 一致性校验使用。
+    """
+    specs: dict[str, list[str]] = {}
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.split("#", 1)[0].strip()
         if not line or line.startswith("-"):
             continue
-        line = line.split(";", 1)[0].split("[", 1)[0].strip()
+        line = line.split(";", 1)[0].strip()
         match = REQ_NAME_RE.match(line)
-        if match:
-            names.append(canonical(match.group(0)))
-    return names
+        if not match:
+            continue
+        name = canonical(match.group(0))
+        rest = line[match.end() :].strip()
+        if rest.startswith("["):  # extras，如 coverage[toml]>=6
+            rest = rest.split("]", 1)[1].strip() if "]" in rest else ""
+        constraints = [item.strip() for item in rest.split(",") if item.strip()]
+        specs.setdefault(name, []).extend(constraints)
+    return specs
 
 
-def verify_manifest(rel_name: str) -> None:
-    """校验一份 `<sha256>  <path>` 清单：路径存在且哈希一致。"""
+def _version_parts(text: str) -> list[str]:
+    """版本号切分为可比较段（`.`/`-`/`_`/`+` 作分隔）。"""
+    return [part for part in re.split(r"[._\-+]", text) if part]
+
+
+def compare_versions(left: str, right: str) -> int:
+    """轻量 PEP 440 子集比较：返回 -1/0/1。
+
+    仅覆盖本仓库依赖声明的形态（数字段 + 少量字母段）；pre/post 标记不参与
+    排序语义，仅按「数字段优先于字母段，逐段比较」近似。
+    """
+    left_parts, right_parts = _version_parts(left), _version_parts(right)
+    for a, b in zip(left_parts, right_parts):
+        if a.isdigit() and b.isdigit():
+            if int(a) != int(b):
+                return -1 if int(a) < int(b) else 1
+        elif a.isdigit() != b.isdigit():
+            return 1 if a.isdigit() else -1
+        elif a != b:
+            return -1 if a < b else 1
+    if len(left_parts) == len(right_parts):
+        return 0
+    return -1 if len(left_parts) < len(right_parts) else 1
+
+
+def specifier_satisfied(version: str, constraint: str) -> bool:
+    """判断版本是否满足单条约束（支持 `==`/`!=`/`>=`/`<=`/`>`/`<`/`~=`）。"""
+    match = re.match(r"^(===|==|!=|>=|<=|~=|>|<)\s*(.+)$", constraint.strip())
+    if not match:
+        return True  # 直链/URL 等非常规约束不在此处阻断
+    operator, target = match.group(1), match.group(2).strip().rstrip("*")
+    if not target:
+        return True
+    result = compare_versions(version, target)
+    if operator in ("==", "==="):
+        return result == 0
+    if operator == "!=":
+        return result != 0
+    if operator == ">=":
+        return result >= 0
+    if operator == "<=":
+        return result <= 0
+    if operator == ">":
+        return result > 0
+    if operator == "<":
+        return result < 0
+    return result >= 0  # ~= 兼容释放：本项目仅用下限语义，按 >= 近似
+
+
+def verify_manifest(rel_name: str) -> dict[str, str]:
+    """校验一份 `<sha256>  <path>` 清单：路径存在且哈希一致。
+
+    返回清单登记的 {相对路径: sha256}，供后续校验复用（避免重复读盘）。
+    """
     target = PROJECT_ROOT / rel_name
+    declared: dict[str, str] = {}
     if not target.is_file():
         log("FAIL", f"{rel_name} 存在性", "文件缺失，请先运行 tools/build_offline_manifest.py")
-        return
+        return declared
     missing: list[str] = []
     mismatched: list[str] = []
     total = 0
@@ -124,6 +189,7 @@ def verify_manifest(rel_name: str) -> None:
             continue
         digest, rel = parts[0], parts[1].strip()
         total += 1
+        declared[rel] = digest
         path = PROJECT_ROOT / rel
         if not path.is_file():
             missing.append(rel)
@@ -135,6 +201,37 @@ def verify_manifest(rel_name: str) -> None:
         log("FAIL", f"{rel_name} 校验", f"{detail}；示例: {', '.join(sample)}")
     else:
         log("PASS", f"{rel_name} 校验", f"{total} 条全部一致")
+    return declared
+
+
+def verify_manifest_scope(declared: dict[str, str]) -> None:
+    """反向断言：清单必须覆盖程序本体（P0-5）。
+
+    单向校验（清单 → 磁盘）无法发现「清单本就少写了一类目录」，因此这里对
+    关键源码目录做存在性断言：任一目录 0 条目即视为交付完整性问题。
+    """
+    if not declared:
+        log("FAIL", "清单覆盖范围", f"{MANIFEST_NAME} 无可解析条目")
+        return
+    entries = list(declared)
+    missing = [
+        prefix
+        for prefix in REQUIRED_MANIFEST_PREFIXES
+        if not any(entry.startswith(prefix) for entry in entries)
+    ]
+    if missing:
+        log(
+            "FAIL",
+            "清单覆盖范围",
+            f"未覆盖核心代码目录: {', '.join(missing)}"
+            f"（请重跑 tools/build_offline_manifest.py 重新生成清单）",
+        )
+        return
+    counts = "，".join(
+        f"{prefix.rstrip('/')}={sum(1 for entry in entries if entry.startswith(prefix))}"
+        for prefix in REQUIRED_MANIFEST_PREFIXES
+    )
+    log("PASS", "清单覆盖范围", f"{len(entries)} 条；{counts}")
 
 
 def verify_dist_vs_build_info() -> dict | None:
@@ -189,10 +286,19 @@ def verify_dist_vs_build_info() -> dict | None:
     return info
 
 
-def verify_requirements_coverage() -> None:
-    """校验 wheelhouse 覆盖 requirements.txt 的全部要求。"""
+def verify_requirements_coverage(digests: dict[str, str]) -> None:
+    """校验 wheelhouse 与 requirements / 版本锁 / 清单哈希四级一致。
+
+    1. 名字覆盖：requirements 的每个分发名都必须有 wheel
+    2. 版本约束：wheel 版本必须满足 requirements 声明的约束（如 `>=4.0`）
+    3. 版本锁：wheel 的 `name`/`version` 必须与 `vendor/wheelhouse-manifest.txt` 一致
+    4. 内容哈希：wheel 的 sha256 必须与 `checksums.sha256` 登记一致
+
+    任一不一致即 FAIL——同名换版本、同名换内容、新增/删除 wheel 都必须被发现。
+    """
     req_path = PROJECT_ROOT / "requirements.txt"
     wheel_dir = PROJECT_ROOT / "vendor" / "wheelhouse"
+    lock_path = PROJECT_ROOT / WHEELHOUSE_LOCK_NAME
     if not req_path.is_file():
         log("FAIL", "requirements.txt", "文件缺失")
         return
@@ -203,20 +309,74 @@ def verify_requirements_coverage() -> None:
     if not wheels:
         log("FAIL", "wheelhouse", "vendor/wheelhouse 内无 wheel 文件")
         return
-    available = {wheel_dist_name(p) for p in wheels}
-    required = parse_requirements(req_path)
-    uncovered = [name for name in required if name not in available]
-    if uncovered:
+    if not lock_path.is_file():
         log(
             "FAIL",
-            "wheelhouse 覆盖 requirements",
-            f"{len(uncovered)}/{len(required)} 未覆盖: {', '.join(uncovered)}",
+            "wheelhouse 版本锁",
+            f"{WHEELHOUSE_LOCK_NAME} 缺失，无法校验 name==version"
+            "（重跑 tools/build_offline_manifest.py 生成）",
+        )
+        return
+
+    lock: dict[str, str] = {}
+    for raw in lock_path.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line or "==" not in line:
+            continue
+        name, version = line.split("==", 1)
+        lock[canonical(name.strip())] = version.strip()
+
+    available: dict[str, list[tuple[str, Path]]] = {}
+    for path in wheels:
+        name, version = parse_wheel_filename(path.name)
+        available.setdefault(name, []).append((version, path))
+
+    required = parse_requirement_specs(req_path)
+    problems: list[str] = []
+
+    uncovered = [name for name in required if name not in available]
+    if uncovered:
+        problems.append(f"{len(uncovered)}/{len(required)} 项要求无 wheel: {', '.join(uncovered)}")
+
+    for name, constraints in required.items():
+        for version, path in available.get(name, []):
+            for constraint in constraints:
+                if not specifier_satisfied(version, constraint):
+                    problems.append(f"{name} {version} 不满足约束 {constraint}（{path.name}）")
+
+    for name, entries in available.items():
+        locked = lock.get(name)
+        if locked is None:
+            problems.append(f"{name} 未登记于 {WHEELHOUSE_LOCK_NAME}（{entries[0][1].name}）")
+            continue
+        for version, path in entries:
+            if version != locked:
+                problems.append(f"{name} wheel 版本 {version} ≠ 版本锁 {locked}（{path.name}）")
+
+    for name, locked in lock.items():
+        if name not in available:
+            problems.append(f"版本锁登记 {name}=={locked} 但 wheelhouse 无对应 wheel")
+
+    for path in wheels:
+        rel = (Path("vendor") / "wheelhouse" / path.name).as_posix()
+        recorded = digests.get(rel)
+        if recorded is None:
+            problems.append(f"{path.name} 未登记于 {CHECKSUMS_NAME}")
+        elif recorded != sha256_file(path):
+            problems.append(f"{path.name} sha256 与 {CHECKSUMS_NAME} 不符")
+
+    if problems:
+        log(
+            "FAIL",
+            "wheelhouse name==version+哈希",
+            f"{len(problems)} 项不符（要求={len(required)} wheel={len(wheels)} 锁={len(lock)}）"
+            f"；示例: " + "；".join(problems[:4]),
         )
     else:
         log(
             "PASS",
-            "wheelhouse 覆盖 requirements",
-            f"{len(required)} 项要求全部有 wheel（wheel 总数 {len(wheels)}）",
+            "wheelhouse name==version+哈希",
+            f"{len(required)} 项要求 / {len(wheels)} 个 wheel / {len(lock)} 条版本锁 全一致且 sha256 匹配",
         )
 
 
@@ -524,10 +684,11 @@ def main() -> int:
     log("INFO", "verify_offline 开始", f"root={PROJECT_ROOT}")
 
     if verify_structure():
-        verify_manifest(MANIFEST_NAME)
-        verify_manifest(CHECKSUMS_NAME)
+        manifest_digests = verify_manifest(MANIFEST_NAME)
+        checksums_digests = verify_manifest(CHECKSUMS_NAME)
+        verify_manifest_scope(manifest_digests)
         info = verify_dist_vs_build_info()
-        verify_requirements_coverage()
+        verify_requirements_coverage(checksums_digests)
         verify_npm_cache()
         verify_external_links()
         verify_python_runtime()

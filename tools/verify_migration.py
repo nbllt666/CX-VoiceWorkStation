@@ -2,7 +2,13 @@
 
 用法：
     python tools/verify_migration.py [--contracts] [--source PATH]
-退出码 0 = 全部通过。
+退出码 0 = 全部通过；1 = 存在差异；2 = 参数/工具自身错误。
+
+降级口径（不阻断）：
+  - 源目录不存在 → `[WARN]` 跳过逐文件比对，仍执行契约校验与断链扫描
+  - 源契约目录不存在 → `[WARN]` 跳过契约比对
+  （离开开发机后不再 `exit 2`，"后端不可验"由 `tools/verify_offline.py` 的
+   `MANIFEST.sha256` 源码覆盖承接）
 """
 from __future__ import annotations
 
@@ -36,76 +42,64 @@ FORBIDDEN_PATTERNS = [
     '_BASE_DIR.parent / "DiffSinger"',
 ]
 
-# 迁移阶段有意修改的文件（spec §4 Impact 已列明）；内容允许与源不同
-# T2（共享工具注册表）追加：
-# - workstation/services/cxfc_registration.py 改为直接复用 protocols/tool_registry 载荷
-# - tools/verify_migration.py 自身随 T2 更新（本文件为校验工具，需在清单内自豁免）
-# T10（音频工程后端）追加：
-# - workstation/api/audio_files.py 新增 projects 类别（data/projects 受控目录）
-# T12（事件流/草稿水合并行分支）追加：
-# - workstation/api/music.py、workstation/services/song_pipeline.py 接入事件发布
-# T5（SVC API/流水线/工具面接入，spec add-seedvc-yingmusic-engines-and-desktop-distribution）追加：
-# - workstation/api/{sovits_svc,duet}.py、workstation/services/{song_pipeline,duet_pipeline}.py
-# - tests/{test_contract_alignment,test_song_pipeline,test_duet_pipeline}.py 随统一注册表接线更新
-# T5（桌面秒开，spec fix-engine-install-library-conflict-compose-ui）追加：
-# - workstation/music/musicxml_import.py：music21 改为惰性导入，避免冷启动阻塞 HTTP 就绪
-# - workstation/services/cxfc_registration.py：CXFC 注册/心跳改为后台任务（见上方同名条目）
-MODIFIED_ALLOWLIST = {
-    "start.bat",
-    "tests/test_config.py",
-    "tests/test_inventory.py",
-    "tests/test_score.py",
-    "tests/test_music_api.py",
-    "tests/test_contract_alignment.py",
-    "tests/test_song_pipeline.py",
-    "tests/test_duet_pipeline.py",
-    "workstation/config.py",
-    "workstation/api/cxfc_plugin.py",
-    "workstation/api/audio_files.py",
-    "workstation/api/sovits_svc.py",
-    "workstation/api/duet.py",
-    "workstation/api/music.py",
-    "workstation/services/song_pipeline.py",
-    "workstation/services/duet_pipeline.py",
-    "workstation/services/cxfc_registration.py",
-    "workstation/music/draft_registry.py",
-    "workstation/music/inventory.py",
-    "workstation/music/musicxml_import.py",
-    "workstation/main.py",
-    "workstation/music/score.py",
-    "tools/verify_migration.py",
-    "AGENTS.md",
-    "requirements.txt",
-    "Dockerfile",
-    ".dockerignore",
-    "workstation/api/audio_files.py",
-    "workstation/api/music.py",
-    "workstation/services/song_pipeline.py",
-    "workstation/services/duet_pipeline.py",
-    "workstation/api/duet.py",
-    "workstation/protocols/tool_registry.py",
-    "workstation/services/cxfc_registration.py",
-    "workstation/api/voice_refs.py",
-    "workstation/api/svc.py",
-    "workstation/api/sovits_svc.py",
-    "workstation/services/vocal_analysis.py",
-    "tests/test_contract_alignment.py",
-    "tests/test_song_pipeline.py",
-    "tests/test_duet_pipeline.py",
-    "tests/test_protocol_contract.py",
-    "tests/test_config_contract.py",
-    # 草稿提交用例隔离 music.songs_dir，避免全量回归污染仓库 data/songs
-    "tests/test_draft_registry.py",
-    # 契约 1.1.0（s0601，2026-11-28）：新增 rename_track → 工具描述与快照、插件断言、根 README 计数同步
-    "tests/test_cxfc_plugin.py",
-    "tests/fixtures/cxfc_core_tools_snapshot.json",
-    "README.md",
+# 迁移阶段有意修改的文件（spec §4 Impact 已列明）；内容允许与源不同。
+# 🔴 本表为**显式白名单**：只允许登记「路径 → 理由」，禁止无理由的纯路径豁免；
+#    每条理由必须指向具体的 spec / 契约变更单，便于审查时逐条复核。
+#    新增条目前请先确认：该差异是否真的经过人类裁决（否则应修代码而不是加白名单）。
+MODIFIED_ALLOWLIST: dict[str, str] = {
+    # —— 启动/交付脚本 ——
+    "start.bat": "Task 13 离线安装：解释器探测链与 wheelhouse/venv 路径改造",
+    # —— 契约与规则锚点 ——
+    "AGENTS.md": "模块级规则载体，随 spec/契约变更追加变更注记",
+    "README.md": "用户向入口锚点，随模块清单与计数变更同步",
+    "requirements.txt": "依赖声明补齐 mcp/referencing/python-multipart 等运行时依赖",
+    "Dockerfile": "容器化路径：pip 源、单 worker、不 COPY engines（Dockerfile 注释已说明）",
+    ".dockerignore": "与 Dockerfile 的 COPY 清单逐条对齐，避免 COPY 被 ignore 的路径",
+    # —— 后端：配置与装配 ——
+    "workstation/config.py": "配置三段合并（default/config.json/环境变量）+ 新增 svc/voice_library/desktop/updater/enginepack 段",
+    "workstation/main.py": "路由与中间件装配：/ui 托管、/mcp、CXFC、svc 安装 API",
+    # —— 后端：契约实现 ——
+    "workstation/music/score.py": "歌谱 v1→v2 迁移 + melody_name（score-v2 2.1.0）",
+    "workstation/music/inventory.py": "music-inventory 契约落位（乐器与鼓键枚举）",
+    "workstation/music/draft_registry.py": "T12 草稿命令总线：rename_track/set_bpm、undo/redo、原子落盘",
+    "workstation/music/musicxml_import.py": "T5 桌面秒开：music21 改惰性导入，避免冷启动阻塞 HTTP 就绪",
+    # —— 后端：服务与流水线 ——
+    "workstation/services/song_pipeline.py": "T12 事件流接入 + T5 统一工具注册表 + 曲库读时归一",
+    "workstation/services/duet_pipeline.py": "T5 六阶段 duet 流水线（separate→split→analyze→svc→mix）",
+    "workstation/services/cxfc_registration.py": "T2 复用 tool_registry 载荷；T5 注册/心跳改后台任务",
+    "workstation/services/vocal_analysis.py": "音域分析/自动升降 key（enhance-cover-pitch-analysis-duet）",
+    # —— 后端：API 层 ——
+    "workstation/api/cxfc_plugin.py": "CXFC 工具面随契约 1.1.0~1.3.0 演进（21/22 命令、工具描述）",
+    "workstation/api/audio_files.py": "T10 新增 projects 类别（data/projects 受控目录）",
+    "workstation/api/sovits_svc.py": "T5 SVC 多引擎（seedvc/yingmusic）接入与兼容别名",
+    "workstation/api/duet.py": "T5 双人合唱端点（/api/duet/*）",
+    "workstation/api/music.py": "T12 事件发布接入 + 歌谱 v2 字段透传",
+    "workstation/api/svc.py": "SVC 服务态 API（引擎列表/在线安装/推理）",
+    "workstation/api/voice_refs.py": "音色引用 CRUD（voice-ref 契约 1.0.0）",
+    "workstation/protocols/tool_registry.py": "T2 统一工具注册表（18 工具、svc 3 action、21/22 命令描述）",
+    # —— 测试与夹具 ——
+    "tests/test_config.py": "配置新增段与路径归一化的断言更新",
+    "tests/test_inventory.py": "music-inventory 契约落位后的枚举断言",
+    "tests/test_score.py": "歌谱 v2 契约演进（accompaniment_tracks/melody_name）",
+    "tests/test_music_api.py": "歌谱 REST 端点随 v2 契约与草稿注册表调整",
+    "tests/test_contract_alignment.py": "T2 统一注册表 + 契约 1.1.0/1.2.0/2.1.0 快照对齐",
+    "tests/test_song_pipeline.py": "T12 事件流 + T5 注册表接线后的用例更新",
+    "tests/test_duet_pipeline.py": "T5 duet 流水线接入统一注册表后的用例更新",
+    "tests/test_protocol_contract.py": "协议契约（voicews_protocols.pyi 1.1.0）签名对齐",
+    "tests/test_config_contract.py": "配置契约 1.2.0 字段对齐",
+    "tests/test_draft_registry.py": "用例隔离 music.songs_dir，避免全量回归污染 data/songs",
+    "tests/test_cxfc_plugin.py": "契约 1.1.0 rename_track → 工具描述与快照断言",
+    "tests/fixtures/cxfc_core_tools_snapshot.json": "契约 1.1.0/1.3.0 后按当前定义重生成的工具快照",
+    # —— 校验工具自身 ——
+    "tools/verify_migration.py": "校验工具自身：豁免清单结构升级时需要豁免本文件",
 }
 
 # 契约文件允许与源契约不同的清单（s0601 变更；默认空 = 冻结后不应有任何差异）
 CONTRACT_MODIFIED_ALLOWLIST = {
     # 1.1.0 MINOR：新增第 21 命令 rename_track（只增不改）
     "command-protocol.schema.json",
+    # 2.1.0 MINOR：新增可选 melody_name（只增不改）
+    "score-v2.schema.json",
 }
 
 # 契约「仅允许尾部追加」清单：正文必须与源契约逐字节一致，仅可在标记段之后新增。
@@ -231,6 +225,17 @@ def check_disconnect() -> list[str]:
     return problems
 
 
+def validate_allowlist() -> list[str]:
+    """白名单自检：每条必须有非空理由（禁止纯路径豁免）。"""
+    problems: list[str] = []
+    for rel, reason in MODIFIED_ALLOWLIST.items():
+        if not isinstance(reason, str) or not reason.strip():
+            problems.append(f"豁免清单条目缺少理由: {rel}")
+        if not (PROJECT_ROOT / rel).exists():
+            problems.append(f"豁免清单条目在本仓库不存在（疑似失效）: {rel}")
+    return problems
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--contracts", action="store_true", help="只校验契约 MD5")
@@ -238,14 +243,24 @@ def main() -> int:
     args = parser.parse_args()
 
     problems: list[str] = []
+    problems.extend(validate_allowlist())
+
     if args.contracts:
-        problems.extend(check_contracts(SOURCE_CONTRACTS, PROJECT_ROOT / "contracts"))
+        if not SOURCE_CONTRACTS.is_dir():
+            print(f"[WARN] 源契约目录不存在，跳过契约比对（不阻断，非开发机环境）: {SOURCE_CONTRACTS}")
+        else:
+            problems.extend(check_contracts(SOURCE_CONTRACTS, PROJECT_ROOT / "contracts"))
     else:
-        if not args.source.is_dir():
-            print(f"[ERROR] 源目录不存在: {args.source}")
-            return 2
-        problems.extend(check_copy(args.source, PROJECT_ROOT))
-        problems.extend(check_contracts(SOURCE_CONTRACTS, PROJECT_ROOT / "contracts"))
+        if args.source.is_dir():
+            problems.extend(check_copy(args.source, PROJECT_ROOT))
+        else:
+            print(
+                f"[WARN] 源目录不存在，跳过逐文件比对（降级为契约校验 + 断链扫描）: {args.source}"
+            )
+        if SOURCE_CONTRACTS.is_dir():
+            problems.extend(check_contracts(SOURCE_CONTRACTS, PROJECT_ROOT / "contracts"))
+        else:
+            print(f"[WARN] 源契约目录不存在，跳过契约比对（不阻断）: {SOURCE_CONTRACTS}")
         problems.extend(check_disconnect())
 
     if problems:
@@ -253,7 +268,9 @@ def main() -> int:
             print(f"[ERROR] {item}")
         print(f"[ERROR] 共 {len(problems)} 项不通过")
         return 1
-    print("[INFO] verify_migration PASS")
+    print(
+        f"[INFO] verify_migration PASS（豁免清单 {len(MODIFIED_ALLOWLIST)} 条，均含理由）"
+    )
     return 0
 
 

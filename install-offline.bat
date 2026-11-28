@@ -11,6 +11,8 @@ echo [信息] 项目根：%ROOT%
 echo.
 
 REM ---------- 1. 解释器探测：vendor 运行时 -> py -3.13 -> CX-O py311 -> 全局 python ----------
+REM 所有分支都落到「真实可执行文件路径」，后续一律以 "%PYEXE%" 引号形式调用，
+REM 避免安装路径含空格（C:\Program Files\...）或 & 时被截断。
 set "PYEXE="
 if exist "%ROOT%vendor\python-3.13\python.exe" (
     set "PYEXE=%ROOT%vendor\python-3.13\python.exe"
@@ -19,38 +21,58 @@ if exist "%ROOT%vendor\python-3.13\python.exe" (
 )
 
 py -3.13 --version > nul 2>&1
-if not errorlevel 1 (
-    set "PYEXE=py -3.13"
-    echo [信息] 使用 py -3.13
+if not errorlevel 1 goto :resolve_py_launcher
+goto :try_cxo_py311
+
+:resolve_py_launcher
+REM py 启动器本身是「命令 + 参数」，不能带引号调用；解析成真实路径后统一加引号
+set "PYEXE="
+for /f "delims=" %%i in ('py -3.13 -c "import sys;print(sys.executable)"') do set "PYEXE=%%i"
+if exist "%PYEXE%" (
+    echo [信息] 使用 py -3.13（%PYEXE%）
     goto :check_python
 )
+echo [警告] py -3.13 可执行文件路径解析失败，继续尝试后续回退
+goto :try_cxo_py311
 
+:try_cxo_py311
 if exist "C:\CX-O\py311\Scripts\python.exe" (
     set "PYEXE=C:\CX-O\py311\Scripts\python.exe"
-    echo [警告] 未找到 vendor 运行时，回退 C:\CX-O\py311（该 venv 依赖 Anaconda，不可移植）
+    echo [警告] 回退 C:\CX-O\py311（该 venv 依赖 Anaconda，不可移植）
     goto :check_python
 )
-
 python --version > nul 2>&1
 if not errorlevel 1 (
     set "PYEXE=python"
-    echo [警告] 未找到 vendor 运行时与 py -3.13，回退全局 python
+    echo [警告] 回退全局 python
     goto :check_python
 )
-
 echo [错误] 未找到任何 Python 解释器。请安装 CPython 3.13（见 vendor\python-3.13\README.md）。
 goto :fail
 
 :check_python
-%PYEXE% -c "import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 13) else 1)" > nul 2>&1
+"%PYEXE%" -c "import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 13) else 1)" > nul 2>&1
 if errorlevel 1 (
     echo [错误] 解释器版本不是 3.13，vendor\wheelhouse 内的 cp313 wheel 无法安装。
-    %PYEXE% --version
+    "%PYEXE%" --version
     goto :fail
 )
 echo [信息] Python 版本校验通过（3.13 系列）
 
-REM ---------- 2. 优先使用 vendor 运行时（依赖已预装） ----------
+REM ---------- 2. 安装前介质自检（先验后装：校验不过就绝不写运行时） ----------
+:verify_media
+echo [信息] 介质自检（安装前）：tools\verify_offline.py --no-smoke（约需 1-3 分钟）
+"%PYEXE%" "%ROOT%tools\verify_offline.py" --no-smoke
+if errorlevel 1 (
+    echo [错误] 介质自检未通过，已中止安装：.venv 与 node_modules 均未被写入。
+    echo [提示] 上方 FAIL 项即具体原因（缺失/哈希不符/版本锁不符均可能）。
+    echo [提示] 若刚改过源码或依赖，请在可信环境重跑清单生成后重试：
+    echo        "%PYEXE%" "%ROOT%tools\build_offline_manifest.py"
+    goto :fail
+)
+echo [信息] 介质自检通过
+
+REM ---------- 3. 运行时选择：vendor 运行时（依赖已预装） -> 既有 .venv -> 新建 .venv ----------
 set "PYRUN="
 if exist "%ROOT%vendor\python-3.13\python.exe" (
     "%ROOT%vendor\python-3.13\python.exe" -c "import fastapi, uvicorn, music21, librosa, soundfile" > nul 2>&1
@@ -68,7 +90,7 @@ if exist "%ROOT%.venv\Scripts\python.exe" (
 )
 
 echo [信息] 创建 .venv ...
-%PYEXE% -m venv "%ROOT%.venv"
+"%PYEXE%" -m venv "%ROOT%.venv"
 if errorlevel 1 (
     echo [错误] 创建 .venv 失败（嵌入式发行版可能不含 venv 模块，请改用完整安装器）。
     goto :fail
@@ -76,7 +98,7 @@ if errorlevel 1 (
 set "PYRUN=%ROOT%.venv\Scripts\python.exe"
 
 :install_python
-REM ---------- 3. 离线安装 Python 依赖 ----------
+REM ---------- 4. 离线安装 Python 依赖 ----------
 echo [信息] 离线安装 Python 依赖（--no-index --find-links vendor\wheelhouse）...
 "%PYRUN%" -m pip install --no-index --find-links "%ROOT%vendor\wheelhouse" -r "%ROOT%requirements.txt" --disable-pip-version-check
 if errorlevel 1 (
@@ -88,12 +110,12 @@ echo [信息] Python 依赖安装完成
 
 :install_frontend
 
-REM ---------- 4. 离线安装前端依赖 ----------
+REM ---------- 5. 离线安装前端依赖 ----------
 echo [信息] 检查 npm ...
 call npm --version > nul 2>&1
 if errorlevel 1 (
     echo [警告] 未找到 npm，跳过前端依赖安装（前端 dist 已入仓，仍可运行）。
-    goto :verify
+    goto :done
 )
 
 echo [信息] 离线安装前端依赖（npm ci --offline --cache vendor\npm-cache）...
@@ -105,17 +127,9 @@ if errorlevel 1 (
 )
 echo [信息] 前端依赖安装完成
 
-:verify
+:done
 echo.
-echo [信息] 运行离线校验 tools\verify_offline.py ...
-"%PYRUN%" "%ROOT%tools\verify_offline.py"
-if errorlevel 1 (
-    echo [错误] 离线校验未通过（见上方 FAIL 项）。
-    goto :fail
-)
-
-echo.
-echo [完成] 离线安装与校验通过。启动后端：start.bat
+echo [完成] 介质自检与离线安装均通过。启动后端：start.bat
 set "RC=0"
 goto :end
 

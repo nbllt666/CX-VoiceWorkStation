@@ -11,6 +11,7 @@ import { WaveformPlayer } from '@/components/audio/WaveformPlayer'
 import { cn } from '@/lib/cn'
 import { mixdownAudioUrl } from './api'
 import type { TimelineApi } from './api'
+import { setTimelineRecording } from './recordingRegistry'
 import type { TimelineClip } from './types'
 import {
   MAX_ZOOM,
@@ -123,9 +124,17 @@ export function TimelineEditor({
     () => () => {
       sessionRef.current?.cancel()
       sessionRef.current = null
+      setTimelineRecording(false)
     },
     [],
   )
+
+  useEffect(() => {
+    setTimelineRecording(recording)
+    return () => {
+      if (recording) setTimelineRecording(false)
+    }
+  }, [recording])
 
   const selected =
     project && selection ? findClip(project, selection) : null

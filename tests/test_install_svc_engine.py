@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,12 @@ if _PROJECT_DIR not in sys.path:
     sys.path.insert(0, _PROJECT_DIR)
 
 from tools import install_svc_engine  # noqa: E402
+from tools.build_enginepack import (  # noqa: E402
+    create_archive,
+    extract_archive,
+    main as build_main,
+    read_lock_from_pack,
+)
 from tools.svc_engines import base as svc_base  # noqa: E402
 from workstation.services.svc import manifest  # noqa: E402
 
@@ -380,3 +387,388 @@ def test_online_install_no_weights_is_partial_not_ready(monkeypatch, tmp_path, c
     assert "pip: skipped" in output
     assert not (engine_root / "seed-vc" / "checkpoints").exists()
     assert manifest.manifest_reasons("seedvc", engine_root)[1], "缺权重必须报告未就绪"
+
+
+# ---------------------------------------------------------------------------
+# 离线差分包：包内路径越界拒绝 + staging 原子替换（审查报告 P1 批次 2）
+# ---------------------------------------------------------------------------
+
+PLATFORM = "win-x64"
+_PAYLOAD_PREFIX = "payload/"
+_VENV_SENTINEL = "venv-sentinel.txt"
+
+
+def _sha256(path: Path) -> str:
+    """独立计算 sha256（不复用被测模块，避免被 monkeypatch 污染）。"""
+    digest = hashlib.sha256()
+    with open(path, "rb") as fp:
+        for chunk in iter(lambda: fp.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _snapshot(root: Path) -> dict[str, str]:
+    """目录内全部文件（含 .venv）的「相对路径 → sha256」。"""
+    return {
+        path.relative_to(root).as_posix(): _sha256(path)
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def _payload_files(target: Path) -> set[str]:
+    """.venv 之外的已安装文件相对路径集合。"""
+    return {
+        path.relative_to(target).as_posix()
+        for path in target.rglob("*")
+        if path.is_file() and ".venv" not in path.relative_to(target).parts
+    }
+
+
+def _residue(engine_root: Path) -> list[str]:
+    """staging / extract / backup / diff-backup 残留目录名。"""
+    if not engine_root.is_dir():
+        return []
+    return sorted(
+        path.name
+        for path in engine_root.iterdir()
+        if path.name.startswith(".") or path.name.endswith(".backup")
+    )
+
+
+def _build_synthetic_pack(out: Path, version: str) -> Path:
+    """构建 synthetic 整包（与 tests/test_enginepack.py 同一套路）。"""
+    code = build_main(
+        [
+            "--engine",
+            "seedvc",
+            "--version",
+            version,
+            "--platform",
+            PLATFORM,
+            "--torch",
+            "cpu",
+            "--output",
+            str(out),
+            "--lock-only",
+            "--synthetic",
+        ]
+    )
+    assert code == 0
+    return out / f"seedvc-{version}-{PLATFORM}-cpu.enginepack"
+
+
+def _build_diff_pack(out: Path, base_pack: Path, version: str, base_version: str) -> Path:
+    """基于基包构建 synthetic 差分包。"""
+    code = build_main(
+        [
+            "--engine",
+            "seedvc",
+            "--version",
+            version,
+            "--platform",
+            PLATFORM,
+            "--torch",
+            "cpu",
+            "--output",
+            str(out),
+            "--lock-only",
+            "--synthetic",
+            "--diff-from",
+            str(base_pack),
+        ]
+    )
+    assert code == 0
+    return out / (
+        f"seedvc-{version}-{PLATFORM}-cpu-diff-from-seedvc-{base_version}-{PLATFORM}-cpu.enginepack"
+    )
+
+
+def _repack(
+    workdir: Path,
+    source: Path,
+    name: str,
+    *,
+    deletions: list[str] | None = None,
+    lock_mutator=None,
+) -> Path:
+    """解包 → 篡改 deletions.json / engine.lock.json → 重新打包（tar.gz）。
+
+    ``deletions_sha256`` 同步重算，使篡改后的包仍能通过 ``verify_enginepack``
+    （越界路径校验属于安装器职责，verify 不兜底 —— 见变更文档第一章）。
+    """
+    extract = workdir / "repack"
+    if extract.exists():
+        shutil.rmtree(extract)
+    extract_archive(source, extract)
+    if deletions is not None:
+        deletions_path = extract / "deletions.json"
+        deletions_path.write_text(
+            json.dumps({"schema_version": 1, "paths": deletions}, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        meta_path = extract / "pack.meta.json"
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta["deletions_sha256"] = _sha256(deletions_path)
+        meta_path.write_text(
+            json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
+    if lock_mutator is not None:
+        lock_path = extract / "engine.lock.json"
+        lock = json.loads(lock_path.read_text(encoding="utf-8"))
+        lock_mutator(lock)
+        lock_path.write_text(
+            json.dumps(lock, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
+    target = workdir / name
+    if target.exists():
+        target.unlink()
+    create_archive(extract, target, prefer_zstd=False)
+    return target
+
+
+def _prepare_base(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
+    """安装 0.1.0 synthetic 基包，返回 (包输出目录, 引擎根目录)。"""
+    out = tmp_path / "packs"
+    engine_root = tmp_path / "engines"
+    monkeypatch.setattr(install_svc_engine, "_engine_root", lambda: engine_root)
+    base_pack = _build_synthetic_pack(out, "0.1.0")
+    assert (
+        main(["--engine", "seedvc", "--offline", "--pack", str(base_pack), "--allow-unsigned"]) == 0
+    )
+    return out, engine_root
+
+
+def test_diff_deletions_out_of_bounds_rejected(tmp_path, monkeypatch, capsys):
+    """deletions.json 含越界路径 → 整包拒绝，engines/<id> 之外文件不得被删。"""
+    out, engine_root = _prepare_base(tmp_path, monkeypatch)
+    base_pack = out / f"seedvc-0.1.0-{PLATFORM}-cpu.enginepack"
+    diff_pack = _build_diff_pack(out, base_pack, "0.2.0", "0.1.0")
+    capsys.readouterr()
+
+    target = engine_root / "seed-vc"
+    outside = tmp_path / "evil.txt"
+    inside_parent = engine_root / "evil.txt"
+    outside.write_text("outer-sentinel\n", encoding="utf-8")
+    inside_parent.write_text("parent-sentinel\n", encoding="utf-8")
+    before = _snapshot(target)
+
+    evil = _repack(
+        tmp_path,
+        diff_pack,
+        "evil-deletions.enginepack",
+        deletions=[
+            "..\\..\\evil.txt",
+            "/etc/passwd",
+            "C:\\Windows\\x",
+            "payload/../../evil.txt",
+        ],
+    )
+    capsys.readouterr()
+    code = main(
+        [
+            "--engine",
+            "seedvc",
+            "--offline",
+            "--pack",
+            str(evil),
+            "--allow-unsigned",
+            "--diff",
+            "--json-events",
+        ]
+    )
+    output = capsys.readouterr().out
+    events = [json.loads(line) for line in output.splitlines() if line.strip()]
+    errors = [event for event in events if event.get("event") == "error"]
+
+    assert code == 1
+    assert events[-1] == {"event": "exit_code", "code": 1}
+    assert any(event.get("code") == "DIFF_APPLY_FAILED" for event in errors)
+    assert any("越界路径" in event.get("message", "") for event in errors)
+    assert outside.is_file(), "engines/<id> 之外的文件不得被删除"
+    assert inside_parent.is_file(), "engines/ 下的兄弟文件不得被删除"
+    assert _snapshot(target) == before, "越界包被拒绝后目标目录必须逐字节不变"
+    assert _residue(engine_root) == [], "拒绝后不得残留 staging/extract/backup"
+
+
+def test_diff_lock_path_out_of_bounds_rejected(tmp_path, monkeypatch, capsys):
+    """lock.files[].path 含越界路径 → 整包拒绝，目标目录不变。"""
+    out, engine_root = _prepare_base(tmp_path, monkeypatch)
+    base_pack = out / f"seedvc-0.1.0-{PLATFORM}-cpu.enginepack"
+    diff_pack = _build_diff_pack(out, base_pack, "0.2.0", "0.1.0")
+    capsys.readouterr()
+
+    target = engine_root / "seed-vc"
+    outside = tmp_path / "evil.txt"
+    outside.write_text("outer-sentinel\n", encoding="utf-8")
+    before = _snapshot(target)
+
+    def _add_escaping_entry(lock: dict) -> None:
+        lock["files"].append(
+            {"path": "payload/../../evil.txt", "sha256": "0" * 64, "size": 0}
+        )
+
+    evil = _repack(
+        tmp_path,
+        diff_pack,
+        "evil-lock.enginepack",
+        lock_mutator=_add_escaping_entry,
+    )
+    capsys.readouterr()
+    code = main(
+        [
+            "--engine",
+            "seedvc",
+            "--offline",
+            "--pack",
+            str(evil),
+            "--allow-unsigned",
+            "--diff",
+            "--json-events",
+        ]
+    )
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
+    errors = [event for event in events if event.get("event") == "error"]
+
+    assert code == 1
+    assert any(event.get("code") == "DIFF_APPLY_FAILED" for event in errors)
+    assert any("越界路径" in event.get("message", "") for event in errors)
+    assert outside.is_file()
+    assert _snapshot(target) == before
+    assert _residue(engine_root) == []
+
+
+def test_diff_pack_success_keeps_venv_and_complete_file_set(tmp_path, monkeypatch, capsys):
+    """成功应用差分包：文件集合 = 旧文件 + 新增/变更 - 删除；.venv 保留；清单已更新。"""
+    out, engine_root = _prepare_base(tmp_path, monkeypatch)
+    base_pack = out / f"seedvc-0.1.0-{PLATFORM}-cpu.enginepack"
+    target = engine_root / "seed-vc"
+
+    # .venv 哨兵：证明是整体搬迁而非重建；legacy 文件：证明 deletions 生效
+    venv_sentinel = target / ".venv" / _VENV_SENTINEL
+    venv_sentinel.write_text("keep-venv\n", encoding="utf-8")
+    legacy = target / "legacy.py"
+    legacy.write_text("# 旧版本废弃文件\n", encoding="utf-8")
+    legacy_sub = target / "sub" / "old.txt"
+    legacy_sub.parent.mkdir(parents=True, exist_ok=True)
+    legacy_sub.write_text("旧版本废弃子目录文件\n", encoding="utf-8")
+
+    old_manifest = manifest.read_manifest("seedvc", engine_root)
+    assert old_manifest is not None
+
+    diff_pack = _build_diff_pack(out, base_pack, "0.2.0", "0.1.0")
+    target_lock = read_lock_from_pack(diff_pack, tmp_path / "extract-diff-lock")
+    capsys.readouterr()
+
+    applied = _repack(
+        tmp_path,
+        diff_pack,
+        "clean.enginepack",
+        deletions=["payload/legacy.py", "payload/sub/old.txt"],
+    )
+    capsys.readouterr()
+    code = main(
+        ["--engine", "seedvc", "--offline", "--pack", str(applied), "--allow-unsigned", "--diff"]
+    )
+    assert code == 0, capsys.readouterr().out
+
+    # 1) 文件集合 = 目标 lock 的 payload 全量 + engine.json（legacy 已删除）
+    expected = {
+        item["path"][len(_PAYLOAD_PREFIX) :]
+        for item in target_lock["files"]
+        if item["path"].startswith(_PAYLOAD_PREFIX)
+    }
+    expected.add(manifest.MANIFEST_FILENAME)
+    assert _payload_files(target) == expected
+    assert not legacy.exists() and not legacy_sub.exists()
+    assert not (target / "sub").exists()
+
+    # 2) 逐文件哈希 = 目标整包 lock
+    for item in target_lock["files"]:
+        rel = item["path"]
+        if not rel.startswith(_PAYLOAD_PREFIX):
+            continue
+        installed = target / rel[len(_PAYLOAD_PREFIX) :]
+        assert installed.is_file(), rel
+        assert _sha256(installed) == item["sha256"], rel
+
+    # 3) .venv 保留（哨兵仍在）且清单已更新
+    assert venv_sentinel.is_file(), ".venv 必须整体保留"
+    new_manifest = manifest.read_manifest("seedvc", engine_root)
+    assert new_manifest is not None
+    new_sha = next(
+        item["sha256"]
+        for item in target_lock["files"]
+        if item["path"].startswith(f"{_PAYLOAD_PREFIX}checkpoints/")
+    )
+    assert new_manifest["weights"][0]["sha256"] == new_sha
+    assert new_manifest["weights"][0]["sha256"] != old_manifest["weights"][0]["sha256"]
+    assert manifest.manifest_reasons("seedvc", engine_root)[1] == []
+    assert _residue(engine_root) == []
+
+
+def test_diff_pack_hash_mismatch_leaves_target_untouched(tmp_path, monkeypatch, capsys):
+    """失败注入（合并哈希不符）：target 逐字节不变，无 backup/staging 残留。"""
+    out, engine_root = _prepare_base(tmp_path, monkeypatch)
+    base_pack = out / f"seedvc-0.1.0-{PLATFORM}-cpu.enginepack"
+    target = engine_root / "seed-vc"
+    venv_sentinel = target / ".venv" / _VENV_SENTINEL
+    venv_sentinel.write_text("keep-venv\n", encoding="utf-8")
+
+    diff_pack = _build_diff_pack(out, base_pack, "0.2.0", "0.1.0")
+    before = _snapshot(target)
+    capsys.readouterr()
+
+    real_sha = install_svc_engine._sha256_file
+
+    def fake_sha(path):
+        return "0" * 64 if Path(path).name == "requirements.txt" else real_sha(path)
+
+    monkeypatch.setattr(install_svc_engine, "_sha256_file", fake_sha)
+    code = main(
+        ["--engine", "seedvc", "--offline", "--pack", str(diff_pack), "--allow-unsigned", "--diff"]
+    )
+    output = capsys.readouterr().out
+
+    assert code == 1
+    assert "合并结果哈希不符" in output
+    assert _snapshot(target) == before, "失败后目标目录必须逐字节不变"
+    assert venv_sentinel.is_file()
+    assert _residue(engine_root) == []
+
+
+def test_diff_pack_commit_failure_restores_venv(tmp_path, monkeypatch, capsys):
+    """commit 抛异常：.venv 必须回迁，target 恢复为完整旧版本，无 backup 残留。"""
+    out, engine_root = _prepare_base(tmp_path, monkeypatch)
+    base_pack = out / f"seedvc-0.1.0-{PLATFORM}-cpu.enginepack"
+    target = engine_root / "seed-vc"
+    venv_sentinel = target / ".venv" / _VENV_SENTINEL
+    venv_sentinel.write_text("keep-venv\n", encoding="utf-8")
+
+    diff_pack = _build_diff_pack(out, base_pack, "0.2.0", "0.1.0")
+    before = _snapshot(target)
+    capsys.readouterr()
+
+    def boom_commit(staging: Path, target_dir: Path) -> None:
+        """模拟 _commit_staging 在 staging → target 阶段失败（target 已先改名）。"""
+        backup = target_dir.with_name(target_dir.name + ".backup")
+        target_dir.rename(backup)
+        try:
+            raise RuntimeError("injected: staging → target 失败")
+        finally:
+            if backup.exists() and not target_dir.exists():
+                backup.rename(target_dir)
+
+    monkeypatch.setattr(install_svc_engine, "_commit_staging", boom_commit)
+    code = main(
+        ["--engine", "seedvc", "--offline", "--pack", str(diff_pack), "--allow-unsigned", "--diff"]
+    )
+    output = capsys.readouterr().out
+
+    assert code == 1
+    assert "injected" in output
+    assert venv_sentinel.is_file(), ".venv 必须在失败后回迁"
+    assert _snapshot(target) == before, "失败后 target 必须仍是完整旧版本"
+    assert _residue(engine_root) == []
+

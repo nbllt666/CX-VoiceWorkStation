@@ -31,6 +31,7 @@ import {
   buildSetMixCommand,
   commandErrorKey,
   commandErrorText,
+  isPlaceholderMelody,
   shouldAcceptVersion,
 } from '@/features/compose/music/commands'
 import { buildPlaybackPlan } from '@/features/compose/music/playback'
@@ -175,6 +176,18 @@ describe('交互 → 命令映射', () => {
     expect(calls[0].args).toMatchObject({ track: 'melody', pitch: 'E4' })
   })
 
+  it('占位旋律判定：仅「单个 C4 全音符且无歌词」算占位', () => {
+    expect(isPlaceholderMelody([{ pitch: 'C4', beats: 4, lyric: '' }])).toBe(true)
+    expect(isPlaceholderMelody([{ pitch: 'C4', beats: 4, lyric: '词' }])).toBe(false)
+    expect(isPlaceholderMelody([{ pitch: 'D4', beats: 4, lyric: '' }])).toBe(false)
+    expect(
+      isPlaceholderMelody([
+        { pitch: 'C4', beats: 4, lyric: '' },
+        { pitch: 'E4', beats: 1, lyric: '' },
+      ]),
+    ).toBe(false)
+  })
+
   it('伴奏轨点击按 offset 插入；拖拽按落点移动并可改音高', () => {
     expect(buildAddEventCommand('trk_piano', 'C3', 1, 4)).toEqual({
       command: 'add_note',
@@ -228,5 +241,25 @@ describe('本地预览播放计划', () => {
     expect(plan.map((event) => event.beat)).toEqual([0, 1, 1, 2, 4])
     expect(plan[0]).toMatchObject({ pitch: 'C4', source: 'melody' })
     expect(plan.find((event) => event.source === 'accompaniment')?.frequency).toBeGreaterThan(0)
+  })
+
+  it('同一拍可同时包含旋律与伴奏事件（复音调度前提）', () => {
+    const plan = buildPlaybackPlan({
+      title: '同拍',
+      bpm: 120,
+      melody: [{ pitch: 'C4', beats: 1 }],
+      chords: [{ chord: 'C', beats: 1 }],
+      accompaniment_tracks: [
+        {
+          id: 'trk_piano',
+          name: '钢琴',
+          program: 0,
+          mode: 'auto',
+          events: [{ pitch: 'C3', beats: 1, offset: 0 }],
+        },
+      ],
+    })
+    expect(plan).toHaveLength(2)
+    expect(plan.filter((event) => event.beat === 0)).toHaveLength(2)
   })
 })

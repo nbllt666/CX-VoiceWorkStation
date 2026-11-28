@@ -12,10 +12,16 @@
   validate_score → undo 入栈 → version+1 → 原子落盘；任一步失败整体回滚，
   草稿状态不变，返回 success=false + 对应错误码
 - 串行性：模块级单注册表 _REGISTRY，单进程内按草稿串行（无锁，依赖单时钟）
+- 注册表生命周期：容量上限 _REGISTRY_MAX_ENTRIES（默认 64）+ LRU 淘汰；草稿
+  始终已落盘，淘汰只丢 undo/redo 栈（get_draft 可按需重新载入）
 - undo/redo 双栈：before 片段 = 整谱深拷贝（首版粗粒度，简单正确），上限
   undo_stack_limit（默认 100，内存不落盘，重启清空）；空栈空操作 success=true
   + version 不增；任何新编辑命令清空 redo 栈
-- 原子落盘：{drafts_dir}/{draft_id}/draft.json，tempfile + os.replace
+- 原子落盘：{drafts_dir}/{draft_id}/draft.json，tempfile + os.replace；
+  placeholder 标记等契约外字段写同目录 meta.json（draft.json 受
+  additionalProperties=false 约束不得扩字段）
+- 安全边界：draft_id 一律按 ^[0-9a-f]{32}$ 白名单 + realpath 根包含双检，
+  不合法的删除请求直接视为"不存在"且不触盘
 - TTL 清扫：按 updated_at 计算，draft_ttl_days 默认 7，0=不清扫
 
 边界（AGENTS.md §2-3）：
@@ -36,16 +42,19 @@ import copy
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 import uuid
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, Optional, TypedDict
 
 from jsonschema import Draft7Validator
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT7
 
+from workstation.music.chord import ChordParseError
 from workstation.music.score import validate_score
 
 # ScoreV2 = dict[str, Any]（voicews_music.pyi 类型别名，运行时等价 dict；不从 score.py 导入）
@@ -117,7 +126,7 @@ _COMMANDS: tuple[str, ...] = (
     "add_note", "update_note", "move_note", "delete_note", "set_lyric",
     "add_chord", "update_chord", "delete_chord",
     "add_track", "remove_track", "set_track_instrument", "set_track_mode",
-    "rename_track", "arrange_track", "set_track_mix",
+    "rename_track", "arrange_track", "set_track_mix", "set_bpm",
     "undo", "redo", "validate_draft", "submit_draft",
 )
 
@@ -126,7 +135,7 @@ _EDIT_COMMANDS: frozenset[str] = frozenset({
     "add_note", "update_note", "move_note", "delete_note", "set_lyric",
     "add_chord", "update_chord", "delete_chord",
     "add_track", "remove_track", "set_track_instrument", "set_track_mode",
-    "rename_track", "arrange_track", "set_track_mix",
+    "rename_track", "arrange_track", "set_track_mix", "set_bpm",
 })
 
 
@@ -202,10 +211,16 @@ class DraftState(TypedDict):
     undo_stack: list[Any]   # 逆操作 before 片段（整谱深拷贝），上限 undo_stack_limit
     redo_stack: list[Any]
     updated_at: str         # ISO 8601
+    placeholder: bool       # 空白草稿占位标记（草稿级显式状态，非按音符内容反推）
 
 
 # ---------------------------------------------------------------------------
 # 空白草稿占位（merged.md §3 + command-protocol x-notes）
+#
+# P1 #10：占位是"草稿级状态"，由 DraftState["placeholder"] 显式承载（空白草稿
+# 置 True，任一编辑命令成功后置 False）。_is_placeholder_melody 仅保留给
+# "旧版草稿缺 meta.json"时的一次性内容推断，不再参与在线判定——否则用户真实
+# 输入的 [C4, 4] 会被首个 add_note 静默清掉。
 # ---------------------------------------------------------------------------
 
 _PLACEHOLDER_NOTE: dict[str, Any] = {"pitch": "C4", "beats": 4, "lyric": ""}
@@ -224,10 +239,12 @@ def _blank_score() -> dict:
     }
 
 
-def _is_placeholder_melody(melody: list) -> bool:
-    """检测 melody 是否仍为空白草稿占位（首个 add_note 时替换）"""
+def _is_placeholder_melody(melody: Any) -> bool:
+    """legacy 推断：melody 是否为"空白草稿占位"形状（仅旧草稿缺 meta.json 时用）"""
     return (
-        len(melody) == 1
+        isinstance(melody, list)
+        and len(melody) == 1
+        and isinstance(melody[0], dict)
         and melody[0].get("pitch") == "C4"
         and melody[0].get("beats") == 4
         and melody[0].get("lyric", "") == ""
@@ -239,6 +256,44 @@ def _is_placeholder_melody(melody: list) -> bool:
 # ---------------------------------------------------------------------------
 
 _REGISTRY: dict[str, DraftState] = {}
+
+# 内存注册表条目上限（P2：原先只增不减）。超限按 LRU 淘汰——草稿始终已落盘，
+# 淘汰只丢 undo/redo 栈（与重启语义一致），get_draft 可再按需载入。
+# 注：music-config.schema.json 暂无该字段，故在代码侧给定默认值；如需配置化
+# 请走 s0601 增补配置契约（本任务不改契约）。
+_REGISTRY_MAX_ENTRIES = 64
+
+
+def _touch_registry(draft_id: str) -> None:
+    """标记草稿为最近使用（dict 保序：pop + 重新插入即移到末尾）"""
+    state = _REGISTRY.pop(draft_id, None)
+    if state is not None:
+        _REGISTRY[draft_id] = state
+
+
+def _evict_registry_if_needed(protect: Optional[str] = None) -> None:
+    """
+    容量超限时按 LRU 淘汰内存条目（越靠前越久未使用）。
+
+    - 第一轮只淘汰 undo/redo 双栈全空者：不损失撤销语义；
+    - 第二轮仍超限则淘汰最久未用（磁盘为准，可按需重载）；
+    - protect（刚创建/刚载入的 draft_id）永不淘汰。
+    """
+    limit = _REGISTRY_MAX_ENTRIES
+    if len(_REGISTRY) <= limit:
+        return
+    idle_first = [
+        did
+        for did, st in _REGISTRY.items()
+        if did != protect and not st["undo_stack"] and not st["redo_stack"]
+    ]
+    for draft_id in [*idle_first, *list(_REGISTRY)]:
+        if len(_REGISTRY) <= limit:
+            return
+        if draft_id == protect:
+            continue
+        if _REGISTRY.pop(draft_id, None) is not None:
+            logger.debug("草稿注册表容量淘汰: %s（上限 %d）", draft_id, limit)
 
 
 # ---------------------------------------------------------------------------
@@ -303,6 +358,75 @@ def _draft_file_path(draft_id: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# draft_id 白名单 + 路径包含双检（P0-3：删除草稿路径穿越）
+# ---------------------------------------------------------------------------
+
+# create_draft 恒生成 uuid4().hex（32 位小写十六进制），据此做严格白名单
+_DRAFT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _draft_dir_in_root(draft_id: str) -> Optional[str]:
+    """
+    draft_id → 草稿目录绝对路径；不合法返回 None（调用方须视为"不存在"且不触盘）。
+
+    双重校验：①`^[0-9a-f]{32}$` 白名单（排除 `..` / 绝对路径 / 分隔符）；
+    ②`realpath` 后 `Path.is_relative_to(root)` 且 target != root（纵深防御，
+    即使白名单被放宽也挡住根外目标）。
+    """
+    if not isinstance(draft_id, str) or _DRAFT_ID_RE.match(draft_id) is None:
+        return None
+    root = Path(os.path.realpath(_drafts_dir_abs()))
+    target = Path(os.path.realpath(os.path.join(str(root), draft_id)))
+    try:
+        if target == root or not target.is_relative_to(root):
+            return None
+    except (TypeError, ValueError):  # pragma: no cover（防御 Path 语义异常）
+        return None
+    return str(target)
+
+
+# 旁路元数据（draft.json 受契约 additionalProperties=false 约束，不得扩字段）
+_META_FILENAME = "meta.json"
+
+
+def _draft_meta_path(draft_id: str) -> str:
+    """草稿旁路元数据文件路径（与 draft.json 同目录，随草稿目录一起删除）"""
+    return os.path.join(_drafts_dir_abs(), draft_id, _META_FILENAME)
+
+
+def _read_placeholder_meta(draft_id: str) -> Optional[bool]:
+    """读取 meta.json 的 placeholder；缺失/损坏/类型不符返回 None（由调用方推断）"""
+    try:
+        with open(_draft_meta_path(draft_id), "r", encoding="utf-8") as fp:
+            data = json.load(fp)
+    except (OSError, ValueError):
+        return None
+    value = data.get("placeholder") if isinstance(data, dict) else None
+    return value if isinstance(value, bool) else None
+
+
+def _write_placeholder_meta(draft_id: str, placeholder: bool) -> None:
+    """best-effort 落盘 placeholder 标记（原子写；失败仅 debug 日志，不影响命令语义）"""
+    meta_dir = os.path.dirname(_draft_meta_path(draft_id))
+    try:
+        os.makedirs(meta_dir, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(dir=meta_dir, prefix=".tmp_meta_", suffix=".json")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fp:
+                json.dump({"placeholder": bool(placeholder)}, fp)
+            os.replace(tmp_path, _draft_meta_path(draft_id))
+        except Exception:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            raise
+    except Exception as exc:
+        logger.debug("草稿 meta 写入失败: draft_id=%s (%s)", draft_id, exc)
+
+
+# ---------------------------------------------------------------------------
 # 原子落盘（tempfile + os.replace）
 # ---------------------------------------------------------------------------
 
@@ -329,6 +453,8 @@ def _persist(state: DraftState) -> None:
             except OSError:
                 pass
         raise
+    # 契约外字段走旁路 meta.json（内部已吞异常，不会让已提交的 draft.json 反被回滚）
+    _write_placeholder_meta(state["draft_id"], bool(state.get("placeholder", False)))
 
 
 # ---------------------------------------------------------------------------
@@ -378,14 +504,7 @@ def _find_track(score: dict, track_ref: str) -> tuple[int, dict]:
     """
     if track_ref == "melody":
         return -1, {}
-    for idx, track in enumerate(score.get("accompaniment_tracks", [])):
-        if track.get("id") == track_ref:
-            return idx, track
-    raise _CommandError(
-        "TRACK_NOT_FOUND",
-        f"轨道不存在: {track_ref!r}",
-        {"track": track_ref},
-    )
+    return _find_track_by_id(score, track_ref)
 
 
 def _find_track_by_id(score: dict, track_id: str) -> tuple[int, dict]:
@@ -425,9 +544,10 @@ def _cmd_add_note(state: DraftState, args: dict) -> tuple[list[str], Optional[di
     track_idx, track = _find_track(score, track_ref)
 
     if track_idx < 0:
-        # melody 轨：顺序累加定位，追加到末尾；首音符替换占位
+        # melody 轨：顺序累加定位，追加到末尾；空白草稿占位按草稿级标记替换
+        # （P1 #10：不再按音符内容反推，用户真实 [C4,4] 不会被静默清掉）
         melody = score.setdefault("melody", [])
-        if _is_placeholder_melody(melody):
+        if state.get("placeholder"):
             melody.clear()
         note = {"pitch": pitch, "beats": beats, "lyric": args.get("lyric", "")}
         melody.append(note)
@@ -481,7 +601,9 @@ def _cmd_update_note(state: DraftState, args: dict) -> tuple[list[str], Optional
             if key in patch:
                 target[key] = patch[key]
         _sort_track_events(track)
-        changed = [f"accompaniment_tracks[{track_idx}].events[{note_id}]"]
+        # 重排后 note_id 可能失效：按对象恒等重算实际位置（P2：changed_paths 曾指向错误事件）
+        pos = next((i for i, e in enumerate(events) if e is target), note_id)
+        changed = [f"accompaniment_tracks[{track_idx}].events[{pos}]"]
     return changed, None, False
 
 
@@ -683,10 +805,16 @@ def _cmd_set_track_mode(
 def _cmd_rename_track(
     state: DraftState, args: dict
 ) -> tuple[list[str], Optional[dict], bool]:
-    """重命名伴奏轨；与当前名相同=空操作成功（幂等，version 不增）"""
+    """重命名伴奏轨或主旋律；与当前名相同=空操作成功（幂等，version 不增）"""
     score = state["score"]
     track_id = args["track_id"]
     name = args["name"]
+    if track_id == "melody":
+        current = score.get("melody_name", "主旋律")
+        if current == name:
+            return [], None, True  # 空操作成功
+        score["melody_name"] = name
+        return ["melody_name"], None, False
     idx, track = _find_track_by_id(score, track_id)
     if track.get("name") == name:
         return [], None, True  # 空操作成功
@@ -718,7 +846,8 @@ def _cmd_arrange_track(
     _materialize_track(score, track)
     return (
         [f"accompaniment_tracks[{idx}].events"],
-        {"events": copy.deepcopy(track.get("events", []))},
+        # 事件值均为标量，浅拷贝已足够隔离（避免对整段 events 再 deepcopy 一次）
+        {"events": [dict(e) for e in track.get("events", [])]},
         False,
     )
 
@@ -741,6 +870,17 @@ def _cmd_set_track_mix(
     return changed, None, False
 
 
+def _cmd_set_bpm(state: DraftState, args: dict) -> tuple[list[str], Optional[dict], bool]:
+    """set_bpm：修改草稿 BPM；与当前值相同=幂等空操作（version 不增）"""
+    score = state["score"]
+    bpm = args["bpm"]
+    current = score.get("bpm", 120)
+    if abs(float(current) - float(bpm)) < 1e-9:
+        return [], None, True
+    score["bpm"] = bpm
+    return ["bpm"], None, False
+
+
 # 命令分发表（编辑类命令）
 _APPLY_DISPATCH: dict[str, Any] = {
     "add_note": _cmd_add_note,
@@ -758,6 +898,7 @@ _APPLY_DISPATCH: dict[str, Any] = {
     "rename_track": _cmd_rename_track,
     "arrange_track": _cmd_arrange_track,
     "set_track_mix": _cmd_set_track_mix,
+    "set_bpm": _cmd_set_bpm,
 }
 
 
@@ -776,11 +917,49 @@ def _import_arranger() -> Any:
     return arranger
 
 
+# P1 #12：无上限输入护栏（和弦 beats 无上界时事件数线性爆炸，同步阻塞命令总线）
+_MAX_TRACK_BEATS = 4096.0      # 单轨和弦骨架总拍数上限（约 1024 小节 4/4）
+_MAX_GENERATED_EVENTS = 8192   # 单轨一次物化生成事件数上限
+
+
+def _chords_total_beats(score: dict) -> float:
+    """和弦骨架总拍数（非法 beats 转 SCORE_VALIDATION_FAILED，不抛 KeyError/TypeError）"""
+    total = 0.0
+    for idx, chord in enumerate(score.get("chords", []) or []):
+        try:
+            beats = float(chord.get("beats", 0))
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise _CommandError(
+                "SCORE_VALIDATION_FAILED",
+                f"和弦骨架非法：chords[{idx}].beats 不是数值",
+                {"field": f"chords[{idx}].beats"},
+            ) from exc
+        total += beats
+    return total
+
+
 def _materialize_track(score: dict, track: dict) -> None:
     """
     按和弦骨架 + 节奏型生成 events 并物化写入 track.events（auto 轨专用）。
+
+    双闸（生成前）：和弦骨架总拍数 ≤ _MAX_TRACK_BEATS；生成后写入前：事件数
+    ≤ _MAX_GENERATED_EVENTS。超限一律 COMMAND_ARGS_INVALID（输入越界语义，
+    契约未含 ARRANGE_TOO_LARGE），details 带实测数值，且不产生任何事件。
     arranger.ValueError（style 不合法 / applies_to 冲突）→ 转为 STYLE_UNKNOWN。
     """
+    total_beats = _chords_total_beats(score)
+    track_id = track.get("id", "")
+    if total_beats > _MAX_TRACK_BEATS:
+        raise _CommandError(
+            "COMMAND_ARGS_INVALID",
+            f"和弦总拍数超限（{total_beats:g} > {_MAX_TRACK_BEATS:g}），拒绝生成伴奏事件",
+            {
+                "reason": "arrange_beats_limit",
+                "track_id": track_id,
+                "total_beats": total_beats,
+                "limit": _MAX_TRACK_BEATS,
+            },
+        )
     arranger = _import_arranger()
     style = track.get("style", "")
     program = track.get("program", 0)
@@ -792,13 +971,33 @@ def _materialize_track(score: dict, track: dict) -> None:
             program,
             score.get("time_signature", "4/4"),
         )
+    except ChordParseError as exc:
+        # 和弦无法解析（Am7/C/E 等在 chord.py 支持范围内不会到这里）→ 不当成节奏型错误
+        raise _CommandError(
+            "SCORE_VALIDATION_FAILED",
+            f"和弦无法解析: {exc}",
+            {"chord": getattr(exc, "chord", ""), "reason": "CHORD_UNSUPPORTED"},
+        ) from exc
     except ValueError as exc:
         raise _CommandError(
             "STYLE_UNKNOWN",
             f"节奏型不合法或与轨类型不匹配: {exc}",
             {"style": style, "available": _available_styles()},
         ) from exc
-    track["events"] = [copy.deepcopy(e) for e in events]
+    if len(events) > _MAX_GENERATED_EVENTS:
+        raise _CommandError(
+            "COMMAND_ARGS_INVALID",
+            f"生成事件数超限（{len(events)} > {_MAX_GENERATED_EVENTS}），拒绝写入伴奏事件",
+            {
+                "reason": "arrange_events_limit",
+                "track_id": track_id,
+                "generated_events": len(events),
+                "limit": _MAX_GENERATED_EVENTS,
+                "total_beats": total_beats,
+            },
+        )
+    # 事件值均为标量，浅拷贝即隔离（arranger 每次调用都新建事件字典）
+    track["events"] = [dict(e) for e in events]
     _sort_track_events(track)
 
 
@@ -828,8 +1027,14 @@ def _execute_edit(state: DraftState, command: str, args: dict) -> dict:
     """
     编辑类命令原子执行：args 校验 → 深拷贝 before → 应用 → 整谱 validate_score
     → 入 undo 栈 → version+1 → 原子落盘；任一步失败整体回滚。
+
+    回滚基准在进入时一次性快照（P1 #9：redo 栈与 updated_at 曾漏恢复）。
     """
     before = copy.deepcopy(state["score"])
+    redo_before = list(state["redo_stack"])
+    version_before = state["version"]
+    updated_before = state["updated_at"]
+    placeholder_before = bool(state.get("placeholder", False))
     try:
         changed_paths, result, noop = _APPLY_DISPATCH[command](state, args)
     except _CommandError as exc:
@@ -871,9 +1076,10 @@ def _execute_edit(state: DraftState, command: str, args: dict) -> dict:
     # 清空 redo 栈（任何新编辑命令）
     state["redo_stack"].clear()
 
-    # version+1
+    # version+1 + 占位标记消费（空白草稿首个编辑成功后不再是占位）
     state["version"] += 1
     state["updated_at"] = _now_iso()
+    state["placeholder"] = False
 
     # 原子落盘
     try:
@@ -881,7 +1087,10 @@ def _execute_edit(state: DraftState, command: str, args: dict) -> dict:
     except Exception as exc:
         state["score"] = before
         undo_stack.pop()
-        state["version"] -= 1
+        state["redo_stack"][:] = redo_before
+        state["version"] = version_before
+        state["updated_at"] = updated_before
+        state["placeholder"] = placeholder_before
         logger.exception("草稿落盘失败: draft_id=%s", state["draft_id"])
         return _fail(
             "SCORE_VALIDATION_FAILED",
@@ -899,17 +1108,29 @@ def _execute_edit(state: DraftState, command: str, args: dict) -> dict:
 
 
 def _cmd_undo(state: DraftState) -> dict:
-    """undo：弹出 undo 栈顶 before，当前 score 压入 redo 栈；空栈空操作 success=true"""
+    """undo：弹出 undo 栈顶 before，当前 score 压入 redo 栈；空栈空操作 success=true
+
+    落盘失败整体还原（P1 #8：内存已改而磁盘未改会造成永久分叉）。
+    """
     if not state["undo_stack"]:
         return _ok(state, ["$"], None)  # 空栈空操作，version 不增
+    score_before = copy.deepcopy(state["score"])
+    version_before = state["version"]
+    updated_before = state["updated_at"]
     before = state["undo_stack"].pop()
-    state["redo_stack"].append(copy.deepcopy(state["score"]))
+    state["redo_stack"].append(score_before)
     state["score"] = before
     state["version"] += 1
     state["updated_at"] = _now_iso()
     try:
         _persist(state)
     except Exception as exc:
+        # 整体还原：score / 双栈 / version / updated_at 均回到进入前
+        state["score"] = score_before
+        state["redo_stack"].pop()
+        state["undo_stack"].append(before)
+        state["version"] = version_before
+        state["updated_at"] = updated_before
         logger.exception("undo 落盘失败: draft_id=%s", state["draft_id"])
         return _fail(
             "SCORE_VALIDATION_FAILED",
@@ -922,17 +1143,29 @@ def _cmd_undo(state: DraftState) -> dict:
 
 
 def _cmd_redo(state: DraftState) -> dict:
-    """redo：弹出 redo 栈顶，当前 score 压入 undo 栈；空栈空操作 success=true"""
+    """redo：弹出 redo 栈顶，当前 score 压入 undo 栈；空栈空操作 success=true
+
+    落盘失败整体还原（与 _cmd_undo 对称）。
+    """
     if not state["redo_stack"]:
         return _ok(state, ["$"], None)  # 空栈空操作，version 不增
+    score_before = copy.deepcopy(state["score"])
+    version_before = state["version"]
+    updated_before = state["updated_at"]
     after = state["redo_stack"].pop()
-    state["undo_stack"].append(copy.deepcopy(state["score"]))
+    state["undo_stack"].append(score_before)
     state["score"] = after
     state["version"] += 1
     state["updated_at"] = _now_iso()
     try:
         _persist(state)
     except Exception as exc:
+        # 整体还原：score / 双栈 / version / updated_at 均回到进入前
+        state["score"] = score_before
+        state["undo_stack"].pop()
+        state["redo_stack"].append(after)
+        state["version"] = version_before
+        state["updated_at"] = updated_before
         logger.exception("redo 落盘失败: draft_id=%s", state["draft_id"])
         return _fail(
             "SCORE_VALIDATION_FAILED",
@@ -959,8 +1192,10 @@ def create_draft(score: Optional[dict] = None) -> dict:
     """
     if score is None:
         seed = _blank_score()
+        placeholder = True  # 空白草稿：melody 为占位音符（首个编辑命令后置 False）
     else:
         seed = copy.deepcopy(score)
+        placeholder = False  # 调用方传入的 melody 一律视为用户内容
     ok, errors, normalized = validate_score(seed)
     if not ok:
         return _fail(
@@ -977,8 +1212,10 @@ def create_draft(score: Optional[dict] = None) -> dict:
         "undo_stack": [],
         "redo_stack": [],
         "updated_at": _now_iso(),
+        "placeholder": placeholder,
     }
     _REGISTRY[draft_id] = state
+    _evict_registry_if_needed(protect=draft_id)
     try:
         _persist(state)
     except Exception as exc:
@@ -1010,41 +1247,83 @@ def get_draft(draft_id: str) -> dict:
             {"draft_id": draft_id},
             draft_id=draft_id,
         )
+    _touch_registry(draft_id)  # LRU：读取即最近使用
     return _ok(state, ["$"], None)
+
+
+def _read_draft_summary(path: str, draft_id: str) -> Optional[dict]:
+    """读取单份草稿文件的摘要（不水合进内存）；损坏返回 None"""
+    try:
+        with open(path, "r", encoding="utf-8") as fp:
+            data = json.load(fp)
+        score = data["score"]
+        return {
+            "draft_id": draft_id,
+            "title": score.get("title", "") if isinstance(score, dict) else "",
+            "version": data["version"],
+            "updated_at": data["updated_at"],
+        }
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        logger.warning("草稿摘要读取失败，跳过: %s (%s)", path, exc)
+        return None
 
 
 def list_drafts() -> list[dict]:
     """
     草稿摘要列表（按 updated_at 倒序）：{draft_id, title, version, updated_at}。
 
-    列表前先做增量水合，保证重启后磁盘草稿可见（已在内存的草稿不重复载入）。
+    读路径收敛（P2）：以磁盘摘要为底、内存态覆盖，**不再把整目录水合进内存**
+    （原先每次列表都 `hydrate_drafts()`，注册表随草稿数线性膨胀并触发 LRU 抖动）。
+    内存态覆盖保证本进程已编辑但尚未回读磁盘的字段（如 title/version）优先。
 
     Raises:
         无
     """
-    hydrate_drafts()
-    items = [
-        {
-            "draft_id": s["draft_id"],
-            "title": s["score"].get("title", ""),
-            "version": s["version"],
-            "updated_at": s["updated_at"],
+    items: dict[str, dict] = {}
+    root = _drafts_dir_abs()
+    try:
+        entries = sorted(os.listdir(root)) if os.path.isdir(root) else []
+    except OSError as exc:
+        logger.warning("草稿目录扫描失败: %s (%s)", root, exc)
+        entries = []
+    for entry in entries:
+        draft_dir = os.path.join(root, entry)
+        if not os.path.isdir(draft_dir):
+            continue
+        summary = _read_draft_summary(os.path.join(draft_dir, "draft.json"), entry)
+        if summary is not None:
+            items[entry] = summary
+    for draft_id, state in _REGISTRY.items():
+        items[draft_id] = {
+            "draft_id": draft_id,
+            "title": state["score"].get("title", ""),
+            "version": state["version"],
+            "updated_at": state["updated_at"],
         }
-        for s in _REGISTRY.values()
-    ]
-    items.sort(key=lambda x: x["updated_at"], reverse=True)
-    return items
+    result = list(items.values())
+    result.sort(key=lambda x: x["updated_at"], reverse=True)
+    return result
 
 
 def delete_draft(draft_id: str) -> bool:
-    """删除草稿（内存注册表 + 落盘文件）；不存在返回 False（幂等，不报错）。"""
+    """
+    删除草稿（内存注册表 + 落盘文件）；不存在返回 False（幂等，不报错）。
+
+    安全边界（P0-3）：
+    - `draft_id` 必须是 create_draft 生成的 `uuid4().hex` 形态（`^[0-9a-f]{32}$`）；
+    - 草稿目录 `realpath` 后必须仍在 drafts 根内（`is_relative_to` 双检）；
+    - 注册表未命中时**不删盘**（不再以"清理孤立目录"扩大删除面）。
+    任一项不满足 → 直接返回 False 且不触盘、不改内存。
+    """
+    draft_dir = _draft_dir_in_root(draft_id)
+    if draft_dir is None:
+        logger.warning("delete_draft 拒绝非法 draft_id（未触盘）: %r", draft_id)
+        return False
     existed = draft_id in _REGISTRY
     if existed:
         del _REGISTRY[draft_id]
-    draft_dir = os.path.join(_drafts_dir_abs(), draft_id)
-    if os.path.isdir(draft_dir):
-        shutil.rmtree(draft_dir, ignore_errors=True)
-    if existed:
+        if os.path.isdir(draft_dir):
+            shutil.rmtree(draft_dir, ignore_errors=True)
         try:
             from workstation.events import publish
 
@@ -1060,7 +1339,8 @@ def hydrate_drafts() -> int:
 
     - 已在内存的草稿跳过（幂等，可重复调用）；
     - 目录缺失 / 单个文件损坏 → 跳过该条（不抛错）；
-    - 启动水合（main.py lifespan）与 `list_drafts()` 磁盘兜底共用本函数。
+    - 仅用于启动水合（main.py lifespan）与 `get_draft` 磁盘兜底；`list_drafts()`
+      已改为磁盘摘要扫描，不再水合整目录（P2：避免注册表随草稿数线性膨胀）。
 
     Returns:
         本次新载入的草稿数量
@@ -1104,7 +1384,7 @@ def load_draft(draft_id: str) -> Optional[DraftState]:
     作为公开辅助提供，供启动恢复与单测断言使用。
 
     Returns:
-        载入成功的 DraftState；磁盘无对应文件/内容损坏返回 None
+        载入成功的 DraftState；磁盘无对应文件/内容损坏/键与内容不一致返回 None
     """
     draft_path = _draft_file_path(draft_id)
     if not os.path.isfile(draft_path):
@@ -1112,18 +1392,37 @@ def load_draft(draft_id: str) -> Optional[DraftState]:
     try:
         with open(draft_path, "r", encoding="utf-8") as fp:
             data = json.load(fp)
+        # 键与内容一致性（P2）：不一致时 _persist 会写到 state["draft_id"] 目录，
+        # 形成"键 A、盘 B"分叉，故直接拒载。
+        if data["draft_id"] != draft_id:
+            logger.warning(
+                "草稿文件 draft_id 与路径不一致，拒绝载入: path=%s file_id=%r",
+                draft_path,
+                data["draft_id"],
+            )
+            return None
+        score = data["score"]
+        # 占位标记：优先读旁路 meta.json；旧草稿缺该文件时按内容推断一次并落盘
+        placeholder = _read_placeholder_meta(draft_id)
+        if placeholder is None:
+            placeholder = _is_placeholder_melody(
+                score.get("melody", []) if isinstance(score, dict) else []
+            )
+            _write_placeholder_meta(draft_id, placeholder)
         state: DraftState = {
             "draft_id": data["draft_id"],
-            "score": data["score"],
+            "score": score,
             "version": data["version"],
             "undo_stack": [],  # 不落盘，重启清空
             "redo_stack": [],
             "updated_at": data["updated_at"],
+            "placeholder": placeholder,
         }
     except (OSError, ValueError, KeyError, TypeError) as exc:
         logger.warning("草稿文件不可读: %s (%s)", draft_path, exc)
         return None
     _REGISTRY[draft_id] = state
+    _evict_registry_if_needed(protect=draft_id)
     return state
 
 
@@ -1174,6 +1473,7 @@ def execute_command(draft_id: str, command: str, args: dict) -> dict:
             {"draft_id": draft_id},
             draft_id=draft_id,
         )
+    _touch_registry(draft_id)  # LRU：命令寻址即最近使用
 
     # 5. 非编辑类命令分发（draft_id 以 execute_command 第一个参数为准；
     #    args 内 draft_id 仅满足 args_<command> schema 校验，二者应一致）
@@ -1199,11 +1499,30 @@ def _cmd_validate_draft(state: DraftState) -> dict:
     return _ok(state, ["$"], {"valid": ok, "errors": errors})
 
 
-# submit_draft → 流水线提交参数白名单：args_submit_draft 契约允许且
-# SongPipelineService.submit 接受的键（draft_id 由命令寻址消费，不透传流水线）
-_SUBMIT_PARAM_KEYS: frozenset[str] = frozenset({
-    "svc_model", "speaker_id", "transpose", "vocal_gain", "accompaniment_gain",
-})
+# submit_draft → 流水线提交参数映射：命令 args 键 → SongPipelineService.submit 形参名
+# （draft_id 由命令寻址消费，不透传流水线；engine 与流水线的 svc_engine 不同名，
+#  两者同时出现时 engine 覆盖 svc_engine）
+_SUBMIT_PARAM_MAP: dict[str, str] = {
+    "svc_model": "svc_model",
+    "svc_engine": "svc_engine",
+    "engine": "svc_engine",
+    "voice_ref_id": "voice_ref_id",
+    "reference_audio_path": "reference_audio_path",
+    "voice_bank": "voice_bank",
+    "speaker_id": "speaker_id",
+    "transpose": "transpose",
+    "vocal_gain": "vocal_gain",
+    "accompaniment_gain": "accompaniment_gain",
+}
+
+
+def _map_submit_params(params: dict) -> dict:
+    """命令 args → SongPipelineService.submit 形参（engine → svc_engine；空值不传）。"""
+    return {
+        target: params[source]
+        for source, target in _SUBMIT_PARAM_MAP.items()
+        if source in params and params[source] not in (None, "")
+    }
 
 
 def _submit_to_pipeline(score: dict, params: dict) -> str:
@@ -1224,8 +1543,7 @@ def _submit_to_pipeline(score: dict, params: dict) -> str:
     """
     from workstation.services.song_pipeline import get_song_pipeline  # 延迟导入
 
-    submit_kwargs = {k: params[k] for k in _SUBMIT_PARAM_KEYS if k in params}
-    coro = get_song_pipeline().submit(score=score, **submit_kwargs)
+    coro = get_song_pipeline().submit(score=score, **_map_submit_params(params))
     try:
         asyncio.get_running_loop()
     except RuntimeError:
@@ -1306,13 +1624,14 @@ def sweep_expired_drafts(ttl_days: int) -> int:
     for draft_id, state in list(_REGISTRY.items()):
         try:
             updated = datetime.fromisoformat(state["updated_at"])
+            if updated.tzinfo is None:  # 旧文件/手改可能无时区，统一到本机时区再比较
+                updated = updated.replace(tzinfo=now.tzinfo)
         except (ValueError, TypeError):
             continue
         if updated < threshold:
             to_sweep.append(draft_id)
-    for draft_id in to_sweep:
-        delete_draft(draft_id)
-    return len(to_sweep)
+    # 计数口径 = 实际删除成功数（非法 id 不会被 delete_draft 删除，不虚报）
+    return sum(1 for draft_id in to_sweep if delete_draft(draft_id))
 
 
 def sweep_expired_drafts_from_config() -> int:

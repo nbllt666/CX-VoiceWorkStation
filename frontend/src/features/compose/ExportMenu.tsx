@@ -1,5 +1,8 @@
 /**
  * 导出 UI：WAV / MIDI / MusicXML 常驻；MP3 仅在 ffmpeg 可用时条件显示。
+ *
+ * `allowAudio={false}` 用于草稿导出——草稿不含音频，后端对 wav/mp3 必然 400，
+ * 因此只暴露 MIDI / MusicXML 两种可谱面渲染的格式。
  */
 import { Download, Loader2 } from 'lucide-react'
 import { useI18n } from '@/i18n'
@@ -14,11 +17,13 @@ const FORMAT_LABEL: Record<ExportFormat, TranslationKey> = {
   mp3: 'compose.exportMp3',
 }
 
-const BASE_FORMATS: ExportFormat[] = ['wav', 'midi', 'musicxml']
+const SCORE_FORMATS: ExportFormat[] = ['midi', 'musicxml']
 
 export interface ExportMenuProps {
   onExport: (format: ExportFormat) => void | Promise<void>
   mp3Available?: boolean
+  /** 为 false 时只渲染 MIDI / MusicXML（草稿导出） */
+  allowAudio?: boolean
   busyFormat?: ExportFormat | null
   disabled?: boolean
   compact?: boolean
@@ -27,12 +32,17 @@ export interface ExportMenuProps {
 export function ExportMenu({
   onExport,
   mp3Available = false,
+  allowAudio = true,
   busyFormat = null,
   disabled = false,
   compact = false,
 }: ExportMenuProps) {
   const { t } = useI18n()
-  const formats = mp3Available ? [...BASE_FORMATS, 'mp3' as const] : BASE_FORMATS
+  const formats = allowAudio
+    ? mp3Available
+      ? (['wav', ...SCORE_FORMATS, 'mp3'] as ExportFormat[])
+      : (['wav', ...SCORE_FORMATS] as ExportFormat[])
+    : SCORE_FORMATS
 
   return (
     <div

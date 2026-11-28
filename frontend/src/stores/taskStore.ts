@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { isSseEnabled, subscribeEvents } from '@/api/events'
-import { isMockEnabled } from '@/api/http'
+import { isApiError, isMockEnabled } from '@/api/http'
 import { musicApi } from '@/api/music'
 import type { ServerEvent, TaskInfo } from '@/api/types'
 
@@ -131,7 +131,15 @@ async function pollTask(songId: string): Promise<void> {
     }
     attempts.set(songId, 0)
     schedulePoll(songId, 2_000)
-  } catch {
+  } catch (error) {
+    // 歌曲已删除（404）时停止轮询，避免刷新后按 10s 无限重试
+    if (isApiError(error) && error.status === 404) {
+      clearTimer(songId)
+      useTaskStore.setState((state) => ({
+        watched: state.watched.filter((id) => id !== songId),
+      }))
+      return
+    }
     const attempt = (attempts.get(songId) ?? 0) + 1
     attempts.set(songId, attempt)
     const delay = Math.min(10_000, 2_000 * 2 ** Math.min(attempt, 2))

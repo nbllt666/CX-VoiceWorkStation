@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "VoiceWorkStation 歌谱契约 v2",
-  "x-version": "2.0.0",
-  "x-changelog": "MAJOR 2.0.0：新增 accompaniment_tracks[]（多乐器伴奏轨）；移除 accompaniment_style（v1 读取时自动迁移，迁移后该字段不再出现）。迁移规则见 x-migration 与 contracts/README.md。",
+  "x-version": "2.1.0",
+  "x-changelog": "MINOR 2.1.0（2026-11-28）：新增可选 melody_name（主旋律显示名，默认语义为「主旋律」，仅影响 UI 标签，不参与 MIDI 渲染与编排）。MAJOR 2.0.0：新增 accompaniment_tracks[]（多乐器伴奏轨）；移除 accompaniment_style（v1 读取时自动迁移，迁移后该字段不再出现）。迁移规则见 x-migration 与 contracts/README.md。",
   "x-migration": {
     "from": "1.0.0",
     "trigger": "输入含 accompaniment_style 且不含 accompaniment_tracks 时判定为 v1",
@@ -30,6 +30,11 @@
       "minLength": 1,
       "default": "C",
       "description": "调号，如 C、G、Am"
+    },
+    "melody_name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "主旋律显示名（可选；缺省视为「主旋律」）。仅影响 UI 标签，不参与 MIDI 渲染与编排；经命令 rename_track(track_id=\"melody\") 修改"
     },
     "melody": {
       "type": "array",

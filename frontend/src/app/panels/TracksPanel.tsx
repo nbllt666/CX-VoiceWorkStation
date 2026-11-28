@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Button, Panel } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { useComposerStore } from '@/stores/composerStore'
-import { useCreateDraft } from '@/hooks/useCreateDraft'
+import { useToastStore } from '@/stores/toastStore'
 import { useComposerCommands } from '@/features/compose/useComposerCommands'
 import { useSharedTransportOptional } from '@/features/compose/music/TransportProvider'
 import { TrackEditor } from '@/features/compose/TrackEditor'
@@ -31,12 +31,15 @@ export function TracksPanel() {
   const version = useComposerStore((state) => state.version)
   const selection = useComposerStore((state) => state.selection)
   const selectTrack = useComposerStore((state) => state.selectTrack)
-  const createDraft = useCreateDraft()
   const commands = useComposerCommands()
   const transport = useSharedTransportOptional()
+  const notify = useToastStore((state) => state.notify)
   const [pendingRemove, setPendingRemove] = useState<PendingRemove | null>(null)
 
   const exec = (call: CommandCall) => commands.dispatch(call.command, call.args)
+  const hasChords = Boolean(score?.chords?.length)
+
+  const warnNoChords = () => notify('warning', t('compose.arrangeNeedsChords'))
 
   const handleAddTrack = async (input: TrackAddInput) => {
     const result = await exec(buildAddTrackCommand(input))
@@ -45,9 +48,22 @@ export function TracksPanel() {
       // 新增后立即选中该轨，保证轨道/谱面/检查器联动
       selectTrack(trackId)
       if (input.mode === 'auto') {
+        // 无和弦骨架时 auto 轨必然为空，直接提示而不是静默生成 0 事件
+        if (!hasChords) {
+          warnNoChords()
+          return
+        }
         await exec(buildArrangeCommand(trackId, input.style))
       }
     }
+  }
+
+  const handleArrange = (trackId: string, style?: string) => {
+    if (!hasChords) {
+      warnNoChords()
+      return
+    }
+    void exec(buildArrangeCommand(trackId, style))
   }
 
   const handleConfirmRemove = async () => {
@@ -76,6 +92,8 @@ export function TracksPanel() {
     >
       <TrackEditor
         tracks={score?.accompaniment_tracks ?? []}
+        melodyName={score?.melody_name}
+        hasDraft={Boolean(score)}
         selectedTrackId={score ? selection.trackId : null}
         disabled={!score || commands.busy || Boolean(transport?.playing)}
         onSelectTrack={selectTrack}
@@ -91,13 +109,12 @@ export function TracksPanel() {
           void exec(buildSetInstrumentCommand(trackId, program))
         }
         onSetMode={(trackId, mode) => void exec(buildSetModeCommand(trackId, mode))}
-        onArrange={(trackId, style) => void exec(buildArrangeCommand(trackId, style))}
+        onArrange={handleArrange}
         onSetMix={(trackId, patch) => void exec(buildSetMixCommand(trackId, patch))}
         onAddDrumHit={(trackId, drumKey) => {
           const track = score?.accompaniment_tracks?.find((item) => item.id === trackId)
           if (track) void exec(buildAppendEventCommand(track, drumKey, 1))
         }}
-        onCreateDraft={() => void createDraft()}
       />
 
       {pendingRemove ? (

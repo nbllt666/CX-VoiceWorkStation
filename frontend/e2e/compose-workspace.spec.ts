@@ -83,17 +83,30 @@ test('轨道联动：选择轨道、谱面新增落到该轨、删除需确认',
   await expect(track0.getByRole('button', { name: /电钢琴/ })).toBeVisible()
   await expect(version).not.toHaveText(versionBeforeRename)
 
+  // 主旋律改名：track_id=melody 写入 score.melody_name
+  await page.getByTestId('rename-melody').click()
+  const melodyInput = page.getByLabel('轨道新名称')
+  await melodyInput.fill('主唱')
+  await melodyInput.press('Enter')
+  await expect(page.getByRole('button', { name: /主唱/ })).toBeVisible()
+
   // 在 trk_0 的谱面行点击空白 → 新增事件（版本 +1）
   const before = (await version.innerText()).trim()
-  const row = page.getByTestId('score-row-0')
-  await expect(row).toBeVisible()
-  // 主旋律块 100px 之后是伴奏轨块（82px/轨）：点击第一条伴奏轨的空白区
+  const hitRow = page.getByTestId('staff-row-hit-0')
+  await expect(hitRow).toBeVisible()
+  // 主旋律块之后是伴奏轨块：点击第一条伴奏轨的空白区
   const hit = { x: 260, y: 140 }
-  await row.click({ position: hit })
+  await hitRow.click({ position: hit })
   await expect(version).not.toHaveText(before)
 
-  // 再次点击同一拍位：命中新音符并被选中（若新增落到主旋律，则此处会再次新增而选不中）
-  await row.click({ position: hit })
+  // 再次点击「新音符的排版锚点」：命中并被选中（若新增落到主旋律，则此处会再次新增而选不中）
+  const trackAnchors = (await hitRow.getAttribute('data-track-anchors')) ?? ''
+  const trk0Anchors = trackAnchors
+    .split(';')
+    .filter((item) => item.startsWith('trk_0,'))
+    .map((item) => Number(item.split(',')[2]))
+  expect(trk0Anchors.length).toBeGreaterThan(0)
+  await hitRow.click({ position: { x: trk0Anchors[trk0Anchors.length - 1], y: hit.y } })
   await expect(page.getByTestId('staff-duration-select')).toBeEnabled()
   await expect(page.getByTestId('staff-duration-select')).toHaveValue('1')
   await expect(page.getByText('当前选择', { exact: true })).toBeVisible()
@@ -105,7 +118,8 @@ test('轨道联动：选择轨道、谱面新增落到该轨、删除需确认',
   await expect(dialog).toBeVisible()
   await dialog.getByRole('button', { name: '确认删除' }).click()
   await expect(page.getByTestId('track-row-trk_1')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /主旋律/ })).toBeVisible()
+  await expect(page.getByTestId('rename-melody')).toBeVisible()
+  await expect(page.getByRole('button', { name: /主唱/ })).toBeVisible()
 })
 
 test('布局：面板显隐与重置、紧凑 Tab 切换', async ({ page }) => {
@@ -127,4 +141,83 @@ test('布局：面板显隐与重置、紧凑 Tab 切换', async ({ page }) => {
   await page.getByTestId('compact-tab-timeline').click()
   await expect(page.getByTestId('audio-timeline-panel')).toBeVisible()
   await expect(page.getByTestId('compose-transport-bar')).toBeVisible()
+})
+
+test('布局：关闭多个面板后逐个重开仍保持默认比例，最后一个面板不可关闭', async ({ page }) => {
+  await openMockDraft(page)
+  const scoreHeight = () =>
+    page.evaluate(() => {
+      const score = document.querySelector('section[aria-label="谱面"]') as HTMLElement | null
+      return score?.getBoundingClientRect().height ?? 0
+    })
+  const baseline = await scoreHeight()
+  expect(baseline).toBeGreaterThan(100)
+
+  // 只留谱面：依次关闭其余面板
+  for (const key of ['tracks', 'inspector', 'timeline', 'tasks']) {
+    await page.getByTestId(`toggle-panel-${key}`).click()
+    await expect(page.getByTestId(`toggle-panel-${key}`)).toHaveAttribute('aria-pressed', 'false')
+  }
+
+  // 只剩谱面时再点它自己的开关：给出提示且面板保留
+  await page.getByTestId('toggle-panel-score').click()
+  await expect(page.getByText('至少保留一个面板，避免工作区空白')).toBeVisible()
+  await expect(page.getByTestId('toggle-panel-score')).toHaveAttribute('aria-pressed', 'true')
+
+  // 逐个重开：布局按默认预设重建，谱面仍是主编辑区（不能被压到基线以下）
+  for (const key of ['tracks', 'inspector', 'timeline', 'tasks']) {
+    await page.getByTestId(`toggle-panel-${key}`).click()
+    await expect(page.getByTestId(`toggle-panel-${key}`)).toHaveAttribute('aria-pressed', 'true')
+  }
+  expect(await scoreHeight()).toBeGreaterThanOrEqual(baseline * 0.9)
+})
+
+test('布局：旧版信封一次性重置并提示，新几何立即持久化', async ({ page }) => {
+  await openMockDraft(page)
+  // 触发一次布局保存（隐藏再恢复检查器）
+  await page.getByTestId('toggle-panel-inspector').click()
+  await page.getByTestId('toggle-panel-inspector').click()
+  await page.waitForTimeout(1200)
+
+  const key = 'vws.workspace.layout.v1'
+  const envelope = await page.evaluate((storageKey) => {
+    const raw = localStorage.getItem(storageKey)
+    return raw ? JSON.parse(raw) : null
+  }, key)
+  expect(envelope).not.toBeNull()
+  expect(envelope.schemaVersion).toBe(2)
+  envelope.schemaVersion = 1
+  await page.evaluate(
+    ({ storageKey, value }) => localStorage.setItem(storageKey, value),
+    { storageKey: key, value: JSON.stringify(envelope) },
+  )
+
+  await page.reload()
+  await expect(page.getByText('布局预设已更新，已恢复默认布局（旧自定义比例不再保留）')).toBeVisible()
+  await expect(page.getByTestId('toggle-panel-inspector')).toHaveAttribute('aria-pressed', 'true')
+  await page.waitForTimeout(800)
+  const version = await page.evaluate((storageKey) => {
+    const raw = localStorage.getItem(storageKey)
+    return raw ? (JSON.parse(raw) as { schemaVersion?: number }).schemaVersion : null
+  }, key)
+  expect(version).toBe(2)
+})
+
+test('面板标签 × 关到最后一个时会兜底恢复并提示', async ({ page }) => {
+  await openMockDraft(page)
+  const closeByTab = async (title: string) => {
+    const tab = page.locator('.dv-default-tab').filter({ hasText: title }).first()
+    await tab.locator('.dv-default-tab-action').click()
+  }
+
+  for (const title of ['轨道', '谱面', '检查器', '音频时间线']) {
+    await closeByTab(title)
+  }
+  await expect(page.getByTestId('toggle-panel-tasks')).toHaveAttribute('aria-pressed', 'true')
+
+  // 最后一个面板经标签 × 关闭：兜底恢复并提示，工作区不会空白
+  await closeByTab('任务')
+  await expect(page.getByText('至少保留一个面板，避免工作区空白')).toBeVisible()
+  await expect(page.getByTestId('toggle-panel-tasks')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('workspace-dockview')).toBeVisible()
 })

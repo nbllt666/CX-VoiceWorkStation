@@ -1,7 +1,7 @@
 {
   "task": "T14 性能预算与优化证据",
   "requirement": "R22",
-  "generated_at": "2026-11-28T02:48:32.277Z",
+  "generated_at": "2026-11-28T11:35:53.170Z",
   "environment": {
     "browser": "C:\\Users\\NBLLT666\\AppData\\Local\\ms-playwright\\chromium-1248\\chrome-win64\\chrome.exe",
     "browser_source": "playwright-matching",
@@ -18,13 +18,13 @@
   },
   "results": {
     "real_app": {
-      "first_screen_tti_ms": 632.6,
+      "first_screen_tti_ms": 722.9,
       "navigation_timing": {
         "name": "http://127.0.0.1:5173/",
         "entryType": "navigation",
         "startTime": 0,
-        "duration": 352.80000001192093,
-        "navigationId": 4255,
+        "duration": 414.2999999988824,
+        "navigationId": 6404,
         "initiatorType": "navigation",
         "deliveryType": "",
         "nextHopProtocol": "http/1.1",
@@ -38,30 +38,30 @@
         "workerFinalSourceType": "",
         "redirectStart": 0,
         "redirectEnd": 0,
-        "fetchStart": 0.6000000238418579,
-        "domainLookupStart": 0.6000000238418579,
-        "domainLookupEnd": 0.6000000238418579,
-        "connectStart": 0.6000000238418579,
+        "fetchStart": 0.6999999992549419,
+        "domainLookupStart": 0.6999999992549419,
+        "domainLookupEnd": 0.6999999992549419,
+        "connectStart": 0.6999999992549419,
         "secureConnectionStart": 0,
-        "connectEnd": 0.6000000238418579,
-        "requestStart": 1.5,
-        "responseStart": 4.300000011920929,
+        "connectEnd": 0.6999999992549419,
+        "requestStart": 1.8999999985098839,
+        "responseStart": 4.899999998509884,
         "firstInterimResponseStart": 0,
-        "finalResponseHeadersStart": 4.300000011920929,
-        "responseEnd": 4.600000023841858,
-        "transferSize": 1006,
-        "encodedBodySize": 706,
-        "decodedBodySize": 706,
+        "finalResponseHeadersStart": 4.899999998509884,
+        "responseEnd": 5.5,
+        "transferSize": 1071,
+        "encodedBodySize": 771,
+        "decodedBodySize": 771,
         "responseStatus": 200,
         "serverTiming": [],
         "unloadEventStart": 0,
         "unloadEventEnd": 0,
-        "domInteractive": 15.100000023841858,
-        "domContentLoadedEventStart": 307.7000000476837,
-        "domContentLoadedEventEnd": 310.60000002384186,
-        "domComplete": 352.7000000476837,
-        "loadEventStart": 352.80000001192093,
-        "loadEventEnd": 352.80000001192093,
+        "domInteractive": 17.699999999254942,
+        "domContentLoadedEventStart": 369.2999999988824,
+        "domContentLoadedEventEnd": 371.8999999985099,
+        "domComplete": 414.2999999988824,
+        "loadEventStart": 414.2999999988824,
+        "loadEventEnd": 414.2999999988824,
         "type": "navigate",
         "redirectCount": 0,
         "activationStart": 0,
@@ -69,43 +69,43 @@
         "notRestoredReasons": null,
         "confidence": {
           "randomizedTriggerRate": 0.4994798,
-          "value": "low"
+          "value": "high"
         }
       },
-      "keyboard_interaction_ms": 44.6,
+      "keyboard_interaction_ms": 47.9,
       "note": "dev server 口径，含 Vite 模块加载；生产 /ui/ 构建门禁在 T15 复测"
     },
     "harness_500x8": {
       "fixture": "500x8",
       "ready": true,
-      "interactiveMs": 281.6,
+      "interactiveMs": 298.4,
       "layoutMs": 1.5,
       "rows": 8,
       "noteEvents": 500,
-      "heapUsedMb": 13.3,
+      "heapUsedMb": 13.8,
       "scroll": {
-        "fps": 105.2,
+        "fps": 103.3,
         "frames": 40,
-        "durationMs": 380.4,
-        "maxFrameMs": 10.9
+        "durationMs": 387.4,
+        "maxFrameMs": 10.1
       },
       "drag": {
-        "fps": 105.8,
-        "frames": 16,
-        "durationMs": 151.2,
-        "maxFrameMs": 11.3
+        "fps": 105.9,
+        "frames": 15,
+        "durationMs": 141.6,
+        "maxFrameMs": 10.8
       },
       "interaction": {
         "moveCalls": 1,
-        "dragGestureMs": 138.5,
-        "heapUsedMbAfter": 14.6
+        "dragGestureMs": 128.6,
+        "heapUsedMbAfter": 17.1
       },
       "heap_samples_mb": [
-        14.6,
-        14.7,
-        14.7
+        17.1,
+        17.1,
+        17.1
       ],
-      "heap_peak_mb": 14.7,
+      "heap_peak_mb": 17.1,
       "checks": {
         "first_screen_pass": true,
         "first_screen_budget_ms": 800,
@@ -119,34 +119,34 @@
     "harness_2000x16": {
       "fixture": "2000x16",
       "ready": true,
-      "interactiveMs": 353,
-      "layoutMs": 7.899999976158142,
+      "interactiveMs": 387,
+      "layoutMs": 8.400000000372529,
       "rows": 32,
       "noteEvents": 2000,
-      "heapUsedMb": 16.6,
+      "heapUsedMb": 15.8,
       "scroll": {
-        "fps": 99.9,
+        "fps": 100,
         "frames": 40,
-        "durationMs": 400.3,
-        "maxFrameMs": 12.2
+        "durationMs": 400.2,
+        "maxFrameMs": 12
       },
       "drag": {
-        "fps": 107.5,
-        "frames": 15,
-        "durationMs": 139.5,
-        "maxFrameMs": 13
+        "fps": 101.7,
+        "frames": 17,
+        "durationMs": 167.2,
+        "maxFrameMs": 14.1
       },
       "interaction": {
         "moveCalls": 1,
-        "dragGestureMs": 127.2,
-        "heapUsedMbAfter": 19.8
+        "dragGestureMs": 146.7,
+        "heapUsedMbAfter": 21.5
       },
       "heap_samples_mb": [
-        19.8,
-        19.8,
-        19.8
+        21.5,
+        21.5,
+        21.5
       ],
-      "heap_peak_mb": 19.8,
+      "heap_peak_mb": 21.5,
       "checks": {
         "first_screen_pass": true,
         "first_screen_budget_ms": 2500,

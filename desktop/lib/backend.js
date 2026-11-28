@@ -74,6 +74,14 @@ class BackendManager extends EventEmitter {
     this.logger = options.logger;
     this.instanceId = options.instanceId;
     this.instanceFile = path.join(this.desktopHome, 'instance.json');
+    /**
+     * 用户配置路径（P1 #65）：打包态由 main.js 显式传入 userData/config.json，
+     * 经 `CXO_VWS_USER_CONFIG` 交给后端读取（空串 = 后端跳过用户配置）。
+     * 未传（undefined/null）时不注入该环境变量，保持后端默认（<项目根>/config.json）。
+     */
+    this.userConfigPath = typeof options.userConfigPath === 'string'
+      ? options.userConfigPath
+      : null;
 
     this.state = STATES.STARTING;
     this.detail = '初始化';
@@ -239,6 +247,10 @@ class BackendManager extends EventEmitter {
       PYTHONUNBUFFERED: '1',
       PYTHONIOENCODING: 'utf-8',
     };
+    // 仅当 main.js 明确给出用户配置路径时才覆盖（空串=后端跳过用户配置）。
+    if (this.userConfigPath !== null) {
+      env.CXO_VWS_USER_CONFIG = this.userConfigPath;
+    }
 
     this.logger.info(`启动后端：${args.join(' ')}（cwd=${this.projectRoot}）`, 'desktop');
     let child;
@@ -463,20 +475,41 @@ class BackendManager extends EventEmitter {
     this.reused = false;
 
     if (pid) {
-      this.logger.info(`停止后端（pid=${pid}）：SIGTERM → 3s → 强制结束`, 'desktop');
-      try {
-        process.kill(pid, 'SIGTERM');
-      } catch (_error) {
-        // 进程可能已退出
-      }
-      const deadline = Date.now() + 3000;
-      while (Date.now() < deadline && isPidAlive(pid)) {
-        await delay(200);
-      }
-      if (isPidAlive(pid)) {
-        this.logger.error(`SIGTERM 3s 未退出，执行 taskkill /T /F（pid=${pid}）`, 'desktop');
+      if (process.platform === 'win32') {
+        // Windows 上 `process.kill(pid,'SIGTERM')` 等价于 TerminateProcess：目标进程立刻消失，
+        // 后续「未退出则 taskkill /T /F」分支永远不会执行，uvicorn 派生的孙进程（引擎推理、
+        // ffmpeg 等）会残留。故 Windows 首选 taskkill /T /F，直接结束整棵进程树。
+        this.logger.info(`停止后端（pid=${pid}）：taskkill /T /F，最多等待 3s`, 'desktop');
         killProcessTreeSync(pid);
-        await delay(300);
+        const deadline = Date.now() + 3000;
+        while (Date.now() < deadline && isPidAlive(pid)) {
+          await delay(200);
+        }
+        if (isPidAlive(pid)) {
+          this.logger.error(`进程树 3s 内未退出，再次执行 taskkill /T /F（pid=${pid}）`, 'desktop');
+          killProcessTreeSync(pid);
+          await delay(300);
+        }
+      } else {
+        this.logger.info(`停止后端（pid=${pid}）：SIGTERM → 3s → SIGKILL`, 'desktop');
+        try {
+          process.kill(pid, 'SIGTERM');
+        } catch (_error) {
+          // 进程可能已退出
+        }
+        const deadline = Date.now() + 3000;
+        while (Date.now() < deadline && isPidAlive(pid)) {
+          await delay(200);
+        }
+        if (isPidAlive(pid)) {
+          this.logger.error(`SIGTERM 3s 未退出，发送 SIGKILL（pid=${pid}）`, 'desktop');
+          try {
+            process.kill(pid, 'SIGKILL');
+          } catch (_error) {
+            // 进程可能已退出
+          }
+          await delay(300);
+        }
       }
     }
     this.pid = null;

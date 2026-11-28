@@ -47,6 +47,7 @@ export interface Score {
   bpm: number
   time_signature?: string
   key?: string
+  melody_name?: string
   melody: ScoreNote[]
   chords?: ScoreChord[]
   accompaniment_tracks?: AccompanimentTrack[]
@@ -70,6 +71,7 @@ export type CommandName =
   | 'rename_track'
   | 'arrange_track'
   | 'set_track_mix'
+  | 'set_bpm'
   | 'undo'
   | 'redo'
   | 'validate_draft'
@@ -611,23 +613,14 @@ export interface MixdownResponse {
 
 // ---------------------------------------------------------------------------
 // 导出（T12 后端落地后启用）
+//
+// 导出的响应体就是二进制附件流（`Content-Disposition: attachment`），
+// 后端不返回任何「下载信息」JSON；草稿导出结果类型见 `api/exports.ts`
+// 的 `DraftExportOutcome`（文件已由前端触发落盘）。
 // ---------------------------------------------------------------------------
 
 /** MP3 仅在服务端 ffmpeg 可用时暴露（条件显示） */
 export type ExportFormat = 'wav' | 'midi' | 'musicxml' | 'mp3'
-
-export interface ExportRequest {
-  source: 'song' | 'draft'
-  id: string
-  format: ExportFormat
-}
-
-export interface ExportResult {
-  status: 'success'
-  format: ExportFormat
-  audio_url?: string
-  download_url?: string
-}
 
 // ---------------------------------------------------------------------------
 // 协议 / 设置 / CXFC / MCP / 事件 / 健康

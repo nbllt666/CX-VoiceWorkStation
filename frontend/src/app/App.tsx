@@ -12,6 +12,7 @@ import { TabNav } from './TabNav'
 import { TopBar } from './TopBar'
 import { Workspace } from './layout/Workspace'
 import { TransportProvider } from '@/features/compose/music/TransportProvider'
+import { useRestoreLastDraft } from '@/features/compose/useRestoreLastDraft'
 import { navigateToPage, pageHash, readPageFromLocation } from './routing'
 import type { PageId } from './routing'
 import { useGlobalShortcuts } from './shortcuts/useGlobalShortcuts'
@@ -44,6 +45,9 @@ function AppShell() {
   const resetLayout = useUiStore((state) => state.resetLayout)
   const notify = useToastStore((state) => state.notify)
   const compact = useIsCompact()
+
+  // 刷新/重开后载回上次编辑的草稿（本地记忆 draftId，草稿本体在服务端）
+  useRestoreLastDraft()
 
   const [page, setPage] = useState<PageId>(() => readPageFromLocation())
   const [paletteOpen, setPaletteOpen] = useState(false)

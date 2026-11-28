@@ -208,21 +208,77 @@ def _cleanup(path: Path) -> None:
 
 _AUDIO_SUFFIXES = {".wav", ".flac", ".mp3", ".m4a", ".ogg"}
 
+# 无 ``{output}`` 占位符的收集路径互斥：CLI 固定写同一 ``outputs/`` 目录，
+# 并发推理会互相认领/移动对方产物。锁只覆盖「启动子进程 → 收集 → 移动到目标」，
+# 不覆盖预检/路径校验；有 ``{output}`` 的引擎不进入该锁。
+_collect_lock: asyncio.Lock | None = None
 
-def _collect_latest_audio(directory: Path, started_at: float) -> Path | None:
-    """在固定输出目录收集本次推理产生的最新音频文件。"""
+
+def _get_collect_lock() -> asyncio.Lock:
+    """返回收集路径的进程内互斥锁（模块级惰性单例）。"""
+    global _collect_lock
+    if _collect_lock is None:
+        _collect_lock = asyncio.Lock()
+    return _collect_lock
+
+
+def _snapshot_collect_dir(directory: Path) -> dict[Path, tuple[int, int]]:
+    """记录收集目录基线快照 ``{path: (st_mtime_ns, st_size)}``。"""
+    if not directory.is_dir():
+        return {}
+    snapshot: dict[Path, tuple[int, int]] = {}
+    for item in directory.iterdir():
+        try:
+            if not item.is_file():
+                continue
+            stat = item.stat()
+        except OSError:
+            continue
+        snapshot[item] = (stat.st_mtime_ns, stat.st_size)
+    return snapshot
+
+
+def _mtime_ns(path: Path) -> int:
+    """安全取 ``st_mtime_ns``（文件被并发移走时返回 -1，不抛错）。"""
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return -1
+
+
+def _claim_new_audio(
+    directory: Path,
+    baseline: dict[Path, tuple[int, int]],
+) -> Path | None:
+    """在固定输出目录认领「快照后新增或元数据已变化」的音频产物。
+
+    多候选取 ``st_mtime_ns`` 最大者，并以 ``logger.warning`` 记录被忽略的候选
+    （不得静默丢弃，便于排查 CLI 一次写多文件的情形）。
+    """
     if not directory.is_dir():
         return None
-    candidates = [
-        item
-        for item in directory.iterdir()
-        if item.is_file()
-        and item.suffix.lower() in _AUDIO_SUFFIXES
-        and item.stat().st_mtime >= started_at - 1.0
-    ]
+    candidates: list[Path] = []
+    for item in directory.iterdir():
+        try:
+            if not item.is_file() or item.suffix.lower() not in _AUDIO_SUFFIXES:
+                continue
+            stat = item.stat()
+        except OSError:
+            continue
+        if baseline.get(item) == (stat.st_mtime_ns, stat.st_size):
+            continue
+        candidates.append(item)
     if not candidates:
         return None
-    return max(candidates, key=lambda item: item.stat().st_mtime)
+    newest = max(candidates, key=_mtime_ns)
+    ignored = [item for item in candidates if item != newest]
+    if ignored:
+        logger.warning(
+            "YingMusic-SVC 收集目录存在多个新产物，仅认领最新: chosen=%s ignored=%s",
+            newest.name,
+            ", ".join(sorted(item.name for item in ignored)),
+        )
+    return newest
 
 
 def _move_or_convert(source: Path, target: Path) -> None:
@@ -426,14 +482,25 @@ class YingMusicEngine:
         ]
 
     def _validate_audio(self, audio_path: str) -> Path:
-        """校验输入音频落在白名单与 ``realpath`` 之内。"""
+        """校验输入音频落在白名单与 ``realpath`` 之内。
+
+        相对路径锚定项目根（与 ``seedvc`` 同口径，``resolve_project_path``），
+        不锚定进程 CWD——避免换工作目录后指向错误位置。
+        """
         if not audio_path:
             raise SvcError(
                 "SVC_INFER_FAILED",
                 "YingMusic-SVC 需要 audio_path",
                 details={"engine": self.id},
             )
-        resolved = Path(audio_path).resolve()
+        try:
+            resolved = resolve_project_path(audio_path).resolve()
+        except (OSError, RuntimeError) as exc:
+            raise SvcError(
+                "SVC_INFER_FAILED",
+                f"无效的 audio_path: {audio_path}: {exc}",
+                details={"engine": self.id},
+            ) from exc
         roots = self._whitelist_roots()
         if not any(resolved.is_relative_to(root) for root in roots):
             raise SvcError(
@@ -450,11 +517,21 @@ class YingMusicEngine:
         return resolved
 
     def _resolve_reference(self, request: SvcRequest) -> Path:
-        """参考音色解析：``voice_ref_id`` 优先，其次 ``reference_audio_path``。"""
+        """参考音色解析：``voice_ref_id`` 优先，其次 ``reference_audio_path``。
+
+        相对路径锚定项目根（与 ``seedvc`` 同口径），不锚定进程 CWD。
+        """
         voice_ref_id = (request.voice_ref_id or "").strip()
         if voice_ref_id:
             root = self._whitelist_roots()[-1]
-            candidate = (root / voice_ref_id / "ref.wav").resolve()
+            try:
+                candidate = (root / voice_ref_id / "ref.wav").resolve()
+            except (OSError, RuntimeError) as exc:
+                raise SvcError(
+                    "VOICE_REF_INVALID",
+                    f"音色卡路径无效: {voice_ref_id}: {exc}",
+                    details={"engine": self.id, "voice_ref_id": voice_ref_id},
+                ) from exc
             if not candidate.is_relative_to(root):
                 raise SvcError(
                     "VOICE_REF_INVALID",
@@ -471,7 +548,14 @@ class YingMusicEngine:
 
         reference_path = (request.reference_audio_path or "").strip()
         if reference_path:
-            resolved = Path(reference_path).resolve()
+            try:
+                resolved = resolve_project_path(reference_path).resolve()
+            except (OSError, RuntimeError) as exc:
+                raise SvcError(
+                    "VOICE_REF_INVALID",
+                    f"参考音频路径无效: {reference_path}: {exc}",
+                    details={"engine": self.id},
+                ) from exc
             roots = self._whitelist_roots()
             if not any(resolved.is_relative_to(root) for root in roots):
                 raise SvcError(
@@ -574,7 +658,6 @@ class YingMusicEngine:
         timeout = self._timeout(request)
         writes_output = any("{output}" in str(item) for item in template)
         collect_dir = self._collect_dir(entry)
-        started_at = time.time()
 
         logger.info(
             "YingMusic-SVC inference: audio=%s reference=%s transpose=%s timeout=%ss",
@@ -583,8 +666,54 @@ class YingMusicEngine:
             request.transpose,
             timeout,
         )
+        if writes_output:
+            # 有 {output} 占位符：产物路径由 CLI 直接写入，无需收集/加锁
+            await self._run_inference(
+                args, cwd=entry.parent, timeout=timeout, output_path=output_path
+            )
+        else:
+            # 无 {output}：CLI 固定写同一 outputs/，必须串行化 + 基线快照
+            async with _get_collect_lock():
+                baseline = _snapshot_collect_dir(collect_dir)
+                await self._run_inference(
+                    args, cwd=entry.parent, timeout=timeout, output_path=output_path
+                )
+                collected = _claim_new_audio(collect_dir, baseline)
+                if collected is None:
+                    _cleanup(output_path)
+                    raise SvcError(
+                        "SVC_INFER_FAILED",
+                        f"推理完成但未在 {collect_dir} 找到新音频产物",
+                        details={"engine": self.id, "collect_dir": str(collect_dir)},
+                    )
+                _move_or_convert(collected, output_path)
+
+        if not output_path.is_file():
+            _cleanup(output_path)
+            raise SvcError(
+                "SVC_INFER_FAILED",
+                f"推理完成但未找到产物: {output_path}",
+                details={"engine": self.id},
+            )
+
+        return SvcResult(
+            status="success",
+            output_filename=output_path.name,
+            audio_url=f"/api/audio-files/svc-results/{output_path.name}",
+            engine=self.id,
+        )
+
+    async def _run_inference(
+        self,
+        args: list[str],
+        *,
+        cwd: Path,
+        timeout: float,
+        output_path: Path,
+    ) -> None:
+        """启动推理子进程；超时映射 504、其余失败映射 502（含半成品清理）。"""
         try:
-            await _run_subprocess(args, cwd=entry.parent, timeout=timeout)
+            await _run_subprocess(args, cwd=cwd, timeout=timeout)
         except asyncio.TimeoutError as exc:
             _cleanup(output_path)
             raise SvcError(
@@ -603,32 +732,6 @@ class YingMusicEngine:
                 f"YingMusic-SVC 推理失败: {exc}",
                 details={"engine": self.id},
             ) from exc
-
-        if not writes_output:
-            collected = _collect_latest_audio(collect_dir, started_at)
-            if collected is None:
-                _cleanup(output_path)
-                raise SvcError(
-                    "SVC_INFER_FAILED",
-                    f"推理完成但未在 {collect_dir} 找到新音频产物",
-                    details={"engine": self.id, "collect_dir": str(collect_dir)},
-                )
-            _move_or_convert(collected, output_path)
-
-        if not output_path.is_file():
-            _cleanup(output_path)
-            raise SvcError(
-                "SVC_INFER_FAILED",
-                f"推理完成但未找到产物: {output_path}",
-                details={"engine": self.id},
-            )
-
-        return SvcResult(
-            status="success",
-            output_filename=output_path.name,
-            audio_url=f"/api/audio-files/svc-results/{output_path.name}",
-            engine=self.id,
-        )
 
     def _collect_dir(self, entry: Path) -> Path:
         """固定输出目录：``<entry 同级>/outputs``。

@@ -14,7 +14,8 @@
 - root_eighth（根音八分，melodic）：根音按八分音符重复（低八度铺底，C1 区）
 - rock_4beat（鼓组四拍型，percussion）：kick 1/3 拍、snare 2/4 拍、closed_hihat 八分铺底
 
-和弦解析：C/C7/Cmaj7/Am/Fdim/Gaug 等；根音按绝对音高生成（契约无 key 参数，不做移调）。
+和弦解析：统一委托 workstation.music.chord（唯一实现），支持 C/Am/Am7/G7/Fmaj7/Bdim/Caug/
+Dsus4/C7b5/Bm7b5/C9/C/E 等；根音按绝对音高生成（契约无 key 参数，不做移调）。
 旋律轨 pitch=科学音高记谱（C2 区，C2=36）；打击乐轨 pitch=GM 鼓键名字符串。
 
 偏离说明（rules-4 §4.3 契约优先）：
@@ -27,30 +28,21 @@ from __future__ import annotations
 
 from typing import Any
 
+from workstation.music.chord import (
+    beats_per_measure,
+    chord_pitches,
+    parse_chord,
+    semitone_to_pitch_name,
+)
 from workstation.music.inventory import INVENTORY, get_style
 
 # ---------------------------------------------------------------------------
 # 常量
 # ---------------------------------------------------------------------------
 
-# 根音字母 → 半音偏移（以 C 为 0）
-_CHORD_ROOTS: dict[str, int] = {
-    "C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11,
-}
-
-# 和弦后缀 → 相对根音的半音偏移列表
-# ""=大三和弦（根+大三度+纯五度）；m=小三；7=属七；maj7=大七；dim=减三；aug=增三
-_CHORD_INTERVALS: dict[str, list[int]] = {
-    "": [0, 4, 7],
-    "m": [0, 3, 7],
-    "7": [0, 4, 7, 10],
-    "maj7": [0, 4, 7, 11],
-    "dim": [0, 3, 6],
-    "aug": [0, 4, 8],
-}
-
-# 半音偏移（0-11）→ 音名（升号记谱）
-_PITCH_NAMES: list[str] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+# 和弦解析、音名拼写与半音换算统一由 workstation.music.chord 提供（唯一实现）。
+# 修复前本模块自带 _CHORD_ROOTS/_CHORD_INTERVALS/_PITCH_NAMES 三张表，与
+# accompaniment._quality_intervals 分叉，导致 Am7、C/E 等合法和弦被拒（审查 P1 #11）。
 
 # 默认力度（MIDI velocity，契约 events 元素 velocity default=64）
 _DEFAULT_VELOCITY: int = 64
@@ -72,84 +64,26 @@ _DRUM_SORT_ORDER: dict[str, int] = {
 
 
 # ---------------------------------------------------------------------------
-# 内部辅助：和弦解析
+# 内部辅助：拍号（统一委托 workstation.music.chord）
 # ---------------------------------------------------------------------------
 
 
-def _parse_chord(chord: str) -> tuple[int, list[int]]:
+def _parse_beats_per_measure(time_signature: str) -> float:
     """
-    解析和弦标记 → (根音半音偏移 0-11, 和弦音相对偏移列表)。
+    解析拍号得每小节四分音符拍数（'4/4' → 4.0，'3/4' → 3.0，'6/8' → 3.0）。
 
-    支持格式：C / C# / Cb / Cm / C7 / Cmaj7 / Cdim / Caug / Am / G7 / Fmaj7 等。
-    根音字母大小写不敏感（Am 的 A 与 C 的 C 均按大写字母查表）。
+    修复前只取分子：6/8 被当成 6 个四分音符（实际 3 个），鼓型小节内位置错位 2 倍。
 
     Args:
-        chord: 和弦标记字符串
+        time_signature: 拍号字符串
 
     Returns:
-        (根音半音偏移, 和弦音相对根音的半音偏移列表)
+        每小节四分音符拍数
 
     Raises:
-        ValueError: 和弦标记非法或后缀不支持时
+        ValueError: 拍号非法时（分子越界 / 分母非 2 的幂）
     """
-    if not isinstance(chord, str) or not chord:
-        raise ValueError(f"非法和弦标记: {chord!r}（必须非空字符串）")
-    root_letter = chord[0].upper()
-    if root_letter not in _CHORD_ROOTS:
-        raise ValueError(
-            f"非法和弦标记: {chord!r}（根音必须是 C/D/E/F/G/A/B 之一）"
-        )
-    root = _CHORD_ROOTS[root_letter]
-    rest = chord[1:]
-    # 升降号
-    if rest and rest[0] in ("#", "b"):
-        if rest[0] == "#":
-            root += 1
-        else:
-            root -= 1
-        rest = rest[1:]
-    suffix = rest
-    if suffix not in _CHORD_INTERVALS:
-        available = "、".join(repr(k) if k else "''(大三)" for k in _CHORD_INTERVALS)
-        raise ValueError(
-            f"不支持的和弦后缀: {suffix!r}（和弦标记: {chord!r}；可用后缀: {available}）"
-        )
-    return root % 12, list(_CHORD_INTERVALS[suffix])
-
-
-def _semitone_to_pitch_name(semitone: int, octave: int) -> str:
-    """半音偏移（0-11）+ 八度 → 科学音高记谱（如 0, 2 → 'C2'；0, 1 → 'C1'）"""
-    name = _PITCH_NAMES[semitone % 12]
-    return f"{name}{octave}"
-
-
-def _build_chord_pitches(root_semitone: int, intervals: list[int], octave: int) -> list[str]:
-    """
-    根音半音 + 相对偏移列表 → 科学音高记谱列表。
-
-    和弦音可能跨八度（如 A2 和弦的三音 C3 在下一八度），按半音累加自然跨八度处理。
-    """
-    pitches: list[str] = []
-    for interval in intervals:
-        total = root_semitone + interval
-        note_octave = octave + (total // 12)
-        note_semitone = total % 12
-        pitches.append(_semitone_to_pitch_name(note_semitone, note_octave))
-    return pitches
-
-
-def _parse_beats_per_measure(time_signature: str) -> int:
-    """解析拍号得每小节拍数（如 '4/4' → 4, '3/4' → 3, '6/8' → 6）"""
-    if not isinstance(time_signature, str):
-        return 4
-    parts = time_signature.split("/")
-    if len(parts) != 2:
-        return 4
-    try:
-        n = int(parts[0])
-        return n if n > 0 else 4
-    except (ValueError, TypeError):
-        return 4
+    return beats_per_measure(time_signature)
 
 
 # ---------------------------------------------------------------------------
@@ -181,14 +115,14 @@ def _gen_block_chords(chords: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """
     block_chords（柱式和弦）：和弦全体音符在 offset=和弦起点齐发，beats=和弦 beats。
 
-    旋律轨（program>=0）专用，pitch=科学音高记谱（C2 区）。
+    旋律轨（program>=0）专用，pitch=科学音高记谱（C2 区）；和弦解析与音名拼写
+    统一委托 `chord`（根音带 b 时用降号记谱，保持与用户输入一致）。
     """
     events: list[dict[str, Any]] = []
     chord_offset = 0.0
     for chord in chords:
         chord_beats = float(chord["beats"])
-        root, intervals = _parse_chord(chord["chord"])
-        pitches = _build_chord_pitches(root, intervals, _MELODIC_OCTAVE)
+        pitches = chord_pitches(chord["chord"], _MELODIC_OCTAVE)
         for pitch in pitches:
             events.append(_make_event(pitch, chord_beats, _round(chord_offset)))
         chord_offset += chord_beats
@@ -204,8 +138,7 @@ def _gen_arpeggio(chords: list[dict[str, Any]]) -> list[dict[str, Any]]:
     chord_offset = 0.0
     for chord in chords:
         chord_beats = float(chord["beats"])
-        root, intervals = _parse_chord(chord["chord"])
-        pitches = _build_chord_pitches(root, intervals, _MELODIC_OCTAVE)
+        pitches = chord_pitches(chord["chord"], _MELODIC_OCTAVE)
         if not pitches:
             chord_offset += chord_beats
             continue
@@ -234,8 +167,10 @@ def _gen_root_eighth(chords: list[dict[str, Any]]) -> list[dict[str, Any]]:
     chord_offset = 0.0
     for chord in chords:
         chord_beats = float(chord["beats"])
-        root, _intervals = _parse_chord(chord["chord"])
-        root_pitch = _semitone_to_pitch_name(root, _BASS_OCTAVE)
+        parsed = parse_chord(chord["chord"])
+        root_pitch = semitone_to_pitch_name(
+            parsed.root, _BASS_OCTAVE, prefer_flats=parsed.prefer_flats
+        )
         step = _EIGHTH_BEATS
         i = 0
         while i * step < chord_beats - 1e-9:
@@ -254,10 +189,13 @@ def _gen_root_eighth(chords: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _gen_rock_4beat(chords: list[dict[str, Any]], time_signature: str) -> list[dict[str, Any]]:
     """
     rock_4beat（鼓组四拍型，percussion 专用）：
-    每小节 beats_per_measure 拍，kick 在奇数拍（1/3/5...）、snare 在偶数拍（2/4/6...），
-    closed_hihat 八分音符铺底（每 0.5 拍一击）。按全局拍位连续推进，跨和弦边界鼓型不中断。
+    每小节 measure_beats 个四分音符拍（= 分子 × 4/分母，6/8 → 3.0），kick 在偶数拍位
+    （0/2/4...）、snare 在奇数拍位（1/3/5...），closed_hihat 八分音符铺底（每 0.5 拍一击）。
+    按全局拍位连续推进，跨和弦边界鼓型不中断。
+
+    修复前 `_parse_beats_per_measure` 只取分子（6/8 → 6），小节边界错位 2 倍。
     """
-    beats_per_measure = _parse_beats_per_measure(time_signature)
+    measure_beats = _parse_beats_per_measure(time_signature)
     events: list[dict[str, Any]] = []
     global_offset = 0.0
     for chord in chords:
@@ -270,7 +208,8 @@ def _gen_rock_4beat(chords: list[dict[str, Any]], time_signature: str) -> list[d
             if dur <= 0:
                 break
             global_beat = global_offset + beat
-            beat_idx_in_measure = int(round(global_beat)) % beats_per_measure
+            pos_in_measure = global_beat % measure_beats
+            beat_idx_in_measure = int(pos_in_measure + 1e-9)
             # 0-indexed：偶数拍（0,2,4...）= kick；奇数拍（1,3,5...）= snare
             if beat_idx_in_measure % 2 == 0:
                 events.append(_make_event("kick", _round(dur), _round(global_beat)))
@@ -342,6 +281,9 @@ def arrange_events(
     Raises:
         ValueError: style 不在节奏型枚举内，或与轨类型不匹配（applies_to 冲突）
                     ——错误消息附可用枚举清单（对应错误码 STYLE_UNKNOWN）
+        ChordParseError: 和弦骨架中存在无法解析的和弦标记（ValueError 子类，
+                    code="CHORD_UNSUPPORTED"；与 STYLE_UNKNOWN 区分，属和弦错误而非节奏型错误）
+        ValueError: 拍号非法（分子越界 / 分母非 2 的幂，见 chord.parse_time_signature）
     """
     if not chords:
         return []

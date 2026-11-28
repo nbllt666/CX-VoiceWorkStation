@@ -153,12 +153,14 @@ async function measureHarness(
   const hitArea = page.locator('[data-testid="staff-row-hit-0"]')
   const box = await hitArea.boundingBox()
   if (!box) throw new Error(`fixture=${fixture} 未找到 row 0 命中层`)
+  const anchors = (await hitArea.getAttribute('data-melody-anchors')) ?? ''
+  const firstAnchorX = Number(anchors.split(',')[0]?.split(':')[1] ?? 96)
 
   await page.evaluate(() => window.__PERF__!.startProbe())
-  await page.mouse.move(box.x + 50, box.y + 40)
+  await page.mouse.move(box.x + firstAnchorX, box.y + 40)
   await page.mouse.down()
   for (let step = 1; step <= 12; step += 1) {
-    await page.mouse.move(box.x + 50 + step * 10, box.y + 40)
+    await page.mouse.move(box.x + firstAnchorX + step * 10, box.y + 40)
   }
   await page.mouse.up()
   const drag = (await page.evaluate(() => window.__PERF__!.stopProbe())) as ProbeResult

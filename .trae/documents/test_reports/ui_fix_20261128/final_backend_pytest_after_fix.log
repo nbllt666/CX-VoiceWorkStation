@@ -1,0 +1,92 @@
+........................................................................ [  9%]
+s...........................................................F........... [ 18%]
+.............F.F.F...................................................... [ 27%]
+........................................................................ [ 36%]
+........................................................................ [ 46%]
+........................................................................ [ 55%]
+........................................................................ [ 64%]
+........................................................................ [ 73%]
+........................................................................ [ 82%]
+........................................................................ [ 92%]
+.............................................................            [100%]
+================================== FAILURES ===================================
+_ TestUploadDirMatchesInferWhitelist.test_upload_input_dir_equals_infer_allowed_root _
+
+self = <tests.test_audio_uploads.TestUploadDirMatchesInferWhitelist object at 0x0000012F68E7CB90>
+
+    def test_upload_input_dir_equals_infer_allowed_root(self):
+        """config.audio_upload.input_dir 默认值 == SoVITSSVCInferer 默认白名单根
+        （data/input/）：上传产物天然通过 infer 的 audio_path 校验，上传即可推理"""
+        from workstation.services.sovits_svc_infer import SoVITSSVCInferer
+    
+        inferer = SoVITSSVCInferer()
+>       assert Path(get_settings().audio_upload.input_dir).resolve() == (
+            inferer._allowed_audio_root
+        )
+E       AssertionError: assert WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/input') == WindowsPath('C:/CX-VoiceWorkStation/data/input')
+E        +  where WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/input') = resolve()
+E        +    where resolve = WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/input').resolve
+E        +      where WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/input') = Path('C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\input')
+E        +        where 'C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\input' = AudioUploadConfig(max_size_mb=50, input_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\input').input_dir
+E        +          where AudioUploadConfig(max_size_mb=50, input_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\input') = WorkstationSettings(server=ServerConfig(host='127.0.0.1', port=8200, log_level='INFO', debug=True, cors_origins=['http...epacks', index_path='C:\\CX-VoiceWorkStation\\dist\\enginepacks\\INDEX.json', allow_diff=True, require_signature=True)).audio_upload
+E        +            where WorkstationSettings(server=ServerConfig(host='127.0.0.1', port=8200, log_level='INFO', debug=True, cors_origins=['http...epacks', index_path='C:\\CX-VoiceWorkStation\\dist\\enginepacks\\INDEX.json', allow_diff=True, require_signature=True)) = get_settings()
+E        +  and   WindowsPath('C:/CX-VoiceWorkStation/data/input') = <workstation.services.sovits_svc_infer.SoVITSSVCInferer object at 0x0000012F699E1940>._allowed_audio_root
+
+tests\test_audio_uploads.py:144: AssertionError
+_______________ test_path_fields_resolved_against_project_root ________________
+
+    def test_path_fields_resolved_against_project_root():
+        reset_settings_cache()
+        s = get_settings()
+        root = Path(__file__).resolve().parent.parent
+        assert Path(s.projects.data_dir).is_absolute()
+        assert Path(s.audio_edit.ffmpeg_path).is_absolute()
+        assert Path(s.separation.demucs_engine_dir).is_absolute()
+>       assert Path(s.projects.data_dir) == root / "data" / "projects"
+E       AssertionError: assert WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/projects') == ((WindowsPath('C:/CX-VoiceWorkStation') / 'data') / 'projects')
+E        +  where WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/projects') = Path('C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\projects')
+E        +    where 'C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\projects' = ProjectsConfig(enabled=True, data_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\projects').data_dir
+E        +      where ProjectsConfig(enabled=True, data_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\projects') = WorkstationSettings(server=ServerConfig(host='127.0.0.1', port=8200, log_level='INFO', debug=True, cors_origins=['http...epacks', index_path='C:\\CX-VoiceWorkStation\\dist\\enginepacks\\INDEX.json', allow_diff=True, require_signature=True)).projects
+
+tests\test_config_contract.py:27: AssertionError
+_________________ test_svc_section_defaults_and_engine_matrix _________________
+
+    def test_svc_section_defaults_and_engine_matrix():
+        """svc 段：默认引擎 sovits_svc，三引擎参数齐全且路径字段锚定项目根。"""
+        reset_settings_cache()
+        s = get_settings()
+        root = Path(__file__).resolve().parent.parent
+        assert s.svc.default_engine == "sovits_svc"
+>       assert Path(s.svc.engine_root) == root / "engines"
+E       AssertionError: assert WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/engines') == (WindowsPath('C:/CX-VoiceWorkStation') / 'engines')
+E        +  where WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/engines') = Path('C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\engines')
+E        +    where 'C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\engines' = SvcConfig(default_engine='sovits_svc', engine_root='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\engine...on': '', 'entry': '', 'checkpoints': 'engines/yingmusic-svc/checkpoints', 'device': 'auto', 'timeout_seconds': 900.0}}).engine_root
+E        +      where SvcConfig(default_engine='sovits_svc', engine_root='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\engine...on': '', 'entry': '', 'checkpoints': 'engines/yingmusic-svc/checkpoints', 'device': 'auto', 'timeout_seconds': 900.0}}) = WorkstationSettings(server=ServerConfig(host='127.0.0.1', port=8200, log_level='INFO', debug=True, cors_origins=['http...epacks', index_path='C:\\CX-VoiceWorkStation\\dist\\enginepacks\\INDEX.json', allow_diff=True, require_signature=True)).svc
+
+tests\test_config_contract.py:49: AssertionError
+_________ test_new_sections_voice_library_desktop_updater_enginepack __________
+
+    def test_new_sections_voice_library_desktop_updater_enginepack():
+        reset_settings_cache()
+        s = get_settings()
+        root = Path(__file__).resolve().parent.parent
+>       assert Path(s.voice_library.data_dir) == root / "data" / "voice_refs"
+E       AssertionError: assert WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/voice_refs') == ((WindowsPath('C:/CX-VoiceWorkStation') / 'data') / 'voice_refs')
+E        +  where WindowsPath('C:/Users/NBLLT666/AppData/Roaming/CX-VoiceWorkStation/voice_refs') = Path('C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\voice_refs')
+E        +    where 'C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\voice_refs' = VoiceLibraryConfig(data_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\voice_refs', min_duration_seconds=8.0, max_duration_seconds=60.0, sample_rate=44100, max_upload_mb=50).data_dir
+E        +      where VoiceLibraryConfig(data_dir='C:\\Users\\NBLLT666\\AppData\\Roaming\\CX-VoiceWorkStation\\voice_refs', min_duration_seconds=8.0, max_duration_seconds=60.0, sample_rate=44100, max_upload_mb=50) = WorkstationSettings(server=ServerConfig(host='127.0.0.1', port=8200, log_level='INFO', debug=True, cors_origins=['http...epacks', index_path='C:\\CX-VoiceWorkStation\\dist\\enginepacks\\INDEX.json', allow_diff=True, require_signature=True)).voice_library
+
+tests\test_config_contract.py:81: AssertionError
+============================== warnings summary ===============================
+tests/test_events_sse.py::test_sse_last_event_id_replay
+  C:\Users\NBLLT666\AppData\Roaming\Python\Python314\site-packages\websockets\legacy\__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/test_events_sse.py::test_sse_last_event_id_replay
+  C:\Users\NBLLT666\AppData\Roaming\Python\Python314\site-packages\uvicorn\protocols\websockets\websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_accompaniment_mixer.py:301: 无 fluidsynth 环境或可用 SoundFont（CXO_TEST_SOUNDFONT 未配置），跳过真实渲染测试
+4 failed, 776 passed, 1 skipped, 2 warnings in 132.92s (0:02:12)

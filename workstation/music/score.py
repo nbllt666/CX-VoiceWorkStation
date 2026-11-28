@@ -5,8 +5,9 @@
 规范化后的歌谱 v2 dict 字段：
 - title: 歌名
 - bpm: 每分钟拍数（>0）
-- time_signature: 拍号（默认 "4/4"）
-- key: 调号（默认 "C"）
+- time_signature: 拍号（默认 "4/4"；分子 1–32、分母 ∈ {1,2,4,8,16,32}，由 validate_score 校验）
+- key: 调号（默认 "C"）。**仅作展示字段**：arranger 不做移调、accompaniment 不写 FF 59 调号
+  meta，改动 key 不会改变任何发声音高（如需变调请走提交参数 transpose，而非改 key）
 - melody: [{pitch, beats, lyric}]，pitch 为科学音高记谱（如 C4/A#3/Bb5），beats>0，lyric 允许空串
 - chords: [{chord, beats}]，允许空数组
 - accompaniment_tracks: [{id, name, program, mode, style, volume, pan, events}]，允许空数组；
@@ -29,6 +30,11 @@ from typing import Any, Optional
 
 from jsonschema import Draft7Validator, validators
 
+from workstation.music.chord import (
+    PITCH_CLASSES,
+    midi_number,
+    parse_time_signature,
+)
 from workstation.music.inventory import resolve_drum_key
 
 # ---------------------------------------------------------------------------
@@ -172,11 +178,15 @@ class Score:
 # 音高换算
 # ---------------------------------------------------------------------------
 
-# 音名 → 半音偏移（以 C 为 0）
-_PITCH_BASE = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+# 音名 → 半音偏移（以 C 为 0）：唯一真相源在 chord.PITCH_CLASSES（与 arranger/和弦解析共用）
+_PITCH_BASE = PITCH_CLASSES
 
 # 科学音高记谱：音名 + 可选升降号(#/b) + 八度（可为负），如 C4 / A#3 / Bb5
 _PITCH_PATTERN = re.compile(r"^([A-Ga-g])([#b]?)(-?\d+)$")
+
+# MIDI 音号法定范围（0-127）；越界值若放行，渲染侧 `pitch & 0x7F` 会静默截断成另一个音
+_MIDI_MIN = 0
+_MIDI_MAX = 127
 
 
 def pitch_to_midi(pitch: str) -> int:
@@ -189,10 +199,11 @@ def pitch_to_midi(pitch: str) -> int:
         pitch: 音高字符串
 
     Returns:
-        MIDI 音号
+        MIDI 音号（0–127）
 
     Raises:
-        ValueError: 音高格式非法时
+        ValueError: 音高格式非法，或换算结果超出 MIDI 0–127 范围时
+                    （如 "C99" → 132、"C-5" → -48，二者都必须拒绝入库）
     """
     if not isinstance(pitch, str):
         raise ValueError(f"非法音高记谱: {pitch!r}（必须是字符串）")
@@ -206,22 +217,27 @@ def pitch_to_midi(pitch: str) -> int:
     elif accidental == "b":
         semitone -= 1
     octave = int(octave_str)
-    return (octave + 1) * 12 + semitone
+    midi = midi_number(semitone, octave)
+    if not _MIDI_MIN <= midi <= _MIDI_MAX:
+        raise ValueError(
+            f"音高超出 MIDI 范围 {_MIDI_MIN}–{_MIDI_MAX}: {pitch!r} → {midi}"
+        )
+    return midi
 
 
 # ---------------------------------------------------------------------------
 # JSON Schema 与校验
 # ---------------------------------------------------------------------------
 
-# 歌谱 v2 JSON Schema（draft-07，MAJOR 2.0.0）。
+# 歌谱 v2 JSON Schema（draft-07，MINOR 2.1.0：新增可选 melody_name）。
 # 内容与冻结契约 contracts/score-v2.schema.json 的防漂移比对见 tests/test_score.py
 # 逐字节一致（含 x-version/x-changelog/x-migration 注解字段）；契约冻结，禁止手改，
 # 变更走 s0601。tests/test_score.py 以契约文件加载比对防漂移。
 SCORE_SCHEMA_V2: dict = {
     "$schema": "http://json-schema.org/draft-07/schema#",
     "title": "VoiceWorkStation 歌谱契约 v2",
-    "x-version": "2.0.0",
-    "x-changelog": "MAJOR 2.0.0：新增 accompaniment_tracks[]（多乐器伴奏轨）；移除 accompaniment_style（v1 读取时自动迁移，迁移后该字段不再出现）。迁移规则见 x-migration 与 contracts/README.md。",
+    "x-version": "2.1.0",
+    "x-changelog": "MINOR 2.1.0（2026-11-28）：新增可选 melody_name（主旋律显示名，默认语义为「主旋律」，仅影响 UI 标签，不参与 MIDI 渲染与编排）。MAJOR 2.0.0：新增 accompaniment_tracks[]（多乐器伴奏轨）；移除 accompaniment_style（v1 读取时自动迁移，迁移后该字段不再出现）。迁移规则见 x-migration 与 contracts/README.md。",
     "x-migration": {
         "from": "1.0.0",
         "trigger": "输入含 accompaniment_style 且不含 accompaniment_tracks 时判定为 v1",
@@ -249,6 +265,11 @@ SCORE_SCHEMA_V2: dict = {
             "minLength": 1,
             "default": "C",
             "description": "调号，如 C、G、Am",
+        },
+        "melody_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "主旋律显示名（可选；缺省视为「主旋律」）。仅影响 UI 标签，不参与 MIDI 渲染与编排；经命令 rename_track(track_id=\"melody\") 修改",
         },
         "melody": {
             "type": "array",
@@ -488,10 +509,13 @@ def validate_score(data: dict) -> tuple[bool, list[str], Optional[dict]]:
 
     流程：migrate_v1_to_v2（幂等，v2 输入原样通过）→ 深拷贝 + default 填充的
     Draft7 结构校验 → 追加校验：
-      ① melody 与每轨 events 逐音符 pitch 合法性（program≥0 轨用 pitch_to_midi；
-         program=-1 打击乐轨用 inventory.resolve_drum_key 鼓键名解析）
-      ② accompaniment_tracks 各轨 id 草稿内唯一性
-      ③ 打击乐轨 events.pitch 必须是合法鼓键名（或别名）
+      ① 拍号取值范围（分子 1–32、分母 ∈ {1,2,4,8,16,32}；schema 的
+         `^\d+/\d+$` 无法表达该约束，`4/0`、`13/3` 必须在此拒绝）
+      ② melody 与每轨 events 逐音符 pitch 合法性（program≥0 轨用 pitch_to_midi，
+         其内部断言 MIDI 0–127；program=-1 打击乐轨用 inventory.resolve_drum_key
+         鼓键名解析）
+      ③ accompaniment_tracks 各轨 id 草稿内唯一性
+      ④ 打击乐轨 events.pitch 必须是合法鼓键名（或别名）
 
     Args:
         data: 待校验的歌谱 dict（v1 或 v2）
@@ -514,14 +538,21 @@ def validate_score(data: dict) -> tuple[bool, list[str], Optional[dict]]:
     if errors:
         return False, errors, None
 
-    # 追加校验①：melody 逐音符音高（pitch_to_midi 抛 ValueError，由校验层捕获）
+    # 追加校验①：拍号取值范围（分母必须是 2 的幂，否则 SMF FF 58 的 dd 无法正确编码）
+    try:
+        parse_time_signature(normalized.get("time_signature", "4/4"))
+    except ValueError as exc:
+        errors.append(f"time_signature: {exc}")
+
+    # 追加校验②：melody 逐音符音高（pitch_to_midi 抛 ValueError，由校验层捕获；
+    # 越界音高在此被定位到 melody[i].pitch，避免渲染侧 pitch & 0x7F 静默截断）
     for idx, note in enumerate(normalized.get("melody", [])):
         try:
             pitch_to_midi(note.get("pitch", ""))
         except ValueError as exc:
             errors.append(f"melody[{idx}].pitch: {exc}")
 
-    # 追加校验②③：轨 id 唯一性 + 轨 events 逐音符音高/鼓键名合法性
+    # 追加校验③④：轨 id 唯一性 + 轨 events 逐音符音高/鼓键名合法性
     seen_track_ids: set[str] = set()
     for track_idx, track in enumerate(normalized.get("accompaniment_tracks", [])):
         track_id = track.get("id", "")

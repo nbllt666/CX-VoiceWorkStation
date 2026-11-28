@@ -49,6 +49,20 @@ def _allowed_input_roots() -> list[Path]:
     ]
 
 
+def _allowed_root_for(path: Path) -> Path | None:
+    """返回覆盖 ``path`` 的受控输入根（按白名单顺序首个命中）；无命中返回 None。
+
+    sovits 适配器把 ``SvcRequest.allowed_audio_root`` 透传给 ``SoVITSSVCInferer``，
+    其默认白名单只有 ``data/input``；A/B 的输入可能位于 ``data/voice_refs`` 或
+    ``data/music/songs``，故必须显式注入命中的根，否则必然被拒（502）。
+    这里只放宽到该音频实际所属的根，不放大到 ``data/`` 公共祖先。
+    """
+    for root in _allowed_input_roots():
+        if path.is_relative_to(root):
+            return root
+    return None
+
+
 def _validate_input_audio(audio_path: str | Path) -> Path:
     """输入音频必须存在且位于受控目录内（防任意路径读取）。"""
     try:
@@ -172,6 +186,8 @@ async def run_ab(
     reference = store.resolve_path(voice_ref_id)
     await _check_engines(engine_a, engine_b)
     cleaned_ratings = _clean_ratings(ratings) if ratings is not None else None
+    # 输入音频实际所属的受控根：注入 sovits 的输入白名单（参考音频不经该字段校验）
+    allowed_root = _allowed_root_for(audio)
 
     job_id = uuid.uuid4().hex[:12]
     job_dir = store.ab_dir() / job_id
@@ -186,6 +202,7 @@ async def run_ab(
                 reference_audio_path=str(reference),
                 voice_ref_id=voice_ref_id,
                 transpose=0,
+                allowed_audio_root=str(allowed_root) if allowed_root is not None else None,
             )
             try:
                 result = await engine.infer(request)

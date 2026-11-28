@@ -1,7 +1,11 @@
 import type { SerializedDockview } from 'dockview'
 
 export const LAYOUT_STORAGE_KEY = 'vws.workspace.layout.v1'
-export const LAYOUT_SCHEMA_VERSION = 1
+/**
+ * 2：默认预设改为按停靠区高度分配（时间线 110–300、任务 140–190）。
+ * 旧版信封一次性丢弃，让升级用户拿到新几何；代价是旧自定义比例不保留。
+ */
+export const LAYOUT_SCHEMA_VERSION = 2
 
 export interface LayoutEnvelope {
   schemaVersion: number
@@ -38,6 +42,8 @@ export function loadLayoutWithStatus(): LayoutLoadResult {
     if (!raw) return { layout: null, error: null }
     const parsed = JSON.parse(raw) as Partial<LayoutEnvelope>
     if (parsed.schemaVersion !== LAYOUT_SCHEMA_VERSION) {
+      // 旧版布局一次性丢弃，避免每次启动都回退到默认预设
+      clearLayout()
       return { layout: null, error: 'version' }
     }
     if (!isSerializedDockview(parsed.layout)) {

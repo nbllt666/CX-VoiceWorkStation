@@ -1,0 +1,23 @@
+{
+  "latestDraft": {
+    "draft_id": "ad21f4ad050c4e228f38c1c9ad9b4118",
+    "title": "未命名",
+    "version": 12,
+    "updated_at": "2026-11-28T12:48:46+08:00"
+  },
+  "melody": [
+    {
+      "pitch": "C4",
+      "beats": 0.5,
+      "lyric": "星"
+    },
+    {
+      "pitch": "G#3",
+      "beats": 1,
+      "lyric": ""
+    }
+  ],
+  "melodyName": "主唱",
+  "trackCount": 0,
+  "consoleErrors": []
+}

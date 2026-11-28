@@ -13,6 +13,12 @@
   ``pip install --no-index --find-links=<staging>/wheelhouse -r requirements.txt``
   → 写 ``engine.json`` → 原子 rename 到 ``engines/<id>``。
   synthetic 包跳过 pip；失败清理 staging 且绝不写 manifest。
+- 差分包（``--diff``）：同一条 staging + 原子替换语义 —— 以 ``engines/<id>`` 全量副本为
+  staging 基线（排除根级 ``.venv`` 与旧 ``engine.json``），在 staging 内完成新增/变更/删除
+  与全量哈希校验，再把现成 ``.venv`` 整体搬入 staging，最后单次 rename 切换；commit 成功后
+  才 pip / 写 ``engine.json``。包内相对路径（``lock.files[].path`` 与 ``deletions.json``）
+  一律经 ``_safe_engine_rel()`` 归一，绝对路径 / 盘符 / ``..`` 越界即整包拒绝
+  （``DIFF_APPLY_FAILED``），目标目录不被改动。
 """
 from __future__ import annotations
 
@@ -20,12 +26,13 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 _TOOLS_DIR = Path(__file__).resolve().parent
@@ -152,6 +159,29 @@ def _validate_args(args: argparse.Namespace, emit: _Emitter) -> bool:
 _PAYLOAD_PREFIX = "payload/"
 _VENV_TIMEOUT = 300
 _PIP_TIMEOUT = 3600
+_DRIVE_PATTERN = re.compile(r"^[A-Za-z]:")
+
+
+def _safe_engine_rel(raw: str) -> str:
+    """归一包内相对路径；越界（绝对路径/盘符/``..``）抛 ``RuntimeError``。
+
+    引擎包内的 ``lock.files[].path`` 与 ``deletions.json`` 的 ``paths[]`` 都是
+    「包内相对路径」，安装器会把它们拼到 ``target`` / ``staging`` 上。若不归一，
+    ``..\\..\\x``、``C:\\abs``、``/abs`` 都能越出 ``engines/<id>/``。
+    """
+    text = str(raw if raw is not None else "").strip().replace("\\", "/")
+    if not text:
+        raise RuntimeError(f"包含越界路径（空路径）: {raw!r}")
+    if text.startswith("/"):
+        raise RuntimeError(f"包含越界路径（绝对路径）: {raw!r}")
+    if _DRIVE_PATTERN.match(text):
+        raise RuntimeError(f"包含越界路径（盘符）: {raw!r}")
+    parts = [part for part in PurePosixPath(text).parts if part not in ("", ".")]
+    if not parts:
+        raise RuntimeError(f"包含越界路径（归一后为空）: {raw!r}")
+    if any(part == ".." for part in parts):
+        raise RuntimeError(f"包含越界路径（.. 穿越）: {raw!r}")
+    return PurePosixPath(*parts).as_posix()
 
 
 def _sha256_file(path: Path) -> str:
@@ -180,12 +210,17 @@ def _venv_python(venv_dir: Path) -> Path:
 
 
 def _payload_entries(lock: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """lock 中属于安装内容的条目（payload/ 前缀）。"""
-    return {
-        str(item.get("path")): item
-        for item in lock.get("files", [])
-        if isinstance(item, dict) and str(item.get("path", "")).startswith(_PAYLOAD_PREFIX)
-    }
+    """lock 中属于安装内容的条目（``payload/`` 前缀，路径已归一校验）。"""
+    entries: dict[str, dict[str, Any]] = {}
+    for item in lock.get("files", []):
+        if not isinstance(item, dict):
+            continue
+        raw = str(item.get("path", ""))
+        if not raw.startswith(_PAYLOAD_PREFIX):
+            continue
+        engine_rel = _safe_engine_rel(raw[len(_PAYLOAD_PREFIX) :])
+        entries[f"{_PAYLOAD_PREFIX}{engine_rel}"] = item
+    return entries
 
 
 def _prepare_staging(engine_root: Path, dir_name: str) -> tuple[Path, Path]:
@@ -351,7 +386,11 @@ def _commit_staging(staging: Path, target: Path) -> None:
 
 
 def _read_deletions(extract_dir: Path) -> list[str]:
-    """读取差分包 deletions.json（``{paths: []}`` 或裸数组）。"""
+    """读取差分包 deletions.json，返回**已归一**的引擎目录内相对路径。
+
+    ``deletions.json`` 形如 ``{paths: []}`` 或裸数组；条目允许带 ``payload/`` 前缀。
+    任何越界路径（绝对路径/盘符/``..``）都让整包被拒绝，不得只跳过该项。
+    """
     path = extract_dir / "deletions.json"
     if not path.is_file():
         return []
@@ -359,7 +398,16 @@ def _read_deletions(extract_dir: Path) -> list[str]:
     paths = data.get("paths", []) if isinstance(data, dict) else data
     if not isinstance(paths, list) or not all(isinstance(item, str) for item in paths):
         raise RuntimeError("deletions.json 格式非法（paths 必须是字符串数组）")
-    return [item for item in paths if item]
+    rels: list[str] = []
+    for item in paths:
+        if not item:
+            continue
+        raw = item[len(_PAYLOAD_PREFIX) :] if item.startswith(_PAYLOAD_PREFIX) else item
+        try:
+            rels.append(_safe_engine_rel(raw))
+        except RuntimeError as exc:
+            raise RuntimeError(f"差分包包含越界路径: {item!r}（{exc}）") from exc
+    return rels
 
 
 def _install_from_full_pack(
@@ -416,7 +464,21 @@ def _apply_diff_pack(
     engine_root: Path,
     emit: _Emitter,
 ) -> int:
-    """应用差分包：合并 staging 校验 → 覆盖 → 再校验目标全量哈希。"""
+    """应用差分包：staging 全量就位 → 单次 rename 原子替换 → pip / 清单。
+
+    与整包安装共用 ``_prepare_staging`` / ``_commit_staging`` 的既有语义：
+
+    1. 以 ``target`` 完整副本为 staging 基线（排除根级 ``.venv``，旧 ``engine.json``
+       不带入，避免旧清单在换名后继续宣称 ready）；
+    2. 在 staging 内完成新增/变更（逐文件与目标 lock 对齐哈希）与删除；
+    3. 在 staging 内做一次全量哈希校验（= 目标 lock 的 payload 全量）；
+    4. 把现成 ``.venv`` 整体 ``os.replace`` 进 staging，再单次 rename 切换
+       （``_commit_staging``）；
+    5. commit 成功后才 ``pip`` / ``manifest.write_manifest``（清单最后写）。
+
+    失败时 ``target`` 要么是完整旧版本、要么是完整新版本且无 ``engine.json``
+    （不会被判定 ready），不再出现「新旧混版目录」。
+    """
     from build_enginepack import extract_archive
     from workstation.services.svc import manifest
 
@@ -427,17 +489,35 @@ def _apply_diff_pack(
         return 1
 
     staging, extract_dir = _prepare_staging(engine_root, plugin.dir_name)
-    backup = engine_root / f".{plugin.dir_name}.diff-backup"
-    if backup.exists():
-        shutil.rmtree(backup)
-    deletions: list[str] = []
+    venv_source = target / ".venv"
+    venv_in_staging = staging / ".venv"
+    venv_moved = False
     try:
         extract_archive(pack_path, extract_dir)
         deletions = _read_deletions(extract_dir)
         entries = _payload_entries(lock)
         if not entries:
             raise RuntimeError("目标 lock 不含任何 payload 文件")
-        staging.mkdir(parents=True, exist_ok=True)
+
+        # 1) staging 基线 = target 完整副本（仅排除根级 .venv；venv 稍后整体搬迁）
+        target_real = os.path.realpath(target)
+
+        def _ignore_root_venv(directory: str, names: list[str]) -> set[str]:
+            if os.path.realpath(directory) == target_real:
+                return {name for name in names if name == ".venv"}
+            return set()
+
+        shutil.copytree(
+            target,
+            staging,
+            ignore=_ignore_root_venv,
+            dirs_exist_ok=True,
+        )
+        stale_manifest = staging / manifest.MANIFEST_FILENAME
+        if stale_manifest.is_file():
+            stale_manifest.unlink()
+
+        # 2) staging 内完成新增/变更（逐个与目标 lock 对齐哈希）
         changed = 0
         for rel, item in entries.items():
             engine_rel = rel[len(_PAYLOAD_PREFIX) :]
@@ -453,44 +533,65 @@ def _apply_diff_pack(
             destination = staging / engine_rel
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
-        emit.step("diff-verify", status="ok", changed=changed, lock_files=len(entries))
 
-        # 备份将被覆盖/删除的现有文件（失败可回滚）
-        backup_rels = [rel[len(_PAYLOAD_PREFIX) :] for rel in entries]
-        backup_rels += [
-            rel[len(_PAYLOAD_PREFIX) :] if rel.startswith(_PAYLOAD_PREFIX) else rel
-            for rel in deletions
-        ]
-        for engine_rel in backup_rels:
-            source = target / engine_rel
-            if source.is_file():
-                destination = backup / engine_rel
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, destination)
-
-        # 覆盖新增/变更文件
-        for path in staging.rglob("*"):
-            if not path.is_file():
-                continue
-            engine_rel = path.relative_to(staging)
-            destination = target / engine_rel
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, destination)
-        # 删除已废弃文件
-        for rel in deletions:
-            engine_rel = rel[len(_PAYLOAD_PREFIX) :] if rel.startswith(_PAYLOAD_PREFIX) else rel
-            obsolete = target / engine_rel
+        # 3) staging 内删除废弃文件（并清理随之变空的父目录）
+        removed = 0
+        for engine_rel in deletions:
+            obsolete = staging / engine_rel
             if obsolete.is_file():
                 obsolete.unlink()
+                removed += 1
+            parent = obsolete.parent
+            while parent != staging and parent.is_dir():
+                try:
+                    parent.rmdir()  # 仅当目录已空时成功
+                except OSError:
+                    break
+                parent = parent.parent
+        emit.step(
+            "diff-verify",
+            status="ok",
+            changed=changed,
+            removed=removed,
+            lock_files=len(entries),
+        )
 
-        # 应用后校验：目标目录哈希 = 目标整包 lock 全量（payload 部分）
+        # 4) staging 内全量校验：payload 全量哈希 = 目标整包 lock，删除项必须已消失
         for rel, item in entries.items():
             engine_rel = rel[len(_PAYLOAD_PREFIX) :]
-            installed = target / engine_rel
+            installed = staging / engine_rel
             if not installed.is_file() or _sha256_file(installed) != item.get("sha256"):
                 raise RuntimeError(f"应用后哈希与目标 lock 不符: {engine_rel}")
-        emit.step("diff-apply", status="ok", deletions=len(deletions))
+        leftovers = [rel for rel in deletions if (staging / rel).exists()]
+        if leftovers:
+            raise RuntimeError(f"废弃文件未清理: {leftovers[0]}")
+        emit.step("diff-apply", status="ok", deletions=removed)
 
+        # 5) 现成 .venv 整体搬入 staging（保留既有解释器，不重建）
+        if venv_source.is_dir():
+            if venv_in_staging.exists():  # 防御：基线副本不应带入 .venv
+                shutil.rmtree(venv_in_staging, ignore_errors=True)
+            try:
+                os.replace(venv_source, venv_in_staging)
+            except OSError as exc:
+                raise RuntimeError(
+                    f"无法将 .venv 迁入 staging（可能跨盘或 staging 已存在）: {exc}"
+                ) from exc
+            venv_moved = True
+
+        # 6) 单次原子替换：target → backup，staging → target
+        try:
+            _commit_staging(staging, target)
+        except Exception:
+            if venv_moved and venv_in_staging.is_dir():
+                try:
+                    os.replace(venv_in_staging, venv_source)
+                except OSError as exc:
+                    raise RuntimeError(f"提交失败且 .venv 无法回迁: {exc}") from exc
+            raise
+        venv_moved = False  # .venv 已随 staging 成为新 target 的内容
+
+        # 7) commit 成功后才 pip / 写清单（manifest 最后写，失败不写 manifest）
         if not (target / ".venv").is_dir():
             _create_venv(target / ".venv", synthetic=synthetic)
         _pip_install(target, lock, synthetic=synthetic, emit=emit)
@@ -499,18 +600,16 @@ def _apply_diff_pack(
         manifest.write_manifest(engine_id, data, engine_root)
         emit.step("install", status="ok", engine_dir=str(target), diff=True)
         return 0
-    except Exception as exc:  # noqa: BLE001 - 失败回滚，绝不写 manifest
-        if backup.is_dir():
-            for path in backup.rglob("*"):
-                if path.is_file():
-                    engine_rel = path.relative_to(backup)
-                    destination = target / engine_rel
-                    destination.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(path, destination)
+    except Exception as exc:  # noqa: BLE001 - 失败绝不写 manifest，target 保持完整
+        if venv_moved and venv_in_staging.is_dir() and not venv_source.exists():
+            try:
+                os.replace(venv_in_staging, venv_source)
+            except OSError:
+                pass
         emit.error(f"差分包应用失败: {exc}", code="DIFF_APPLY_FAILED")
         return 1
     finally:
-        for path in (staging, extract_dir, backup):
+        for path in (staging, extract_dir):
             if path.exists():
                 shutil.rmtree(path, ignore_errors=True)
 
