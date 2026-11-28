@@ -32,6 +32,8 @@ const RANGE_OCCUPIED: PortRange = [8200, 8205];
 const RANGE_CRASH: PortRange = [8430, 8440];
 const RANGE_FUSE: PortRange = [8450, 8460];
 const RANGE_LOGS: PortRange = [8470, 8480];
+const RANGE_RETRY: PortRange = [8496, 8499];
+const RANGE_SLOW: PortRange = [8500, 8503];
 const ALL_RANGES: PortRange[] = [
   RANGE_MAIN,
   RANGE_SINGLE,
@@ -39,6 +41,8 @@ const ALL_RANGES: PortRange[] = [
   RANGE_CRASH,
   RANGE_FUSE,
   RANGE_LOGS,
+  RANGE_RETRY,
+  RANGE_SLOW,
 ];
 
 const EXTERNAL_INSTANCE_ID = 'external-occupant-not-cx-vws';
@@ -817,5 +821,142 @@ test('冷启动 3 秒内直达主界面（3 次冷启动计时）', async () => 
     evidence('case8 PASS 冷启动 3 秒内直达主界面');
   } finally {
     for (const pid of findBackendPidsInRange(RANGE_TIMING)) killProcessTree(pid);
+  }
+});
+
+/**
+ * 用例 9：主界面首帧失败自动重试。
+ *
+ * 通过主进程 session.webRequest 取消第一次 /ui/ 主文档请求，制造真实 did-fail-load，
+ * 断言重试日志 + 最终仍进入 /ui/ 且窗口可见（不白屏、不长期停留状态页）。
+ */
+test('主界面首帧失败自动重试（拦截首个 /ui/ 请求）', async () => {
+  test.setTimeout(240000);
+  const launched = await launchDesktop(RANGE_RETRY);
+  const { app } = launched;
+  try {
+    // 后端尚未可导航（约 2.5s），先安装拦截器：只取消第一次 /ui/ 主文档请求
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      const fails: Array<{ code: number; description: string; url: string; main: boolean }> = [];
+      (globalThis as any).__CX_FAILS__ = fails;
+      win.webContents.on('did-fail-load', (_event, code, description, url, isMain) => {
+        fails.push({ code, description, url, main: isMain });
+      });
+      let blocked = false;
+      win.webContents.session.webRequest.onBeforeRequest(
+        { urls: ['<all_urls>'] },
+        (details, callback) => {
+          if (!blocked && details.resourceType === 'mainFrame' && /\/ui\//.test(details.url)) {
+            blocked = true;
+            callback({ cancel: true });
+            return;
+          }
+          callback({});
+        },
+      );
+      (globalThis as any).__CX_RETRY_BLOCKED__ = () => blocked;
+    });
+
+    const timing = await waitUiTiming(app, 90000);
+    expect(timing?.totalMs, '重试后仍应完成 /ui/ 首帧').not.toBeNull();
+
+    const page = await app.firstWindow();
+    const fails = await app.evaluate(() => (globalThis as any).__CX_FAILS__ ?? []);
+    evidence(`case9 did-fail-load 事件: ${JSON.stringify(fails)}`);
+    await expect.poll(() => page.url(), { timeout: 30000 }).toContain('/ui/');
+    await expect.poll(() => uiWindowVisible(app), { timeout: 20000 }).toBe(true);
+
+    const blocked = await app.evaluate(() => (globalThis as any).__CX_RETRY_BLOCKED__?.() ?? false);
+    expect(blocked, '应确实拦截了第一次 /ui/ 请求').toBe(true);
+
+    const state = await readState(app);
+    const log = fs.readFileSync(state.logFile, 'utf8');
+    expect(log).toMatch(/主界面加载失败.*次重试/);
+    evidence(`case9 PASS 首帧失败已重试并恢复: url=${page.url()} total=${timing?.totalMs}ms`);
+  } finally {
+    await closeDesktop(launched);
+    for (const pid of findBackendPidsInRange(RANGE_RETRY)) killProcessTree(pid);
+  }
+});
+
+/**
+ * 用例 10：慢启动（>3s）。
+ *
+ * 用两个「只接受 TCP、不响应 HTTP」的静默监听占用端口范围前两位：
+ * 桌面壳对每个占用端口会等待 /health 1.2s 超时后再试下一个，
+ * 后端实际启动被推迟 → 可导航时间 >3s。断言：
+ * 1) 期间主窗口显示可读启动状态页（file:// 与「正在启动后端服务」）；
+ * 2) 端口可导航后自动切到 /ui/，不等 /health READY 的额外等待；
+ * 3) 计时记录 backendNavigableMs > 3000（证明走的是慢启动路径）。
+ */
+test('慢启动 >3s：状态页可读且就绪后自动切换', async () => {
+  test.setTimeout(240000);
+  const silentServers: net.Server[] = [];
+  const silentSockets = new Set<net.Socket>();
+  const startSilent = (port: number): Promise<void> =>
+    new Promise((resolve, reject) => {
+      const server = net.createServer((socket) => {
+        silentSockets.add(socket);
+        socket.on('close', () => silentSockets.delete(socket));
+        socket.on('error', () => {});
+      });
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', () => {
+        server.unref();
+        silentServers.push(server);
+        resolve();
+      });
+    });
+  try {
+    await startSilent(RANGE_SLOW[0]);
+    await startSilent(RANGE_SLOW[0] + 1);
+    evidence(`case10 静默占用端口 ${RANGE_SLOW[0]}, ${RANGE_SLOW[0] + 1}`);
+
+    const launched = await launchDesktop(RANGE_SLOW);
+    const { app } = launched;
+    try {
+      const page = await app.firstWindow();
+      // 启动早期：本地状态页可读（不是白屏）
+      await expect.poll(() => page.url(), { timeout: 8000 }).toContain('renderer/index.html');
+      await expect(page.locator('body')).toContainText(/运行状态|正在启动后端服务/);
+      const onStatusPage = await app.evaluate(
+        ({ BrowserWindow }) => BrowserWindow.getAllWindows()
+          .some((win) => win.isVisible() && win.webContents.getURL().startsWith('file://')),
+      );
+      expect(onStatusPage, '慢启动期间主窗口应可见并显示状态页').toBe(true);
+      evidence('case10 启动早期状态页可见且文案可读');
+
+      // 端口可导航后自动切换
+      await expect.poll(() => page.url(), { timeout: 120000 }).toContain('/ui/');
+      await expect.poll(() => uiWindowVisible(app), { timeout: 30000 }).toBe(true);
+      const timing = await waitUiTiming(app, 60000);
+      expect(timing?.totalMs, '慢启动也应完成 /ui/ 首帧').not.toBeNull();
+      expect(
+        Number(timing?.backendNavigableMs),
+        `本案应构造 >3s 慢启动（实际 ${timing?.backendNavigableMs}ms）`,
+      ).toBeGreaterThan(3000);
+      evidence(
+        `case10 PASS 慢启动自动切换: navigable=${timing?.backendNavigableMs}ms total=${timing?.totalMs}ms`,
+      );
+    } finally {
+      evidence('case10 开始关闭应用');
+      await closeDesktop(launched);
+      evidence('case10 应用已关闭');
+      for (const pid of findBackendPidsInRange(RANGE_SLOW)) killProcessTree(pid);
+      evidence('case10 残留后端已清理');
+    }
+  } finally {
+    for (const socket of silentSockets) socket.destroy();
+    silentSockets.clear();
+    for (const server of silentServers) {
+      // 静默监听可能仍持有半开连接：先断开，close 只等待句柄释放（有限等待，避免挂起用例）
+      server.closeAllConnections?.();
+      await Promise.race([
+        new Promise<void>((done) => server.close(() => done())),
+        sleep(3000),
+      ]);
+    }
+    evidence('case10 静默端口已释放');
   }
 });

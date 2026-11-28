@@ -136,3 +136,160 @@ EXITCODE=0
 [2026-11-08T05:50:48.193Z] case8 SUMMARY totals=[2922,2642,2918]ms median=2918ms max=2922ms
 [2026-11-08T05:50:48.197Z] case8 PASS 冷启动 3 秒内直达主界面
 [2026-11-08T05:51:04.620Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T09:28:44.479Z] launch electron ports=8496-8499 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-yEmho8
+[2026-11-21T09:29:45.555Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T09:29:46.713Z] case10 静默占用端口 8500, 8501
+[2026-11-21T09:29:48.285Z] launch electron ports=8500-8503 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-JQ8Tmp
+[2026-11-21T09:29:48.475Z] case10 启动早期状态页可见且文案可读
+[2026-11-21T09:29:53.420Z] case10 PASS 慢启动自动切换: navigable=5516ms total=5744ms
+[2026-11-21T09:34:07.644Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T09:34:43.066Z] launch electron ports=8496-8499 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-O8QA8s
+[2026-11-21T09:34:44.863Z] case9 did-fail-load 事件: [["provisional",{},-20,"ERR_BLOCKED_BY_CLIENT","http://127.0.0.1:8496/ui/",true],[{},-20,"ERR_BLOCKED_BY_CLIENT","http://127.0.0.1:8496/ui/",true]]
+[2026-11-21T09:35:37.016Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T09:36:11.480Z] launch electron ports=8496-8499 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-nzY473
+[2026-11-21T09:36:13.476Z] case9 did-fail-load 事件: [["provisional",{},-20,"ERR_BLOCKED_BY_CLIENT","http://127.0.0.1:8496/ui/",true],[{},-20,"ERR_BLOCKED_BY_CLIENT","http://127.0.0.1:8496/ui/",true]]
+[2026-11-21T09:36:13.491Z] case9 PASS 首帧失败已重试并恢复: url=http://127.0.0.1:8496/ui/ total=3170ms
+[2026-11-21T09:36:36.591Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T09:36:44.550Z] case10 静默占用端口 8500, 8501
+[2026-11-21T09:36:46.013Z] launch electron ports=8500-8503 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-JuVHZS
+[2026-11-21T09:36:46.180Z] case10 启动早期状态页可见且文案可读
+[2026-11-21T09:36:50.431Z] case10 PASS 慢启动自动切换: navigable=5001ms total=5527ms
+[2026-11-21T09:41:05.911Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T09:41:21.081Z] case10 静默占用端口 8500, 8501
+[2026-11-21T09:41:22.522Z] launch electron ports=8500-8503 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-FusIRZ
+[2026-11-21T09:41:22.685Z] case10 启动早期状态页可见且文案可读
+[2026-11-21T09:41:26.911Z] case10 PASS 慢启动自动切换: navigable=4986ms total=5509ms
+[2026-11-21T09:41:26.912Z] case10 开始关闭应用
+[2026-11-21T09:41:27.183Z] case10 应用已关闭
+[2026-11-21T09:41:28.817Z] case10 残留后端已清理
+[2026-11-21T09:45:47.528Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T09:46:05.374Z] case10 静默占用端口 8500, 8501
+[2026-11-21T09:46:06.852Z] launch electron ports=8500-8503 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-ff6DWi
+[2026-11-21T09:46:07.015Z] case10 启动早期状态页可见且文案可读
+[2026-11-21T09:46:11.155Z] case10 PASS 慢启动自动切换: navigable=4976ms total=5484ms
+[2026-11-21T09:46:11.156Z] case10 开始关闭应用
+[2026-11-21T09:46:11.415Z] case10 应用已关闭
+[2026-11-21T09:46:12.971Z] case10 残留后端已清理
+[2026-11-21T09:46:12.975Z] case10 静默端口已释放
+[2026-11-21T09:46:33.548Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T09:48:30.450Z] launch electron ports=8390-8400 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-9UBw35
+[2026-11-21T09:48:31.679Z] case1 READY port=8390 pid=10932 instanceId=7275404f-8e10-457d-88b6-7d7c55190d61
+[2026-11-21T09:48:32.328Z] case1 PASS 关窗后窗口隐藏、应用与后端均存活
+[2026-11-21T09:48:34.333Z] case1 PASS 退出后端口不可达且无残留 uvicorn
+[2026-11-21T09:48:37.136Z] launch electron ports=8410-8420 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-EPhELf
+[2026-11-21T09:48:38.683Z] case2 第一实例持锁 hasSingleInstanceLock=true
+[2026-11-21T09:48:40.261Z] case2 第二实例退出 secondError=yes secondClosed=false
+[2026-11-21T09:48:40.266Z] case2 已有窗口重新显示 visible=true isFocused=true（无人值守会话 focus 不作硬断言）
+[2026-11-21T09:48:41.700Z] case2 PASS 后端唯一 pid=11784 port=8410，进程数=1
+[2026-11-21T09:48:45.038Z] launch electron ports=8200-8205 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-tEXyjQ
+[2026-11-21T09:48:48.044Z] case3 PASS 选中端口 8201（8200 已被外部占用），pid=47456，instance_id=f995c498-904c-46f2-9c3e-4fe55fa6604f 与桌面壳一致
+[2026-11-21T09:48:51.314Z] launch electron ports=8430-8440 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-90DfdT
+[2026-11-21T09:48:52.870Z] case4 kill backend pid=56672 port=8430
+[2026-11-21T09:48:58.594Z] case4 PASS 崩溃后新 pid=52560 port=8430，DEGRADED→READY 已记录
+[2026-11-21T09:49:02.097Z] launch electron ports=8450-8460 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-ysL561
+[2026-11-21T09:49:04.157Z] case5 attempt=1 kill pid=4944
+[2026-11-21T09:49:06.988Z] case5 attempt=2 kill pid=32136
+[2026-11-21T09:49:09.797Z] case5 attempt=3 kill pid=54868
+[2026-11-21T09:49:12.652Z] case5 attempt=4 kill pid=25068
+[2026-11-21T09:49:13.500Z] case5 PASS 熔断 state=DEAD detail=熔断 kills=4944,32136,54868,25068
+[2026-11-21T09:49:24.956Z] case5 PASS 10s 内未再次拉起后端（进程数=0）
+[2026-11-21T09:49:24.958Z] case5 PASS 诊断页已展示且日志含「触发熔断」
+[2026-11-21T09:49:28.401Z] launch electron ports=8470-8480 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-1zLJyJ
+[2026-11-21T09:49:30.462Z] case6 日志存在 C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-1zLJyJ\logs\app.log（2496 bytes，含后端 stdout/stderr）
+[2026-11-21T09:49:30.961Z] case6 PASS 诊断包写出 C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-1zLJyJ\diagnostics\CX-VWS-diagnostics-20261121-174930.json（5441 bytes，密钥字段已脱敏）
+[2026-11-21T09:49:33.293Z] case7 SKIP 托盘图标需人工/桌面交互，无法在无人值守会话稳定自动化；关窗入托盘已由 case1 覆盖
+[2026-11-21T09:49:34.916Z] launch electron ports=8481-8489 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-ovbShK
+[2026-11-21T09:49:37.336Z] case8 attempt=1 spawnToUi=3754ms backendNavigable=3104ms uiFirstFrame=3754ms url=http://127.0.0.1:8481/ui/
+[2026-11-21T09:49:41.100Z] launch electron ports=8481-8489 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-Da9HlF
+[2026-11-21T09:49:43.611Z] case8 attempt=2 spawnToUi=3789ms backendNavigable=3097ms uiFirstFrame=3789ms url=http://127.0.0.1:8481/ui/#/compose
+[2026-11-21T09:49:47.442Z] launch electron ports=8481-8489 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-En1O6O
+[2026-11-21T09:49:49.867Z] case8 attempt=3 spawnToUi=3776ms backendNavigable=3124ms uiFirstFrame=3776ms url=http://127.0.0.1:8481/ui/
+[2026-11-21T09:49:52.159Z] case8 SUMMARY totals=[3754,3789,3776]ms median=3776ms max=3789ms
+[2026-11-21T09:50:15.708Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T09:50:18.203Z] launch electron ports=8496-8499 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-xQHtO8
+[2026-11-21T09:50:19.662Z] case9 did-fail-load 事件: [{"code":-20,"description":"ERR_BLOCKED_BY_CLIENT","url":"http://127.0.0.1:8496/ui/","main":true}]
+[2026-11-21T09:51:12.965Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T09:51:14.176Z] case10 静默占用端口 8500, 8501
+[2026-11-21T09:51:15.615Z] launch electron ports=8500-8503 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-7tkegs
+[2026-11-21T09:51:15.807Z] case10 启动早期状态页可见且文案可读
+[2026-11-21T09:51:20.048Z] case10 PASS 慢启动自动切换: navigable=5038ms total=5577ms
+[2026-11-21T09:51:20.049Z] case10 开始关闭应用
+[2026-11-21T09:51:20.333Z] case10 应用已关闭
+[2026-11-21T09:51:21.938Z] case10 残留后端已清理
+[2026-11-21T09:51:21.941Z] case10 静默端口已释放
+[2026-11-21T09:51:43.412Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T09:53:51.858Z] launch electron ports=8496-8499 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-HMesie
+[2026-11-21T09:53:53.979Z] case9 did-fail-load 事件: [{"code":-20,"description":"ERR_BLOCKED_BY_CLIENT","url":"http://127.0.0.1:8496/ui/","main":true}]
+[2026-11-21T09:53:53.993Z] case9 PASS 首帧失败已重试并恢复: url=http://127.0.0.1:8496/ui/#/compose total=3216ms
+[2026-11-21T09:54:17.338Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T09:54:19.730Z] launch electron ports=8496-8499 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-3t4mIF
+[2026-11-21T09:54:22.160Z] case9 did-fail-load 事件: [{"code":-20,"description":"ERR_BLOCKED_BY_CLIENT","url":"http://127.0.0.1:8496/ui/","main":true}]
+[2026-11-21T09:54:22.173Z] case9 PASS 首帧失败已重试并恢复: url=http://127.0.0.1:8496/ui/#/compose total=3507ms
+[2026-11-21T09:54:44.999Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T09:54:47.362Z] launch electron ports=8496-8499 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-LbT5j5
+[2026-11-21T09:54:49.691Z] case9 did-fail-load 事件: [{"code":-20,"description":"ERR_BLOCKED_BY_CLIENT","url":"http://127.0.0.1:8496/ui/","main":true}]
+[2026-11-21T09:54:49.705Z] case9 PASS 首帧失败已重试并恢复: url=http://127.0.0.1:8496/ui/ total=3474ms
+[2026-11-21T09:55:12.250Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T09:55:21.963Z] launch electron ports=8481-8489 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-dG9hh3
+[2026-11-21T09:55:24.086Z] case8 attempt=1 spawnToUi=3311ms backendNavigable=2730ms uiFirstFrame=3311ms url=http://127.0.0.1:8481/ui/
+[2026-11-21T09:55:27.289Z] launch electron ports=8481-8489 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-YpAQBT
+[2026-11-21T09:55:29.184Z] case8 attempt=2 spawnToUi=3034ms backendNavigable=2516ms uiFirstFrame=3034ms url=http://127.0.0.1:8481/ui/
+[2026-11-21T09:55:32.423Z] launch electron ports=8481-8489 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-mHH2Js
+[2026-11-21T09:55:34.087Z] case8 attempt=3 spawnToUi=2853ms backendNavigable=2657ms uiFirstFrame=2853ms url=http://127.0.0.1:8481/ui/
+[2026-11-21T09:55:35.654Z] case8 SUMMARY totals=[3311,3034,2853]ms median=3034ms max=3311ms
+[2026-11-21T09:55:58.139Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T09:56:40.406Z] launch electron ports=8481-8489 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-F1DzeE
+[2026-11-21T09:56:42.412Z] case8 attempt=1 spawnToUi=2974ms backendNavigable=2557ms uiFirstFrame=2974ms url=http://127.0.0.1:8481/ui/#/compose
+[2026-11-21T09:56:45.628Z] launch electron ports=8481-8489 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-XDzL45
+[2026-11-21T09:56:47.627Z] case8 attempt=2 spawnToUi=2920ms backendNavigable=2532ms uiFirstFrame=2920ms url=http://127.0.0.1:8481/ui/#/compose
+[2026-11-21T09:56:50.831Z] launch electron ports=8481-8489 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-nlCxIB
+[2026-11-21T09:56:52.803Z] case8 attempt=3 spawnToUi=3016ms backendNavigable=2659ms uiFirstFrame=3016ms url=http://127.0.0.1:8481/ui/
+[2026-11-21T09:56:54.757Z] case8 SUMMARY totals=[2974,2920,3016]ms median=2974ms max=3016ms
+[2026-11-21T09:56:54.759Z] case8 PASS 冷启动 3 秒内直达主界面
+[2026-11-21T09:57:17.078Z] afterAll leftover uvicorn in test ranges: none
+[2026-11-21T10:01:00.660Z] launch electron ports=8390-8400 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-ih0Ytd
+[2026-11-21T10:01:02.372Z] case1 READY port=8390 pid=7088 instanceId=141aa39c-b5d4-4594-a581-19dacf5b19b5
+[2026-11-21T10:01:02.653Z] case1 PASS 关窗后窗口隐藏、应用与后端均存活
+[2026-11-21T10:01:04.496Z] case1 PASS 退出后端口不可达且无残留 uvicorn
+[2026-11-21T10:01:07.231Z] launch electron ports=8410-8420 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-31CPKn
+[2026-11-21T10:01:08.791Z] case2 第一实例持锁 hasSingleInstanceLock=true
+[2026-11-21T10:01:10.298Z] case2 第二实例退出 secondError=yes secondClosed=false
+[2026-11-21T10:01:10.303Z] case2 已有窗口重新显示 visible=true isFocused=false（无人值守会话 focus 不作硬断言）
+[2026-11-21T10:01:11.737Z] case2 PASS 后端唯一 pid=40544 port=8410，进程数=1
+[2026-11-21T10:01:15.023Z] launch electron ports=8200-8205 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-Y0xyZp
+[2026-11-21T10:01:18.613Z] case3 PASS 选中端口 8201（8200 已被外部占用），pid=28164，instance_id=220ff466-70b7-4695-96e2-d503cf688c47 与桌面壳一致
+[2026-11-21T10:01:21.835Z] launch electron ports=8430-8440 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-yhutsL
+[2026-11-21T10:01:23.388Z] case4 kill backend pid=1664 port=8430
+[2026-11-21T10:01:28.884Z] case4 PASS 崩溃后新 pid=42040 port=8430，DEGRADED→READY 已记录
+[2026-11-21T10:01:31.987Z] launch electron ports=8450-8460 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-rVQYMV
+[2026-11-21T10:01:33.545Z] case5 attempt=1 kill pid=12940
+[2026-11-21T10:01:36.292Z] case5 attempt=2 kill pid=23936
+[2026-11-21T10:01:39.057Z] case5 attempt=3 kill pid=25524
+[2026-11-21T10:01:41.772Z] case5 attempt=4 kill pid=21196
+[2026-11-21T10:01:42.508Z] case5 PASS 熔断 state=DEAD detail=熔断 kills=12940,23936,25524,21196
+[2026-11-21T10:01:53.853Z] case5 PASS 10s 内未再次拉起后端（进程数=0）
+[2026-11-21T10:01:53.856Z] case5 PASS 诊断页已展示且日志含「触发熔断」
+[2026-11-21T10:01:57.066Z] launch electron ports=8470-8480 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-aAYBLt
+[2026-11-21T10:01:58.624Z] case6 日志存在 C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-aAYBLt\logs\app.log（1868 bytes，含后端 stdout/stderr）
+[2026-11-21T10:01:58.971Z] case6 PASS 诊断包写出 C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-aAYBLt\diagnostics\CX-VWS-diagnostics-20261121-180158.json（4449 bytes，密钥字段已脱敏）
+[2026-11-21T10:02:00.606Z] case7 SKIP 托盘图标需人工/桌面交互，无法在无人值守会话稳定自动化；关窗入托盘已由 case1 覆盖
+[2026-11-21T10:02:02.009Z] launch electron ports=8481-8489 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-ffpys8
+[2026-11-21T10:02:03.989Z] case8 attempt=1 spawnToUi=2951ms backendNavigable=2576ms uiFirstFrame=2951ms url=http://127.0.0.1:8481/ui/#/compose
+[2026-11-21T10:02:07.172Z] launch electron ports=8481-8489 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-eWqwUS
+[2026-11-21T10:02:09.164Z] case8 attempt=2 spawnToUi=2946ms backendNavigable=2540ms uiFirstFrame=2946ms url=http://127.0.0.1:8481/ui/#/compose
+[2026-11-21T10:02:12.356Z] launch electron ports=8481-8489 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-hRfcNI
+[2026-11-21T10:02:14.154Z] case8 attempt=3 spawnToUi=2874ms backendNavigable=2510ms uiFirstFrame=2874ms url=http://127.0.0.1:8481/ui/
+[2026-11-21T10:02:15.748Z] case8 SUMMARY totals=[2951,2946,2874]ms median=2946ms max=2951ms
+[2026-11-21T10:02:15.750Z] case8 PASS 冷启动 3 秒内直达主界面
+[2026-11-21T10:02:18.474Z] launch electron ports=8496-8499 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-Do0Wya
+[2026-11-21T10:02:20.789Z] case9 did-fail-load 事件: [{"code":-20,"description":"ERR_BLOCKED_BY_CLIENT","url":"http://127.0.0.1:8496/ui/","main":true}]
+[2026-11-21T10:02:20.804Z] case9 PASS 首帧失败已重试并恢复: url=http://127.0.0.1:8496/ui/ total=3359ms
+[2026-11-21T10:02:22.611Z] case10 静默占用端口 8500, 8501
+[2026-11-21T10:02:23.940Z] launch electron ports=8500-8503 home=C:\Users\NBLLT666\AppData\Local\Temp\cxvws-desktop-ax0XrO
+[2026-11-21T10:02:24.112Z] case10 启动早期状态页可见且文案可读
+[2026-11-21T10:02:28.339Z] case10 PASS 慢启动自动切换: navigable=4980ms total=5375ms
+[2026-11-21T10:02:28.340Z] case10 开始关闭应用
+[2026-11-21T10:02:28.594Z] case10 应用已关闭
+[2026-11-21T10:02:30.146Z] case10 残留后端已清理
+[2026-11-21T10:02:30.149Z] case10 静默端口已释放
+[2026-11-21T10:02:51.167Z] afterAll leftover uvicorn in test ranges: none

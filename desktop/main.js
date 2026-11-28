@@ -28,6 +28,7 @@ const { BackendManager, killProcessTreeSync } = require('./lib/backend');
 const { resolveInterpreter } = require('./lib/python');
 const { EngineInstaller } = require('./lib/installer');
 const { Updater, canonicalJson } = require('./lib/updater');
+const { UI_LOAD_MAX_RETRIES, planUiLoadRetry } = require('./lib/ui-load-retry');
 const diagnostics = require('./lib/diagnostics');
 
 const APP_NAME = 'CX-VoiceWorkStation';
@@ -48,10 +49,10 @@ const startupTiming = {
   backendNavigableMs: null,
 };
 
-/** 主界面首帧加载失败的重试上限与状态（端口可导航但首帧抖动时的有限兜底）。 */
-const UI_LOAD_MAX_RETRIES = 3;
+/** 主界面首帧加载失败的重试状态（策略见 lib/ui-load-retry.js）。 */
 let pendingUiUrl = null;
 let uiLoadAttempts = 0;
+let uiLoadFailurePending = false;
 
 let desktopHome = null;
 let logger = null;
@@ -191,14 +192,17 @@ function createBrowserWindow(options) {
 /**
  * 记录「主界面可见」时刻：/ui/ 的 did-finish-load 且窗口已显示才算完成。
  * 供启动计时与 E2E 断言使用（spec: ≤3s 直达主界面）。
+ *
+ * @param {number} [finishedAt] 首帧完成事件的发生时刻；窗口当时已可见则直接采用，
+ *   避免把失败页检测（executeJavaScript）的往返开销计入启动耗时。
  */
-function markUiLoaded() {
+function markUiLoaded(finishedAt = Date.now()) {
   if (startupTiming.uiLoadedAt) return;
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const record = () => {
+  const record = (atMs = Date.now()) => {
     if (startupTiming.uiLoadedAt) return;
-    startupTiming.uiLoadedAt = Date.now();
-    startupTiming.totalMs = startupTiming.uiLoadedAt - startupTiming.processStartMs;
+    startupTiming.uiLoadedAt = atMs;
+    startupTiming.totalMs = atMs - startupTiming.processStartMs;
     logger.info(
       `主界面首帧完成：自进程启动 ${startupTiming.totalMs}ms`
         + `（后端可导航 ${startupTiming.backendNavigableMs === null ? '未记录' : `${startupTiming.backendNavigableMs}ms`}）`,
@@ -206,9 +210,9 @@ function markUiLoaded() {
     );
   };
   if (mainWindow.isVisible()) {
-    record();
+    record(finishedAt);
   } else {
-    mainWindow.once('show', record);
+    mainWindow.once('show', () => record());
   }
 }
 
@@ -221,42 +225,63 @@ function createMainWindow() {
     title: `${APP_NAME} · 启动中`,
   });
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  mainWindow.webContents.on('did-finish-load', () => {
-    const url = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.getURL() : '';
-    if (/^https?:\/\/127\.0\.0\.1:\d+\/ui\//i.test(url) || /^https?:\/\/localhost:\d+\/ui\//i.test(url)) {
-      pendingUiUrl = null;
-      uiLoadAttempts = 0;
-      markUiLoaded();
+  mainWindow.webContents.on('did-finish-load', async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const finishedAt = Date.now();
+    const url = mainWindow.webContents.getURL();
+    if (!/^https?:\/\/127\.0\.0\.1:\d+\/ui\//i.test(url) && !/^https?:\/\/localhost:\d+\/ui\//i.test(url)) {
+      return;
     }
+    // 失败后的 Chromium 错误页也会触发 did-finish-load（且 getURL() 可能仍是目标 URL）。
+    // 两道判定：刚发生过首帧失败 → 交给 did-fail-load 的重试；页面无应用根节点 → 错误页。
+    if (uiLoadFailurePending) return;
+    try {
+      const hasAppRoot = await mainWindow.webContents.executeJavaScript(
+        'Boolean(document.getElementById("root"))',
+        true,
+      );
+      if (!hasAppRoot) return;
+    } catch (_error) {
+      // 无法确认页面内容时不宣告成功：交给 did-fail-load 或下一次导航处理
+      return;
+    }
+    pendingUiUrl = null;
+    uiLoadAttempts = 0;
+    uiLoadFailurePending = false;
+    markUiLoaded(finishedAt);
   });
   // 端口可导航但首帧抖动（静态资源未就绪等）：有限重试，超限回状态页
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     if (!isMainFrame || quitting || !pendingUiUrl) return;
     if (!validatedURL || !validatedURL.startsWith(pendingUiUrl)) return;
-    if (backend && backend.state === 'DEAD') {
-      pendingUiUrl = null;
-      loadStatusPage();
-      return;
-    }
-    if (uiLoadAttempts >= UI_LOAD_MAX_RETRIES) {
+    const plan = planUiLoadRetry({
+      attempts: uiLoadAttempts,
+      maxRetries: UI_LOAD_MAX_RETRIES,
+      backendDead: Boolean(backend && backend.state === 'DEAD'),
+    });
+    if (plan.action === 'status-page') {
       logger.error(
-        `主界面加载失败（已重试 ${uiLoadAttempts} 次）：${errorDescription || errorCode}；回退启动状态页`,
+        plan.reason === 'backend-dead'
+          ? `主界面加载失败（后端已熔断）：${errorDescription || errorCode}；回退启动状态页`
+          : `主界面加载失败（已重试 ${plan.attempts} 次）：${errorDescription || errorCode}；回退启动状态页`,
         'desktop',
       );
       pendingUiUrl = null;
+      uiLoadFailurePending = false;
       loadStatusPage();
       return;
     }
-    uiLoadAttempts += 1;
-    const retryDelay = 150 * uiLoadAttempts;
+    uiLoadAttempts = plan.attempts;
+    uiLoadFailurePending = true;
     logger.info(
-      `主界面加载失败（${errorDescription || errorCode}），${retryDelay}ms 后第 ${uiLoadAttempts} 次重试`,
+      `主界面加载失败（${errorDescription || errorCode}），${plan.delayMs}ms 后第 ${plan.attempts} 次重试`,
       'desktop',
     );
     setTimeout(() => {
       if (!pendingUiUrl || quitting || !mainWindow || mainWindow.isDestroyed()) return;
+      uiLoadFailurePending = false;
       mainWindow.loadURL(pendingUiUrl);
-    }, retryDelay);
+    }, plan.delayMs);
   });
   mainWindow.once('ready-to-show', () => {
     if (!setupRequired() || !setupWindow) mainWindow.show();
@@ -336,6 +361,7 @@ function navigateToUi(url) {
   if (current.startsWith(url)) return true;
   pendingUiUrl = url;
   uiLoadAttempts = 0;
+  uiLoadFailurePending = false;
   mainWindow.loadURL(url);
   return true;
 }

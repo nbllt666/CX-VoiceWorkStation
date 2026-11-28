@@ -239,6 +239,58 @@ function applyEdit(record: MockDraftRecord, command: string, args: Record<string
     }
     const track = score.accompaniment_tracks?.find((item) => item.id === trackId)
     track?.events?.splice(noteId, 1)
+    return
+  }
+
+  // 轨道命令：仅维持最小可验证语义（新增/删除/乐器/模式/混音），编排不生成事件
+  const trackIdArg = typeof args.track_id === 'string' ? args.track_id : ''
+  const findTrack = () => score.accompaniment_tracks?.find((item) => item.id === trackIdArg)
+
+  if (command === 'add_track') {
+    const list = (score.accompaniment_tracks = score.accompaniment_tracks ?? [])
+    // id 取现有 trk_N 的最大序号 + 1，避免删除后再新增与现存轨道撞 id
+    const nextIndex =
+      list.reduce((max, item) => {
+        const match = /^trk_(\d+)$/.exec(item.id)
+        return match ? Math.max(max, Number(match[1])) + 1 : max
+      }, 0) || list.length
+    list.push({
+      id: `trk_${nextIndex}`,
+      name: String(args.name ?? `轨道 ${list.length + 1}`),
+      program: Number(args.program ?? 0),
+      mode: args.mode === 'manual' ? 'manual' : 'auto',
+      style: typeof args.style === 'string' ? args.style : undefined,
+      volume: 100,
+      pan: 64,
+      events: [],
+    })
+    return
+  }
+
+  if (command === 'remove_track') {
+    score.accompaniment_tracks = (score.accompaniment_tracks ?? []).filter(
+      (item) => item.id !== trackIdArg,
+    )
+    return
+  }
+
+  if (command === 'set_track_instrument') {
+    const track = findTrack()
+    if (track) track.program = Number(args.program ?? track.program)
+    return
+  }
+
+  if (command === 'set_track_mode') {
+    const track = findTrack()
+    if (track) track.mode = args.mode === 'manual' ? 'manual' : 'auto'
+    return
+  }
+
+  if (command === 'set_track_mix') {
+    const track = findTrack()
+    if (!track) return
+    if (Number.isFinite(Number(args.volume))) track.volume = Number(args.volume)
+    if (Number.isFinite(Number(args.pan))) track.pan = Number(args.pan)
   }
 }
 
@@ -297,7 +349,8 @@ function mockCommandResult(draftId: string, command: string, args: Record<string
     result.result = { task_id: songId, song_id: songId, status: 'running' }
   }
   if (command === 'add_track') {
-    result.result = { track_id: `trk_${(args.name as string) ?? 'new'}` }
+    const tracks = record.score.accompaniment_tracks ?? []
+    result.result = { track_id: tracks[tracks.length - 1]?.id ?? `trk_${tracks.length}` }
   }
   return result
 }

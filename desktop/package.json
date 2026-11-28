@@ -14,6 +14,7 @@
     "start": "electron .",
     "icon": "node scripts/make-icon.js",
     "test:e2e": "playwright test --config playwright.config.ts",
+    "test:ui-retry": "node scripts/test-ui-load-retry.js",
     "test:updater": "node scripts/test-updater.js",
     "dist": "electron-builder --win --config electron-builder.yml",
     "dist:linux": "electron-builder --linux --config electron-builder.yml --publish never"

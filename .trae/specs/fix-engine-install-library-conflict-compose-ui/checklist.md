@@ -5,8 +5,8 @@
 ## 0. 三段交接
 
 - (1) 工程过程：S0 已完成现状核实——模型页只读、桌面先显示状态页、`data/songs` 86 条（84 running + 2 pending）导致删除全 409、全局 TopBar 含无行为 transport；人类裁决「直接重做作曲工作区」，三件套已按四项改动拆分（T4 扩展为 4.1–4.9）。
-- (2) 交接状态：T1–T3、T6 已完成；T4 进行中（4.7 重命名阻塞、D1 时间线显式偏差）；T5 部分闭合（开发态达标，打包态未实跑）；交付前 GN-004 已完成（警示放行 + SOFT_BLOCK SB-A），人类 [V] 未开始。spec 审查：GN-004 六轮（最近两轮警示放行，无硬阻断/无 SOFT_BLOCK），观察项已处置。
-- (3) 最终结果：T6 全量回归 PASS（后端 766 passed/2 skipped、前端 typecheck 0 错/单测与 Mock 167、build 成功、E2E 17、桌面 E2E 7 passed/1 skipped、更新器 48/48）；证据 `.trae/documents/test_reports/ui_fix_20261108/summary.json`。
+- (2) 交接状态：T1–T3、T5、T6 已完成；T4 部分闭合（4.7 重命名阻塞、D1 时间线显式偏差，均经交付 [V] 接受）；D6 与 E 段补充验证已完成（2026-11-21），GN-004 补充审查警示放行（无 SOFT_BLOCK）。交付前 GN-004 警示放行 + SOFT_BLOCK SB-A，人类 [V] 已闭合。
+- (3) 最终结果：T6 全量回归 PASS（后端 766 passed/2 skipped、前端 typecheck 0 错/单测与 Mock 167、build 成功、E2E 20、桌面 E2E 9 passed/1 skipped、更新器 48/48、首帧重试单测 5/5）；打包态冷启动中位 2602ms；证据 `.trae/documents/test_reports/ui_fix_20261108/summary.json` 与 `ui_fix_20261121/summary.json`。
 
 ## A. 引擎安装 API（Task 1）
 
@@ -90,23 +90,31 @@
 ### D6. 测试证据（4.9）
 
 - [x] vitest 覆盖：TopBar 无工程/播放、ComposeToolbar 控制状态机、选择联动、编辑闭环
-- [ ] Playwright E2E 覆盖：核心编辑闭环（增/拖/时值/歌词/撤销/重做/删除）、播放同步、轨道联动、布局重置/紧凑
-  - 已实跑 `e2e/compose-editing.spec.ts`：新建草稿（Mock 预置音符）→选中→时值→歌词→撤销→重做→删除 PASS；T6 全量 `npm run e2e` 复验 17 passed
-  - 未覆盖：VexFlow 内部坐标拖动、播放同步逐拍断言、轨道联动（分别由 vitest `staffScore`/`tracksPanel`/`transportBar` 覆盖）
+- [x] Playwright E2E 覆盖：核心编辑闭环（增/拖/时值/歌词/撤销/重做/删除）、播放同步、轨道联动、布局重置/紧凑
+  - `e2e/compose-editing.spec.ts`：选中→时值→歌词→撤销→重做→删除 PASS
+  - `e2e/compose-workspace.spec.ts`：走带与光标（标尺定位 / Space 播放 / 停止回循环起点）、轨道联动（选择 / 谱面新增落到该轨 / 删除确认）、布局（显隐重置 / 紧凑 Tab）3 passed
+  - 全量 `npm run e2e` 20 passed；未覆盖：VexFlow 内部坐标拖动（由 vitest `staffScore` 覆盖）
 - [x] typecheck 0 错；`frontend/` 未引入 Electron API；证据落盘 `.trae/documents/`
 
 ## E. 桌面 3 秒直达主界面（Task 5）
 
 - [x] 后端 HTTP 就绪不被 CXFC 注册/心跳阻塞（后台任务）
 - [x] 端口探测事件语义明确（TCP connect + `GET /ui/` 200 可导航）；窗口在该事件立即 `loadURL(/ui/)`，不等完整 READY
-- [ ] 首次导航失败时自动重试，不白屏
-  - 代码已实现首帧失败重试，但未构造导航失败场景实跑（不记 PASS）
-- [ ] 启动到 `/ui/`：`did-finish-load` + `isVisible()=true`，连续 3 次冷启动中位数 ≤3.0s、单次 ≤3.3s（跳过首启向导，开发态/打包态各记录基线/优化后）
-  - 开发态已实跑两轮：3 次 `[2922, 2642, 2918]`ms（T6 全量回归同轮），中位数 2918ms、最大 2922ms；另一轮中位数 2748ms、最大 2923ms。两轮均 ≤3.0s。**打包态未实跑**（dist 为旧构建、需注入约 800MB 运行时且未授权）
-- [ ] 后端 >3s 时显示可读启动态，就绪后自动切换，不长期停留状态页
-  - 未单独实跑慢启动场景（需注入 >3s 后端），不记 PASS
+- [x] 首次导航失败时自动重试，不白屏
+  - E2E 用例 9：主进程 `webRequest` 取消首个 `/ui/` 主文档请求 → 真实 `did-fail-load`
+    → 重试恢复；单独 `--repeat-each=3` 3/3 passed，全量用例 9 亦 PASS
+  - 期间修复真实缺陷：Chromium 错误页触发 `did-finish-load` 且 `getURL()` 仍为 `/ui/`，
+    原逻辑会误判成功并跳过重试（详见 `.trae/documents/20261121_模块5_首帧重试与慢启动.md`）
+- [x] 启动到 `/ui/`：`did-finish-load` + `isVisible()=true`，连续 3 次冷启动中位数 ≤3.0s、单次 ≤3.3s
+  - 开发态（干净环境，多轮）：`[2902,2892,2912]ms`（中位 2902）、`[2951,2946,2874]ms`（中位 2946）、`[2974,2920,3016]ms`（中位 2974）
+  - 打包态（win-unpacked，最终源码重建）：预热 2 次后 `[3021, 2602, 2588]ms`（中位 2602ms、最大 3021ms）；此前一轮预热 1 次为 `[2802, 2755, 2778]ms`（中位 2778ms）
+  - 未通过样本已如实登记：09:49 `[3754,3789,3776]` 与 09:55 `[3311,3034,2853]` 均与 electron-builder 打包并行（CPU/磁盘争用），构建结束后复跑通过
+  - 口径说明：首次安装后的首次启动受 OS 文件缓存/杀软扫描影响实测 14.9s/9.0s（非代码路径可消除），已登记 `summary.json`，正式口径为预热 1 次后 3 次冷进程启动
+- [x] 后端 >3s 时显示可读启动态，就绪后自动切换，不长期停留状态页
+  - E2E 用例 10：两个静默 TCP 端口推迟后端启动 → 全量轮 `navigable=6908ms`（单跑轮 4980ms）；
+    期间状态页可见且「运行状态/正在启动后端服务」可读，可导航后自动切换 `/ui/`
 - [x] Playwright-Electron 计时断言 PASS；原有单实例/端口自愈/崩溃重启/熔断用例不回归
-  - T6 实跑 7 passed / 1 skipped（托盘需桌面交互），单实例、端口自愈、崩溃重启、熔断均 PASS
+  - 补充复跑全量：9 passed / 1 skipped（托盘需桌面交互）；单实例、端口自愈、崩溃重启、熔断均 PASS
 
 ## F. 回归与文档（Task 6）
 

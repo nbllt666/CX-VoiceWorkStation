@@ -1,0 +1,104 @@
+{
+  "report": "ui_fix_20261121",
+  "spec": "fix-engine-install-library-conflict-compose-ui",
+  "generated_at": "2026-11-21T18:16:00+08:00",
+  "scope": "交付后补充：作曲 E2E 覆盖、首帧失败重试、慢启动、打包态冷启动",
+  "logs": {
+    "frontend_typecheck": ".trae/documents/test_reports/ui_fix_20261121/frontend_typecheck.log",
+    "frontend_unit": ".trae/documents/test_reports/ui_fix_20261121/frontend_unit.log",
+    "frontend_e2e": ".trae/documents/test_reports/ui_fix_20261121/frontend_e2e.log",
+    "desktop_e2e": ".trae/documents/test_reports/ui_fix_20261121/desktop_e2e.log",
+    "packaged_coldstart": ".trae/documents/test_reports/ui_fix_20261121/packaged_coldstart.log"
+  },
+  "results": {
+    "frontend_typecheck": { "command": "npm run typecheck", "cwd": "frontend", "result": "PASS", "detail": "0 错" },
+    "frontend_unit": { "command": "npm run test -- --run", "cwd": "frontend", "result": "PASS", "detail": "31 files / 167 tests（日志 18:06:59）" },
+    "frontend_e2e_new": { "command": "npx playwright test e2e/compose-workspace.spec.ts", "cwd": "frontend", "result": "PASS", "detail": "3 passed（13.6s）" },
+    "frontend_e2e_full": { "command": "npm run e2e", "cwd": "frontend", "result": "PASS", "detail": "20 passed（40.3s）" },
+    "frontend_build": { "command": "npm run build", "cwd": "frontend", "result": "PASS", "detail": "built in 13.5s" },
+    "desktop_ui_retry_unit": { "command": "npm run test:ui-retry", "cwd": "desktop", "result": "PASS", "detail": "5 passed" },
+    "desktop_e2e_full": { "command": "npm run test:e2e", "cwd": "desktop", "result": "PASS", "detail": "9 passed / 1 skipped（托盘），见 desktop_e2e.log 18:14 轮" },
+    "desktop_coldstart_dev": {
+      "command": "npm run test:e2e -g 冷启动",
+      "result": "PASS",
+      "detail": "最新一轮 totals=[2902,2892,2912]ms median=2902ms max=2912ms；另两轮通过样本 [2951,2946,2874]ms（median 2946）与 [2922,2642,2918]ms（median 2918）",
+      "known_non_pass_samples": [
+        {
+          "totals": [3311, 3034, 2853],
+          "median": 3034,
+          "max": 3311,
+          "at": "2026-11-21T09:55",
+          "reason": "与 electron-builder 重建（800MB 运行时复制）并行执行，CPU/磁盘争用导致超阈值；非代码回归",
+          "resolution": "打包构建结束后干净环境复跑通过（09:56 [2974,2920,3016] 与 10:02 [2951,2946,2874]）"
+        },
+        {
+          "totals": [3754, 3789, 3776],
+          "median": 3776,
+          "max": 3789,
+          "at": "2026-11-21T09:49",
+          "reason": "同上，electron-builder 打包期间并行执行",
+          "resolution": "打包结束后复跑通过"
+        }
+      ]
+    },
+    "desktop_retry_case": {
+      "command": "npx playwright test -g 主界面首帧失败自动重试 --repeat-each=3",
+      "result": "PASS",
+      "detail": "3/3 passed；每次 1 次 ERR_BLOCKED_BY_CLIENT 后恢复；全量轮 total=4820ms"
+    },
+    "desktop_slow_start_case": {
+      "command": "npx playwright test -g 慢启动",
+      "result": "PASS",
+      "detail": "状态页可读；全量轮 navigable=6908ms total=7333ms 后自动切换 /ui/（单跑轮 navigable=4980ms）"
+    },
+    "packaged_coldstart": {
+      "command": "pwsh -File desktop/scripts/measure-packaged-boot.ps1",
+      "result": "PASS",
+      "detail": "最终源码重建后：预热 2 次 + 3 次样本 totals=[3021,2602,2588]ms median=2602ms max=3021ms；此前一轮（预热 1 次）为 [2802,2755,2778]ms median=2778ms",
+      "log": ".trae/documents/test_reports/ui_fix_20261121/packaged_coldstart.log",
+      "note": "刚完成 800MB 运行时重建时首次磁盘读取会造成 4–9s 首启，预热 2 次后稳定；正式口径排除 OS 缓存冷读"
+    },
+    "packaged_build": {
+      "command": "npx electron-builder --win --dir --config electron-builder.yml --config.win.signAndEditExecutable=false",
+      "cwd": "desktop",
+      "result": "PASS",
+      "detail": "win-unpacked 重建成功；默认配置在 signAndEditExecutable(rcedit/winCodeSign) 步骤失败的已知问题以该参数规避"
+    }
+  },
+  "fixed_defects": [
+    {
+      "id": "MOD5-20261121-01",
+      "summary": "Chromium 错误页触发 did-finish-load 且 getURL() 仍为 /ui/，导致首帧失败被误判成功并跳过重试",
+      "fix": "did-finish-load 增加 uiLoadFailurePending 与 #root 应用根节点检测；计时采用事件时刻；检测异常时不宣告成功",
+      "evidence": "desktop e2e case9（单次 ERR_BLOCKED_BY_CLIENT 后恢复，3/3）"
+    },
+    {
+      "id": "MOD4-20261121-01",
+      "summary": "Mock add_track 只返回 id 不落库、轨道删除后再新增会撞 id",
+      "fix": "Mock 轨道命令补最小语义；add_track 按现有 trk_N 最大序号 +1 生成 id",
+      "evidence": "frontend e2e compose-workspace 轨道联动用例（选择/新增到该轨/删除确认）"
+    }
+  ],
+  "not_executed": [
+    {
+      "item": "首次安装后第一次启动耗时（OS 缓存/杀软冷扫描）",
+      "detail": "实测 14945ms / 9015ms / 2546ms",
+      "reason": "800MB 级 Python 运行时首次读取受 OS 文件缓存与杀毒扫描影响，非应用启动逻辑可消除；正式口径为预热 1 次后 3 次冷进程启动"
+    },
+    {
+      "item": "NSIS 安装包 / portable 重建",
+      "detail": "win-unpacked 已用当前代码重建；安装包仍为 2026-11-08 构建",
+      "reason": "electron-builder 默认签名/资源编辑步骤在本机不可用（历史已知），本次仅需 unpacked 验证"
+    },
+    {
+      "item": "Linux GUI 实跑",
+      "detail": "无 DISPLAY",
+      "reason": "环境限制（沿用 20261108 登记）"
+    },
+    {
+      "item": "真实联网 SVC 引擎安装",
+      "detail": "测试全部 mock 子进程",
+      "reason": "网络与权重下载未获授权"
+    }
+  ]
+}

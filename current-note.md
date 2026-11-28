@@ -199,6 +199,16 @@
 6. **证据**：`ui_fix_20261108/` 下 `backend_pytest.log`、`verify_migration.log`（含 `_pre_fix`）、`frontend_{typecheck,unit,build,e2e,mock}.log`（单测含 `_pre_fix`）、`desktop_e2e.log`、`desktop_updater.log`、`compliance.log`、`summary.json`。
 7. **裁决追踪**：本轮最小修复两项——`tools/verify_migration.py` 允许清单补 `workstation/music/musicxml_import.py`（T5 有意修改）、`frontend/src/tests/modelsPage.test.tsx` 初始等待补齐三引擎模型（消除时序竞争，断言未改）；无新增 [V] 人类裁决。
 
+## 作曲 E2E 与桌面首帧补充交接（2026-11-21，spec `fix-engine-install-library-conflict-compose-ui`）
+
+1. **做到哪了**：补齐 checklist D6 与 E 段——新增 `frontend/e2e/compose-workspace.spec.ts`（走带光标/轨道联动/布局 3 用例）与 Mock 轨道命令语义；桌面新增 `lib/ui-load-retry.js` + node 单测（5 passed）、E2E 用例 9（首帧失败重试）与用例 10（>3s 慢启动）、`measure-packaged-boot.ps1`（打包态计时）。
+2. **为什么**：交付时 D6 仅覆盖编辑闭环、E 段三项未实跑。实跑用例 9 时暴露真实缺陷：Chromium 错误页同样触发 `did-finish-load` 且 `getURL()` 仍为 `/ui/`，原逻辑会误判成功并跳过重试（窗口停留 `chrome-error://chromewebdata/`）；已用 `uiLoadFailurePending` + `#root` 应用根节点检测 + 事件时刻计时修复。
+3. **未闭合项**：轨道重命名（冻结 20 命令无 `rename_track`，交付 [V] 已接受限制）；时间线选择为显式偏差；首次安装后首次启动受 OS 缓存/杀软影响 14.9s/9.0s（已登记，非代码可消除）；NSIS/portable 未用当前代码重建（win-unpacked 已重建）。
+4. **接续入口**：`.trae/documents/20261121_模块5_首帧重试与慢启动.md`、`20261121_模块4_作曲交互E2E补测.md`、`test_reports/ui_fix_20261121/summary.json`；后续做重命名需走 s0601。
+5. **状态**：T1–T3、T5、T6 已完成；T4 部分闭合（仅重命名阻塞 + 时间线偏差）；D6/E 段已闭合。
+6. **证据**：前端 typecheck 0 / 单测 167 / build 成功 / E2E 20；桌面 9 passed + 1 skipped、首帧重试单测 5/5；开发态冷启动中位 2902–2974ms、打包态 2602ms；慢启动 `navigable=6908ms` 自动切换；GN-004 补充审查 agent `a9078055-622b-4d3c-bc22-cbca1a7980a7`（警示放行，无 SOFT_BLOCK，观察项已处置）。
+7. **裁决追踪**：沿用 ASK-20261108-02/03/04；本次为交付后补充验证，无新增 [V]。
+
 ## 请示闭环
 
 | 标识 | 问题 | 人类裁决 | 落点 | 状态 |
