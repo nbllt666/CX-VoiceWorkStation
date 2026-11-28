@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "VoiceWorkStation 歌谱编辑命令协议契约",
-  "x-version": "1.0.0",
-  "x-changelog": "MINOR 1.0.0：首次定义。命令式编辑总线（方案 B 基座）的命令/结果/草稿持久化/错误码统一形状；REST /drafts/{id}/commands 端点与 CXFC music_edit_score 工具共用本协议（人机同构）。",
+  "x-version": "1.1.0",
+  "x-changelog": "MINOR 1.1.0（2026-11-28）：新增 rename_track（伴奏轨重命名，幂等；args={draft_id,track_id,name}，name minLength=1，同名重复=空操作成功）。MINOR 1.0.0：首次定义。命令式编辑总线（方案 B 基座）的命令/结果/草稿持久化/错误码统一形状；REST /drafts/{id}/commands 端点与 CXFC music_edit_score 工具共用本协议（人机同构）。",
   "description": "顶层为 command_request（命令请求形状）。逐命令 args 形状见 definitions.args_<command>，执行器按 command 分发到对应 args schema 校验；结果形状为 definitions.command_result；草稿落盘文件形状为 definitions.draft_file；错误码枚举见 x-error-codes。",
   "x-error-codes": [
     {"code": "SCORE_VALIDATION_FAILED", "when": "歌谱结构校验失败（create_draft 种子、命令应用后整谱校验）", "payload": "errors 逐条可读错误（含字段定位）"},
@@ -19,7 +19,7 @@
   "x-notes": [
     "note_id 寻址语义：note_id 为轨内事件序号（integer ≥0）。melody 轨按数组顺序编号；伴奏轨按 events 数组（offset 升序）顺序编号。命令到达时刻由服务端按当前快照解释——服务端单时钟串行执行命令，序号语义无并发漂移",
     "track 寻址语义：字符串 \"melody\" 表示主旋律轨；其余取值必须为某伴奏轨 id",
-    "幂等性：update_note/move_note/delete_note/set_lyric/update_chord/delete_chord/remove_track/set_track_instrument/set_track_mode/arrange_track/set_track_mix/get_draft/validate_draft 为幂等命令；create_draft/add_note/add_chord/add_track/undo/redo/submit_draft 非幂等",
+    "幂等性：update_note/move_note/delete_note/set_lyric/update_chord/delete_chord/remove_track/set_track_instrument/set_track_mode/rename_track/arrange_track/set_track_mix/get_draft/validate_draft 为幂等命令；create_draft/add_note/add_chord/add_track/undo/redo/submit_draft 非幂等",
     "version 语义：每草稿单调递增整数，每次成功执行编辑命令 +1（get_draft/validate_draft 不增）。前端据此丢弃过期响应；服务端不拒绝旧 version 请求（无 CAS，单时钟天然免疫覆盖）",
     "undo/redo：服务端每草稿维护双栈（上限见配置契约 undo_stack_limit，默认 100），仅记录编辑类命令的逆操作 before 片段；undo/redo 栈不落盘，服务重启后清空",
     "undo/redo 空栈语义：栈空时调用返回 success=true + 快照不变 + version 不增（空操作成功，不报错误码）——前端连续撤销/重做不产生错误风暴；任何新编辑命令清空 redo 栈"
@@ -34,7 +34,7 @@
         "add_note", "update_note", "move_note", "delete_note", "set_lyric",
         "add_chord", "update_chord", "delete_chord",
         "add_track", "remove_track", "set_track_instrument", "set_track_mode",
-        "arrange_track", "set_track_mix",
+        "rename_track", "arrange_track", "set_track_mix",
         "undo", "redo", "validate_draft", "submit_draft"
       ],
       "description": "命令名。分发到 definitions.args_<command> 校验 args"
@@ -230,6 +230,16 @@
         "track_id": {"type": "string", "minLength": 1},
         "volume": {"type": "integer", "minimum": 0, "maximum": 127},
         "pan": {"type": "integer", "minimum": 0, "maximum": 127}
+      },
+      "additionalProperties": false
+    },
+    "args_rename_track": {
+      "type": "object",
+      "required": ["draft_id", "track_id", "name"],
+      "properties": {
+        "draft_id": {"$ref": "#/definitions/draft_id"},
+        "track_id": {"type": "string", "minLength": 1, "description": "伴奏轨 id（主旋律轨名固定为「主旋律」，不可经本命令修改）"},
+        "name": {"type": "string", "minLength": 1, "description": "新的轨道显示名；与当前名相同=空操作成功（幂等，version 不增）"}
       },
       "additionalProperties": false
     },

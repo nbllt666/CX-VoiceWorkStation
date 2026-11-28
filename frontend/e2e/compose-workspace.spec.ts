@@ -73,6 +73,16 @@ test('轨道联动：选择轨道、谱面新增落到该轨、删除需确认',
   await track0.getByRole('button', { name: /钢琴/ }).click()
   await expect(track0.getByRole('button', { name: /钢琴/ })).toHaveAttribute('aria-pressed', 'true')
 
+  // 重命名：铅笔 → 输入新名 → Enter，行内名称与 version 同步更新
+  const versionBeforeRename = (await version.innerText()).trim()
+  await track0.getByTestId('rename-trk_0').click()
+  const renameInput = track0.getByLabel('轨道新名称')
+  await expect(renameInput).toHaveValue('钢琴')
+  await renameInput.fill('电钢琴')
+  await renameInput.press('Enter')
+  await expect(track0.getByRole('button', { name: /电钢琴/ })).toBeVisible()
+  await expect(version).not.toHaveText(versionBeforeRename)
+
   // 在 trk_0 的谱面行点击空白 → 新增事件（版本 +1）
   const before = (await version.innerText()).trim()
   const row = page.getByTestId('score-row-0')

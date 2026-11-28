@@ -13,6 +13,7 @@ import {
   buildAppendEventCommand,
   buildArrangeCommand,
   buildRemoveTrackCommand,
+  buildRenameTrackCommand,
   buildSetInstrumentCommand,
   buildSetMixCommand,
   buildSetModeCommand,
@@ -85,6 +86,7 @@ export function TracksPanel() {
           const track = list[index]
           setPendingRemove({ id: trackId, name: track?.name ?? trackId, index })
         }}
+        onRenameTrack={(trackId, name) => void exec(buildRenameTrackCommand(trackId, name))}
         onSetInstrument={(trackId, program) =>
           void exec(buildSetInstrumentCommand(trackId, program))
         }

@@ -117,7 +117,7 @@ _COMMANDS: tuple[str, ...] = (
     "add_note", "update_note", "move_note", "delete_note", "set_lyric",
     "add_chord", "update_chord", "delete_chord",
     "add_track", "remove_track", "set_track_instrument", "set_track_mode",
-    "arrange_track", "set_track_mix",
+    "rename_track", "arrange_track", "set_track_mix",
     "undo", "redo", "validate_draft", "submit_draft",
 )
 
@@ -126,7 +126,7 @@ _EDIT_COMMANDS: frozenset[str] = frozenset({
     "add_note", "update_note", "move_note", "delete_note", "set_lyric",
     "add_chord", "update_chord", "delete_chord",
     "add_track", "remove_track", "set_track_instrument", "set_track_mode",
-    "arrange_track", "set_track_mix",
+    "rename_track", "arrange_track", "set_track_mix",
 })
 
 
@@ -680,6 +680,20 @@ def _cmd_set_track_mode(
     return [f"accompaniment_tracks[{idx}].mode"], None, False
 
 
+def _cmd_rename_track(
+    state: DraftState, args: dict
+) -> tuple[list[str], Optional[dict], bool]:
+    """重命名伴奏轨；与当前名相同=空操作成功（幂等，version 不增）"""
+    score = state["score"]
+    track_id = args["track_id"]
+    name = args["name"]
+    idx, track = _find_track_by_id(score, track_id)
+    if track.get("name") == name:
+        return [], None, True  # 空操作成功
+    track["name"] = name
+    return [f"accompaniment_tracks[{idx}].name"], None, False
+
+
 def _cmd_arrange_track(
     state: DraftState, args: dict
 ) -> tuple[list[str], Optional[dict], bool]:
@@ -741,6 +755,7 @@ _APPLY_DISPATCH: dict[str, Any] = {
     "remove_track": _cmd_remove_track,
     "set_track_instrument": _cmd_set_track_instrument,
     "set_track_mode": _cmd_set_track_mode,
+    "rename_track": _cmd_rename_track,
     "arrange_track": _cmd_arrange_track,
     "set_track_mix": _cmd_set_track_mix,
 }

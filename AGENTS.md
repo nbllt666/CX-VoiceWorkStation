@@ -45,7 +45,7 @@ binding_rules:
 ### 3.2 契约要点速查（冻结文本为准）
 
 - 歌谱 v2：`accompaniment_tracks[]`（id/name/program/mode/style/volume/pan/events），打击乐轨 `program=-1`（鼓键名枚举见 music-inventory），v1 输入经 migrate_v1_to_v2 幂等迁移
-- 命令协议：20 命令经 execute_command 单一入口；原子性（校验→应用→整谱校验→undo 入栈→version+1→原子落盘）；10 错误码；note_id=轨内事件序号
+- 命令协议：21 命令经 execute_command 单一入口（1.1.0 新增 `rename_track`，伴奏轨重命名、同名空操作）；原子性（校验→应用→整谱校验→undo 入栈→version+1→原子落盘）；10 错误码；note_id=轨内事件序号
 - 配置：MusicConfig 12 字段 auto_fill；**OBS-4 注记——diffsinger_python 等路径现状有效值必须经配置文件继承，不得因契约默认值（空串）退化**
 - **OBS-3 注记——v1 裸 dict 缺 accompaniment_style 不触发迁移，模块0 测试必须显式覆盖此边界**
 
@@ -156,4 +156,14 @@ binding_rules:
 - **作曲单一 transport**：`frontend/src/features/compose/music/TransportProvider.tsx` 为全站唯一 transport 实例，`ComposeToolbar` / `ScorePanel` / `StaffScore` / 时间线共用；`TopBar` 仅保留品牌/健康/主题/语言/命令；编辑命令统一经 `useComposerCommands`，成功以服务端快照/version 为准。冻结的 20 命令协议与歌谱契约未改。
 - **桌面提前导航与启动优化**：`desktop/lib/backend.js` 在端口可导航（TCP connect + `GET /ui/` 200）时发出事件，`main.js` 立即 `loadURL(/ui/)`，不等完整 READY，后端 >3s 才显示状态页；CXFC 注册/心跳改为后台任务，CXFC 的 `httpx.AsyncClient` 构造改 `asyncio.to_thread`，`music21` 改为惰性导入。桌面壳仍不得写业务逻辑。
 - **证据口径**：T6 回归证据在 `.trae/documents/test_reports/ui_fix_20261108/summary.json`；打包态冷启动、真实联网引擎安装、Linux GUI 等未实跑项必须继续显式标注，不记 PASS。
+
+## 九、变更注记（2026-11-28，spec `fix-engine-install-library-conflict-compose-ui` 收尾）
+
+> 本节记录命令协议 1.1.0 的 MINOR 变更与轨道重命名落地；与上文冲突处以本节为准（§八「冻结的 20 命令协议未改」保留为 2026-11-08 当时事实）。
+
+- **契约**：`contracts/command-protocol.schema.json` 升至 **1.1.0（MINOR，只增不改）**，新增第 21 命令 `rename_track`（args `{draft_id, track_id, name}`，`name` minLength=1，同名重复=空操作成功、version 不增）；`x-notes` 幂等清单同步。歌谱 v2 契约不变（轨道 `name` 字段本就存在）。
+- **后端**：`workstation/music/draft_registry.py` 的 `_COMMANDS`/`_EDIT_COMMANDS`/`_APPLY_DISPATCH` 增加 `rename_track`；仅伴奏轨可改名（主旋律名固定），未知 id 报 `TRACK_NOT_FOUND`，空名由 args 校验报 `COMMAND_ARGS_INVALID`；重命名不触发 events 重算，undo/redo 由通用快照机制覆盖。
+- **工具面**：`workstation/protocols/tool_registry.py` 的 `music_edit_score` 描述与命令枚举随契约变为 21 命令；`tests/fixtures/cxfc_core_tools_snapshot.json` 已按当前定义重生成（差异仅 `music_edit_score`）。
+- **前端**：`TrackEditor` 铅笔按钮启用内联改名（Enter 保存 / Esc 取消 / 失焦保存），`TracksPanel` 经 `buildRenameTrackCommand` 走统一命令总线；Mock `rename_track` 仅用于测试。
+- **校验口径**：`tools/verify_migration.py` 对契约比对增加 `CONTRACT_MODIFIED_ALLOWLIST`（当前仅 `command-protocol.schema.json`，记录 s0601 变更）；新增/修改的测试与 fixture 加入 `MODIFIED_ALLOWLIST`。前端 dist 重建后须重算 `MANIFEST.sha256`。
 

@@ -96,6 +96,18 @@ MODIFIED_ALLOWLIST = {
     "tests/test_config_contract.py",
     # 草稿提交用例隔离 music.songs_dir，避免全量回归污染仓库 data/songs
     "tests/test_draft_registry.py",
+    # 契约 1.1.0（s0601，2026-11-28）：新增 rename_track → 工具描述与快照、插件断言、根 README 计数同步
+    "tests/test_cxfc_plugin.py",
+    "tests/fixtures/cxfc_core_tools_snapshot.json",
+    "README.md",
+}
+
+# 契约文件允许与源契约不同的清单（s0601 变更；默认空 = 冻结后不应有任何差异）
+CONTRACT_MODIFIED_ALLOWLIST = {
+    # 1.1.0 MINOR：新增第 21 命令 rename_track（只增不改）
+    "command-protocol.schema.json",
+    # 追加 2026-11-28 变更注记（冻结正文保留）
+    "README.md",
 }
 
 # 运行时可变数据（不参与逐字节比对）：
@@ -161,6 +173,8 @@ def check_contracts(source_contracts: Path, target_contracts: Path) -> list[str]
         dst = target_contracts / src.name
         if not dst.is_file():
             problems.append(f"契约缺失: {src.name}")
+        elif src.name in CONTRACT_MODIFIED_ALLOWLIST:
+            continue
         elif md5(src) != md5(dst):
             problems.append(f"契约 MD5 不一致: {src.name}")
     return problems

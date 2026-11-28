@@ -179,7 +179,7 @@ export const mockProfiles: ModelProfile[] = [
 export const mockTools: CxfcToolDefinition[] = [
   {
     name: 'music_edit_score',
-    description: '命令式草稿编辑门面（20 命令经服务端命令总线执行）',
+    description: '命令式草稿编辑门面（21 命令经服务端命令总线执行）',
     parameters: {
       type: 'object',
       properties: {

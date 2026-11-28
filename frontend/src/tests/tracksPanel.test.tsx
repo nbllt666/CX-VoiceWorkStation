@@ -96,6 +96,50 @@ describe('TracksPanel 轨道选择联动', () => {
     })
   })
 
+  it('重命名轨道：命令发往 rename_track，快照更新为新名称', async () => {
+    const execute = vi.spyOn(draftsApi, 'execute').mockImplementation(async (_draft, command, args) => {
+      if (command === 'rename_track') {
+        const name = String((args as { name?: string })?.name ?? '')
+        return {
+          success: true,
+          draft_id: 'd1',
+          version: 6,
+          snapshot: {
+            ...SCORE,
+            accompaniment_tracks: (SCORE.accompaniment_tracks ?? []).map((track) =>
+              track.id === TRACK_0.id ? { ...track, name } : track,
+            ),
+          },
+        } satisfies CommandResult
+      }
+      return {
+        success: true,
+        draft_id: 'd1',
+        version: 7,
+        snapshot: useComposerStore.getState().score ?? SCORE,
+      } satisfies CommandResult
+    })
+
+    renderWithQueryClient(<TracksPanel />)
+    const row = screen.getByTestId('track-row-trk_0')
+    fireEvent.click(within(row).getByRole('button', { name: '重命名' }))
+    const input = within(row).getByLabelText('轨道新名称')
+    fireEvent.change(input, { target: { value: '电钢琴' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await waitFor(() => {
+      expect(execute).toHaveBeenCalledWith(
+        'd1',
+        'rename_track',
+        { track_id: 'trk_0', name: '电钢琴' },
+        { version: 5 },
+      )
+    })
+    await waitFor(() => {
+      expect(useComposerStore.getState().score?.accompaniment_tracks?.[0]?.name).toBe('电钢琴')
+    })
+  })
+
   it('删除需确认，确认后选择回退到最近有效轨道', async () => {
     vi.spyOn(draftsApi, 'execute').mockImplementation(async (_draft, command) => {
       if (command === 'remove_track') {

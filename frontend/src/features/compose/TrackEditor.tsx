@@ -4,7 +4,7 @@
  *
  * 独奏/静音仅影响本地预览与面板状态，不写入歌谱契约（score v2 无该字段）。
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Pencil, Plus, Trash2, Volume2, VolumeX, Wand2 } from 'lucide-react'
 import { Button, Empty, Input, Slider } from '@/components/ui'
 import { useI18n } from '@/i18n'
@@ -33,6 +33,7 @@ export interface TrackEditorProps {
   onSelectTrack: (trackId: string) => void
   onAddTrack: (input: TrackAddInput) => void
   onRemoveTrack: (trackId: string) => void
+  onRenameTrack: (trackId: string, name: string) => void
   onSetInstrument: (trackId: string, program: number) => void
   onSetMode: (trackId: string, mode: TrackMode) => void
   onArrange: (trackId: string, style?: string) => void
@@ -48,6 +49,7 @@ export function TrackEditor({
   onSelectTrack,
   onAddTrack,
   onRemoveTrack,
+  onRenameTrack,
   onSetInstrument,
   onSetMode,
   onArrange,
@@ -156,6 +158,7 @@ export function TrackEditor({
             solo={soloed.includes(track.id)}
             mute={muted.includes(track.id)}
             onSelect={() => onSelectTrack(track.id)}
+            onRename={(name) => onRenameTrack(track.id, name)}
             onSolo={() => toggle(soloed, setSoloed, track.id)}
             onMute={() => toggle(muted, setMuted, track.id)}
             onRemove={() => onRemoveTrack(track.id)}
@@ -216,6 +219,7 @@ interface TrackRowProps {
   solo: boolean
   mute: boolean
   onSelect: () => void
+  onRename: (name: string) => void
   onSolo: () => void
   onMute: () => void
   onRemove: () => void
@@ -233,6 +237,7 @@ function TrackRow({
   solo,
   mute,
   onSelect,
+  onRename,
   onSolo,
   onMute,
   onRemove,
@@ -249,8 +254,25 @@ function TrackRow({
     pan: track.pan ?? 64,
   })
   const [drumKey, setDrumKey] = useState(DRUM_KEYS[0].key)
+  const [renaming, setRenaming] = useState(false)
+  const [renameDraft, setRenameDraft] = useState(track.name)
+  const cancelRenameRef = useRef(false)
   const styles = stylesForProgram(track.program)
   const styleValue = track.style || styles[0]?.id || ''
+
+  useEffect(() => {
+    if (!renaming) setRenameDraft(track.name)
+  }, [track.name, renaming])
+
+  const submitRename = () => {
+    const next = renameDraft.trim()
+    setRenaming(false)
+    if (!next || next === track.name) {
+      setRenameDraft(track.name)
+      return
+    }
+    onRename(next)
+  }
 
   useEffect(() => {
     setMix({ volume: track.volume ?? 100, pan: track.pan ?? 64 })
@@ -276,25 +298,58 @@ function TrackRow({
       data-testid={`track-row-${track.id}`}
     >
       <div className="flex items-center gap-1 px-2.5 py-2">
-        <button
-          type="button"
-          onClick={onSelect}
-          aria-pressed={selected}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-        >
-          <span className="h-2 w-2 shrink-0 rounded-full bg-accent/70" aria-hidden="true" />
-          <span className="truncate text-xs font-medium text-fg">{track.name}</span>
-          <span className="truncate text-[10px] text-muted">
-            {isPercussion ? t('compose.percussion') : trackInstrumentLabel(track)}
-          </span>
-        </button>
+        {renaming ? (
+          <input
+            autoFocus
+            aria-label={t('compose.renameInput')}
+            value={renameDraft}
+            onChange={(event) => setRenameDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                event.currentTarget.blur()
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                cancelRenameRef.current = true
+                event.currentTarget.blur()
+              }
+            }}
+            onBlur={() => {
+              if (cancelRenameRef.current) {
+                cancelRenameRef.current = false
+                setRenaming(false)
+                setRenameDraft(track.name)
+                return
+              }
+              submitRename()
+            }}
+            className="h-6 min-w-0 flex-1 rounded border border-accent/50 bg-surface px-1 text-xs text-fg outline-none focus:border-accent"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={onSelect}
+            aria-pressed={selected}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          >
+            <span className="h-2 w-2 shrink-0 rounded-full bg-accent/70" aria-hidden="true" />
+            <span className="truncate text-xs font-medium text-fg">{track.name}</span>
+            <span className="truncate text-[10px] text-muted">
+              {isPercussion ? t('compose.percussion') : trackInstrumentLabel(track)}
+            </span>
+          </button>
+        )}
         <button
           type="button"
           aria-label={t('compose.rename')}
-          title={t('compose.renameUnavailable')}
+          title={t('compose.rename')}
           data-testid={`rename-${track.id}`}
-          disabled
-          className="grid h-6 w-6 place-items-center rounded text-muted disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={disabled}
+          onClick={() => {
+            setRenameDraft(track.name)
+            setRenaming(true)
+          }}
+          className="grid h-6 w-6 place-items-center rounded text-muted hover:bg-surface-3 hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Pencil className="h-3 w-3" aria-hidden="true" />
         </button>

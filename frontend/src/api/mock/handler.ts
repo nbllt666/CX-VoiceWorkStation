@@ -163,6 +163,7 @@ const EDIT_COMMANDS = new Set([
   'remove_track',
   'set_track_instrument',
   'set_track_mode',
+  'rename_track',
   'arrange_track',
   'set_track_mix',
 ])
@@ -283,6 +284,12 @@ function applyEdit(record: MockDraftRecord, command: string, args: Record<string
   if (command === 'set_track_mode') {
     const track = findTrack()
     if (track) track.mode = args.mode === 'manual' ? 'manual' : 'auto'
+    return
+  }
+
+  if (command === 'rename_track') {
+    const track = findTrack()
+    if (track && typeof args.name === 'string' && args.name) track.name = args.name
     return
   }
 

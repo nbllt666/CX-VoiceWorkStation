@@ -180,7 +180,7 @@ export const zhCN = {
   'compose.deleteTrackConfirm': '确认删除轨道「{name}」？该轨事件将一并移除，可用撤销恢复。',
   'compose.deleteTrackConfirmYes': '确认删除',
   'compose.rename': '重命名',
-  'compose.renameUnavailable': '重命名需要后端命令协议支持（当前 20 命令未提供），暂不可用',
+  'compose.renameInput': '轨道新名称',
   'compose.manualArrangeDisabled': '手动编辑轨不支持自动编排：请切换为自动编排，或手动添加音符',
   'compose.panelVisibility': '面板显示',
   'compose.layoutRestoreFailed': '布局恢复失败，已回退默认预设',

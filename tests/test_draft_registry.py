@@ -5,7 +5,7 @@
 - create_draft（有 seed / 无 seed 占位 / v1 输入迁移 / 非法种子）
 - note 类命令（add_note / update_note / move_note / delete_note / set_lyric，melody + 伴奏轨）
 - chord 类命令（add_chord / update_chord / delete_chord）
-- track 类命令（add_track / remove_track / set_track_instrument / set_track_mode / set_track_mix）
+- track 类命令（add_track / remove_track / set_track_instrument / set_track_mode / rename_track / set_track_mix）
 - arrange_track（mock arranger.arrange_events，验证物化写入 + manual 轨 TRACK_MODE_INVALID + STYLE_UNKNOWN）
 - undo / redo（含空栈空操作 success=true + version 不增、新编辑清空 redo 栈、栈上限）
 - validate_draft（合法 / 非法）
@@ -429,6 +429,51 @@ class TestTrackCommands:
         track = r2["snapshot"]["accompaniment_tracks"][0]
         assert track["volume"] == 80
         assert track["pan"] == 100
+
+    def test_rename_track(self):
+        did = _create(_seed_score())
+        r = _exec(did, "add_track", draft_id=did, name="钢琴", program=0, mode="manual")
+        track_id = r["result"]["track_id"]
+        r2 = _exec(did, "rename_track", draft_id=did, track_id=track_id, name="电钢琴")
+        assert r2["success"] is True
+        assert r2["snapshot"]["accompaniment_tracks"][0]["name"] == "电钢琴"
+        assert r2["changed_paths"] == ["accompaniment_tracks[0].name"]
+        assert r2["version"] == 2
+
+    def test_rename_track_same_name_is_noop(self):
+        """同名重命名=空操作成功（幂等），version 不增、changed_paths 为空"""
+        did = _create(_seed_score())
+        r = _exec(did, "add_track", draft_id=did, name="钢琴", program=0, mode="manual")
+        track_id = r["result"]["track_id"]
+        r2 = _exec(did, "rename_track", draft_id=did, track_id=track_id, name="钢琴")
+        assert r2["success"] is True
+        assert r2["version"] == 1
+        assert r2["changed_paths"] == []
+
+    def test_rename_track_not_found(self):
+        did = _create(_seed_score())
+        r = _exec(did, "rename_track", draft_id=did, track_id="no_such", name="x")
+        assert r["success"] is False
+        assert r["error"]["code"] == "TRACK_NOT_FOUND"
+
+    def test_rename_track_empty_name_rejected(self):
+        did = _create(_seed_score())
+        r = _exec(did, "add_track", draft_id=did, name="钢琴", program=0, mode="manual")
+        track_id = r["result"]["track_id"]
+        r2 = _exec(did, "rename_track", draft_id=did, track_id=track_id, name="")
+        assert r2["success"] is False
+        assert r2["error"]["code"] == "COMMAND_ARGS_INVALID"
+
+    def test_rename_track_undo_restores_old_name(self):
+        did = _create(_seed_score())
+        r = _exec(did, "add_track", draft_id=did, name="钢琴", program=0, mode="manual")
+        track_id = r["result"]["track_id"]
+        _exec(did, "rename_track", draft_id=did, track_id=track_id, name="电钢琴")
+        undo = _exec(did, "undo", draft_id=did)
+        assert undo["success"] is True
+        assert undo["snapshot"]["accompaniment_tracks"][0]["name"] == "钢琴"
+        redo = _exec(did, "redo", draft_id=did)
+        assert redo["snapshot"]["accompaniment_tracks"][0]["name"] == "电钢琴"
 
 
 # ---------------------------------------------------------------------------
@@ -877,7 +922,7 @@ class TestExecuteCommandDispatch:
         r = _exec("x", "bogus")
         assert r["success"] is False
         assert r["error"]["code"] == "COMMAND_UNKNOWN"
-        assert len(r["error"]["details"]["available"]) == 20
+        assert len(r["error"]["details"]["available"]) == 21
 
     def test_args_validated_before_draft_lookup(self):
         """args 校验在 draft 查找之前（COMMAND_ARGS_INVALID 优先于 DRAFT_NOT_FOUND）"""

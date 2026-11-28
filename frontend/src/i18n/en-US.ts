@@ -184,8 +184,7 @@ export const enUS: Messages = {
     'Remove track “{name}”? Its events will be removed too; you can undo this.',
   'compose.deleteTrackConfirmYes': 'Remove',
   'compose.rename': 'Rename',
-  'compose.renameUnavailable':
-    'Rename requires a backend command (not provided by the current 20-command protocol)',
+  'compose.renameInput': 'New track name',
   'compose.manualArrangeDisabled':
     'Manual tracks cannot be arranged automatically; switch to auto or add notes manually',
   'compose.panelVisibility': 'Panels',

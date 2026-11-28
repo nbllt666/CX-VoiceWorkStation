@@ -119,3 +119,12 @@ Python 层异常约定（.pyi）：pitch_to_midi/resolve_drum_key/arrange_events
 - **闸门通过后**：s0202 生成预生成 Mock（以 score v2 + command-protocol + inventory 为输入，产出 mock 端点/常量数据，供前端 T7 与后端并行开发）；s0203 按 merged.md §10 任务拆分（T1–T9）落模块拓扑与 AGENTS.md。
 - **闸门未过**：按审查/裁决意见修正本目录契约，重走一致性自检。
 - **设计回溯**：任何契约字段争议以 `schemes/merged.md` 为最终设计依据；§4 补齐边界如被推翻，需同步修订对应契约文件并复跑 §3 核对表。
+
+## 变更注记（2026-11-28，s0601）
+
+> 本节记录冻结后的一次 MINOR 变更；上方 §1–§9 保留 2026-07-24 冻结态原文，其中「20 命令」等计数为当时事实。
+
+- `command-protocol.schema.json`：**1.0.0 → 1.1.0（MINOR，只增不改）**。新增第 21 命令 `rename_track`（`args={draft_id, track_id, name}`，`name` minLength=1；同名重复=空操作成功，`version` 不增、`changed_paths=[]`），`x-notes` 幂等清单加入该命令；既有 20 命令的签名、args 与语义不变。
+- 原因：作曲工作区需要轨道重命名；此前协议无对应命令，UI 只能禁用。
+- 影响：后端命令总线与 CXFC/MCP 工具描述同步（21 命令）；歌谱 v2、错误码与其余契约不变。
+- 回滚：删除枚举 `rename_track`、`definitions.args_rename_track` 与 x-notes 条目，版本回 1.0.0。

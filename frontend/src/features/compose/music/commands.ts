@@ -176,6 +176,10 @@ export function buildSetModeCommand(trackId: string, mode: 'auto' | 'manual'): C
   return { command: 'set_track_mode', args: { track_id: trackId, mode } }
 }
 
+export function buildRenameTrackCommand(trackId: string, name: string): CommandCall {
+  return { command: 'rename_track', args: { track_id: trackId, name } }
+}
+
 export function buildArrangeCommand(trackId: string, style?: string): CommandCall {
   const args: Record<string, unknown> = { track_id: trackId }
   if (style) args.style = style

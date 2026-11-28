@@ -32,6 +32,7 @@ function handlers() {
     onSelectTrack: vi.fn(),
     onAddTrack: vi.fn(),
     onRemoveTrack: vi.fn(),
+    onRenameTrack: vi.fn(),
     onSetInstrument: vi.fn(),
     onSetMode: vi.fn(),
     onArrange: vi.fn(),
@@ -113,6 +114,28 @@ describe('TrackEditor 轨道操作', () => {
     expect(h.onSetMix).toHaveBeenCalledTimes(1)
     expect(h.onSetMix).toHaveBeenCalledWith('trk_piano', { volume: 90, pan: 64 })
     vi.useRealTimers()
+  })
+
+  it('重命名轨道：铅笔按钮进入编辑，Enter 提交新名称', () => {
+    const { h } = renderEditor()
+    const row = screen.getByTestId('track-row-trk_piano')
+    fireEvent.click(within(row).getByRole('button', { name: '重命名' }))
+    const input = within(row).getByLabelText('轨道新名称')
+    expect(input).toHaveValue('钢琴')
+    fireEvent.change(input, { target: { value: '电钢琴' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(h.onRenameTrack).toHaveBeenCalledWith('trk_piano', '电钢琴')
+  })
+
+  it('重命名轨道：Esc 取消不提交', () => {
+    const { h } = renderEditor()
+    const row = screen.getByTestId('track-row-trk_piano')
+    fireEvent.click(within(row).getByRole('button', { name: '重命名' }))
+    const input = within(row).getByLabelText('轨道新名称')
+    fireEvent.change(input, { target: { value: '电钢琴' } })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(h.onRenameTrack).not.toHaveBeenCalled()
+    expect(within(row).getByText('钢琴')).toBeInTheDocument()
   })
 
   it('新增轨道表单提交默认音色与节奏型', () => {

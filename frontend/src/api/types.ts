@@ -67,6 +67,7 @@ export type CommandName =
   | 'remove_track'
   | 'set_track_instrument'
   | 'set_track_mode'
+  | 'rename_track'
   | 'arrange_track'
   | 'set_track_mix'
   | 'undo'
