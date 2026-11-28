@@ -308,6 +308,31 @@ function mockCommandResult(draftId: string, command: string, args: Record<string
   }
   const isRead =
     command === 'get_draft' || command === 'validate_draft' || command === 'undo' || command === 'redo'
+
+  // rename_track 的幂等/错误语义与后端对齐：不存在=TRACK_NOT_FOUND、空名=COMMAND_ARGS_INVALID、
+  // 同名=空操作成功（version 不增、changed_paths=[]）
+  let noop = false
+  if (command === 'rename_track') {
+    const trackId = String(args.track_id ?? '')
+    const name = typeof args.name === 'string' ? args.name : ''
+    const target = record.score.accompaniment_tracks?.find((item) => item.id === trackId)
+    if (!target) {
+      return {
+        success: false,
+        draft_id: draftId,
+        error: { code: 'TRACK_NOT_FOUND', message: `轨道不存在: ${trackId}` },
+      }
+    }
+    if (!name) {
+      return {
+        success: false,
+        draft_id: draftId,
+        error: { code: 'COMMAND_ARGS_INVALID', message: '轨道名称不能为空' },
+      }
+    }
+    noop = target.name === name
+  }
+
   if (command === 'undo') {
     const previous = record.undoStack.pop()
     if (previous) {
@@ -320,12 +345,12 @@ function mockCommandResult(draftId: string, command: string, args: Record<string
       record.undoStack.push(clone(record.score))
       record.score = next
     }
-  } else if (EDIT_COMMANDS.has(command)) {
+  } else if (!noop && EDIT_COMMANDS.has(command)) {
     record.undoStack.push(clone(record.score))
     record.redoStack = []
     applyEdit(record, command, args)
   }
-  if (!isRead) {
+  if (!isRead && !noop) {
     record.summary.version += 1
     record.summary.updated_at = NOW
   }
@@ -334,7 +359,7 @@ function mockCommandResult(draftId: string, command: string, args: Record<string
     draft_id: draftId,
     version: record.summary.version,
     snapshot: clone(record.score),
-    changed_paths: isRead ? [] : ['$'],
+    changed_paths: isRead || noop ? [] : ['$'],
   }
   if (command === 'validate_draft') {
     result.result = { valid: true, errors: [] }

@@ -1,0 +1,84 @@
+{
+  "report": "ui_fix_20261128",
+  "spec": "fix-engine-install-library-conflict-compose-ui",
+  "change": "track-rename-contract-1.1.0",
+  "generated_at": "2026-11-28T10:30:00+08:00",
+  "contract": {
+    "file": "contracts/command-protocol.schema.json",
+    "from": "1.0.0",
+    "to": "1.1.0",
+    "type": "MINOR",
+    "added_command": "rename_track",
+    "args": ["draft_id", "track_id", "name"],
+    "idempotent": true,
+    "semantics": "同名=空操作成功（version 不增、changed_paths=[]）；仅伴奏轨可改名；未知 id=TRACK_NOT_FOUND；空名=COMMAND_ARGS_INVALID"
+  },
+  "results": {
+    "backend_subset": {
+      "command": ".venv\\Scripts\\python.exe -m pytest tests/test_draft_registry.py tests/test_cxfc_plugin.py tests/test_tool_registry.py tests/test_music_api.py -q",
+      "result": "PASS",
+      "detail": "160 passed"
+    },
+    "backend_full": {
+      "command": ".venv\\Scripts\\python.exe -m pytest -q",
+      "result": "PASS",
+      "detail": "771 passed, 2 skipped (136.44s)"
+    },
+    "verify_migration": {
+      "command": ".venv\\Scripts\\python.exe tools\\verify_migration.py",
+      "result": "PASS",
+      "detail": "command-protocol.schema.json 走 MINOR 允许清单；README.md 走「仅尾部追加」校验（正文与源一致、标记段必须存在）"
+    },
+    "frontend_typecheck": { "command": "npm run typecheck", "result": "PASS", "detail": "0 错" },
+    "frontend_unit": { "command": "npm run test -- --run", "result": "PASS", "detail": "31 files / 171 tests" },
+    "frontend_e2e": { "command": "npm run e2e", "result": "PASS", "detail": "20 passed（含重命名 → 行名/version 同步）" },
+    "frontend_build": {
+      "command": "npm run build",
+      "result": "PASS",
+      "detail": "构建成功（12.3s）；产物与上次构建逐字节一致属预期——生产包已含 rename_track 命令构造器 1 处，Mock 处理器被 tree-shaking 排除（VITE_MOCK 编译期恒假），本轮后续变化均为 Mock/测试源码"
+    },
+    "offline_manifest": {
+      "command": ".venv\\Scripts\\python.exe tools\\build_offline_manifest.py + --build-info",
+      "result": "PASS",
+      "detail": "MANIFEST 18479 条、checksums 91 条、build-info 指纹 3df7e0d0ab17086c…"
+    },
+    "verify_offline": {
+      "command": ".venv\\Scripts\\python.exe tools\\verify_offline.py --no-smoke",
+      "result": "PASS",
+      "detail": "PASS=8 WARN=1 FAIL=0 SKIP=1（enginepack 未交付为既有 WARN）"
+    }
+  },
+  "changed_files": [
+    "contracts/command-protocol.schema.json",
+    "contracts/README.md",
+    "workstation/music/draft_registry.py",
+    "workstation/protocols/tool_registry.py",
+    "tests/test_draft_registry.py",
+    "tests/test_cxfc_plugin.py",
+    "tests/fixtures/cxfc_core_tools_snapshot.json",
+    "frontend/src/api/types.ts",
+    "frontend/src/features/compose/music/commands.ts",
+    "frontend/src/features/compose/TrackEditor.tsx",
+    "frontend/src/app/panels/TracksPanel.tsx",
+    "frontend/src/i18n/zh-CN.ts",
+    "frontend/src/i18n/en-US.ts",
+    "frontend/src/api/mock/handler.ts",
+    "frontend/src/api/mock/data.ts",
+    "frontend/src/tests/trackEditor.test.tsx",
+    "frontend/src/tests/tracksPanel.test.tsx",
+    "frontend/e2e/compose-workspace.spec.ts",
+    "tools/verify_migration.py",
+    "README.md",
+    "AGENTS.md",
+    "MANIFEST.sha256",
+    "checksums.sha256",
+    "frontend/build-info.json"
+  ],
+  "not_executed": [
+    {
+      "item": "真实安装包（NSIS/portable）重建",
+      "detail": "win-unpacked 未在本次重建；安装包仍为 2026-11-08 构建",
+      "reason": "本次为命令协议与前端功能变更，未要求重新分发；如需交付安装包应重跑打包"
+    }
+  ]
+}

@@ -238,7 +238,7 @@
       "required": ["draft_id", "track_id", "name"],
       "properties": {
         "draft_id": {"$ref": "#/definitions/draft_id"},
-        "track_id": {"type": "string", "minLength": 1, "description": "伴奏轨 id（主旋律轨名固定为「主旋律」，不可经本命令修改）"},
+        "track_id": {"type": "string", "minLength": 1, "description": "伴奏轨 id。主旋律轨名固定为「主旋律」不可改名；传 \"melody\" 或未知 id 均报 TRACK_NOT_FOUND"},
         "name": {"type": "string", "minLength": 1, "description": "新的轨道显示名；与当前名相同=空操作成功（幂等，version 不增）"}
       },
       "additionalProperties": false

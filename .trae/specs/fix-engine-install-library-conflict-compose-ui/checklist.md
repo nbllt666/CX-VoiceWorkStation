@@ -5,8 +5,8 @@
 ## 0. 三段交接
 
 - (1) 工程过程：S0 已完成现状核实——模型页只读、桌面先显示状态页、`data/songs` 86 条（84 running + 2 pending）导致删除全 409、全局 TopBar 含无行为 transport；人类裁决「直接重做作曲工作区」，三件套已按四项改动拆分（T4 扩展为 4.1–4.9）。
-- (2) 交接状态：T1–T3、T5、T6 已完成；T4 部分闭合（4.7 重命名阻塞、D1 时间线显式偏差，均经交付 [V] 接受）；D6 与 E 段补充验证已完成（2026-11-21），GN-004 补充审查警示放行（无 SOFT_BLOCK）。交付前 GN-004 警示放行 + SOFT_BLOCK SB-A，人类 [V] 已闭合。
-- (3) 最终结果：T6 全量回归 PASS（后端 766 passed/2 skipped、前端 typecheck 0 错/单测与 Mock 167、build 成功、E2E 20、桌面 E2E 9 passed/1 skipped、更新器 48/48、首帧重试单测 5/5）；打包态冷启动中位 2602ms；证据 `.trae/documents/test_reports/ui_fix_20261108/summary.json` 与 `ui_fix_20261121/summary.json`。
+- (2) 交接状态：T1–T6 全部完成（T4 于 2026-11-28 经 s0601 完成轨道重命名，仅时间线选择保留为已接受显式偏差）；D6 与 E 段补充验证已完成（2026-11-21），GN-004 补充审查警示放行（无 SOFT_BLOCK）。交付前 GN-004 警示放行 + SOFT_BLOCK SB-A，人类 [V] 已闭合。
+- (3) 最终结果：T6 全量回归 PASS（后端 771 passed/2 skipped、前端 typecheck 0 错/单测与 Mock 171、build 成功、E2E 20、桌面 E2E 9 passed/1 skipped、更新器 48/48、首帧重试单测 5/5）；打包态冷启动中位 2602ms；`verify_migration PASS`、`verify_offline PASS=8 WARN=1 FAIL=0`；证据 `.trae/documents/test_reports/ui_fix_20261108/summary.json`、`ui_fix_20261121/summary.json` 与 `ui_fix_20261128/summary.json`。
 
 ## A. 引擎安装 API（Task 1）
 
@@ -80,8 +80,11 @@
 
 ### D5. 轨道与编排（4.7）
 
-- [ ] 轨道选择/新增/删除（需确认）/重命名可用
-  - 已实现：选择/新增/删除（确认）；重命名未实现——**阻塞：20 命令无 `rename_track`，待人类裁决**（按 spec 不改 contracts/后端）
+- [x] 轨道选择/新增/删除（需确认）/重命名可用
+  - 重命名：2026-11-28 经 s0601 新增契约 `rename_track`（command-protocol 1.1.0 MINOR，第 21 命令）；
+    前端铅笔内联编辑（Enter/失焦保存、Esc 取消），后端同名=空操作、未知 id=TRACK_NOT_FOUND、空名=COMMAND_ARGS_INVALID；
+    单测（trackEditor 2 + tracksPanel 1）+ E2E（重命名后行名与 version 同步）实跑 PASS
+  - 证据：`.trae/documents/20261128_模块3_轨道重命名命令.md`
 - [x] 至少保留 1 条旋律轨；删除后选择回退到最近有效项
 - [x] 每轨可设乐器、音量、声像、静音/独奏
 - [x] auto 轨可执行 arrange 生成 events；manual 轨禁用并说明原因

@@ -124,6 +124,7 @@ describe('TrackEditor 轨道操作', () => {
     expect(input).toHaveValue('钢琴')
     fireEvent.change(input, { target: { value: '电钢琴' } })
     fireEvent.keyDown(input, { key: 'Enter' })
+    expect(h.onRenameTrack).toHaveBeenCalledTimes(1)
     expect(h.onRenameTrack).toHaveBeenCalledWith('trk_piano', '电钢琴')
   })
 
@@ -134,8 +135,19 @@ describe('TrackEditor 轨道操作', () => {
     const input = within(row).getByLabelText('轨道新名称')
     fireEvent.change(input, { target: { value: '电钢琴' } })
     fireEvent.keyDown(input, { key: 'Escape' })
-    expect(h.onRenameTrack).not.toHaveBeenCalled()
+    expect(h.onRenameTrack).toHaveBeenCalledTimes(0)
     expect(within(row).getByText('钢琴')).toBeInTheDocument()
+  })
+
+  it('重命名轨道：失焦保存新名称', () => {
+    const { h } = renderEditor()
+    const row = screen.getByTestId('track-row-trk_piano')
+    fireEvent.click(within(row).getByRole('button', { name: '重命名' }))
+    const input = within(row).getByLabelText('轨道新名称')
+    fireEvent.change(input, { target: { value: '电钢琴' } })
+    fireEvent.blur(input)
+    expect(h.onRenameTrack).toHaveBeenCalledTimes(1)
+    expect(h.onRenameTrack).toHaveBeenCalledWith('trk_piano', '电钢琴')
   })
 
   it('新增轨道表单提交默认音色与节奏型', () => {

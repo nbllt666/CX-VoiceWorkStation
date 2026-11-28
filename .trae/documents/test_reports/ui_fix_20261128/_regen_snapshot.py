@@ -22,9 +22,12 @@ new_tools = tool_registry.get_tool_definitions("core")
 new_skills = tool_registry.get_skill_definitions()
 changed = [t["name"] for t, old in zip(new_tools, snapshot["tools"]) if t != old]
 print(f"changed tools: {changed}")
-assert changed == ["music_edit_score"], f"预期仅 music_edit_score 变化，实际 {changed}"
+assert changed in ([], ["music_edit_score"]), f"预期仅 music_edit_score 变化，实际 {changed}"
 assert len(new_tools) == len(snapshot["tools"]), "工具数量不应变化"
 assert new_skills == snapshot["skills"], "skills 不应变化"
+if not changed:
+    print("snapshot up-to-date")
+    raise SystemExit(0)
 snapshot["tools"] = new_tools
 snapshot["skills"] = new_skills
 snapshot_path.write_text(

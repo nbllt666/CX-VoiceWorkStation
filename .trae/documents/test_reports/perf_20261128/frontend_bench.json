@@ -1,7 +1,7 @@
 {
   "task": "T14 性能预算与优化证据",
   "requirement": "R22",
-  "generated_at": "2026-11-28T02:21:14.671Z",
+  "generated_at": "2026-11-28T02:48:05.404Z",
   "runtime": {
     "node": "v24.14.1",
     "vitest": true,
@@ -25,9 +25,9 @@
       "name": "layout_500_8_buildScoreRows",
       "unit": "ms",
       "samples": 9,
-      "median": 0.71,
-      "min": 0.589,
-      "max": 1.032,
+      "median": 0.282,
+      "min": 0.223,
+      "max": 0.432,
       "budget": 50,
       "pass": true,
       "note": "行数=8，总拍=128"
@@ -36,9 +36,9 @@
       "name": "layout_2000_16_buildScoreRows",
       "unit": "ms",
       "samples": 9,
-      "median": 5.01,
-      "min": 3.475,
-      "max": 8.103,
+      "median": 3.474,
+      "min": 2.778,
+      "max": 6.36,
       "budget": 150,
       "pass": true,
       "note": "行数=32，总拍=500"
@@ -47,9 +47,9 @@
       "name": "melodyStarts_2000",
       "unit": "ms",
       "samples": 9,
-      "median": 0.04,
-      "min": 0.032,
-      "max": 0.05,
+      "median": 0.033,
+      "min": 0.03,
+      "max": 0.042,
       "budget": null,
       "pass": null,
       "note": "起拍数=1000"
@@ -58,9 +58,9 @@
       "name": "buildMelodyDragCommand_2000",
       "unit": "ms",
       "samples": 9,
-      "median": 0.096,
-      "min": 0.067,
-      "max": 0.118,
+      "median": 0.069,
+      "min": 0.062,
+      "max": 0.12,
       "budget": 10,
       "pass": true
     },
@@ -68,9 +68,9 @@
       "name": "buildAddMelodyNoteCommands_2000",
       "unit": "ms",
       "samples": 9,
-      "median": 0.012,
-      "min": 0.01,
-      "max": 0.052,
+      "median": 0.005,
+      "min": 0.005,
+      "max": 0.022,
       "budget": 10,
       "pass": true
     }

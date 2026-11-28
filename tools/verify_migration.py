@@ -106,8 +106,12 @@ MODIFIED_ALLOWLIST = {
 CONTRACT_MODIFIED_ALLOWLIST = {
     # 1.1.0 MINOR：新增第 21 命令 rename_track（只增不改）
     "command-protocol.schema.json",
-    # 追加 2026-11-28 变更注记（冻结正文保留）
-    "README.md",
+}
+
+# 契约「仅允许尾部追加」清单：正文必须与源契约逐字节一致，仅可在标记段之后新增。
+# 用于 README 这类需要保留冻结历史、又必须记录变更注记的文件。
+CONTRACT_APPEND_ONLY = {
+    "README.md": "## 变更注记（2026-11-28，s0601）",
 }
 
 # 运行时可变数据（不参与逐字节比对）：
@@ -122,6 +126,11 @@ def md5(path: Path) -> str:
         for chunk in iter(lambda: fp.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def md5_text(text: str) -> str:
+    """文本（已统一换行）的 MD5，供「仅允许尾部追加」的契约正文比对。"""
+    return hashlib.md5(text.encode("utf-8")).hexdigest()
 
 
 def inventory(root: Path, extra_excludes: set[str] | None = None) -> dict[str, Path]:
@@ -175,6 +184,18 @@ def check_contracts(source_contracts: Path, target_contracts: Path) -> list[str]
             problems.append(f"契约缺失: {src.name}")
         elif src.name in CONTRACT_MODIFIED_ALLOWLIST:
             continue
+        elif src.name in CONTRACT_APPEND_ONLY:
+            # 字节级比对：仅允许标记段之后追加；冻结正文必须与源契约逐字节一致
+            marker = CONTRACT_APPEND_ONLY[src.name].encode("utf-8")
+            target_bytes = dst.read_bytes()
+            if marker not in target_bytes:
+                problems.append(
+                    f"契约追加段落缺失: {src.name}（未找到标记「{CONTRACT_APPEND_ONLY[src.name]}」）"
+                )
+                continue
+            prefix = target_bytes.split(marker, 1)[0].rstrip()
+            if hashlib.md5(prefix).hexdigest() != hashlib.md5(src.read_bytes().rstrip()).hexdigest():
+                problems.append(f"契约冻结正文被修改: {src.name}（仅允许标记段之后追加）")
         elif md5(src) != md5(dst):
             problems.append(f"契约 MD5 不一致: {src.name}")
     return problems

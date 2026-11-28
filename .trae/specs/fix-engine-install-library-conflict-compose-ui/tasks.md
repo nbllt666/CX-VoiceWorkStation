@@ -13,7 +13,7 @@
 - T1：**已完成**（`tests/test_svc_install_api.py` PASS）。
 - T2：**已完成**（typecheck 0 错；vitest 27 文件 / 151 用例 PASS；变更文档 `.trae/documents/20261108_模块4_模型页安装UI.md`）。
 - T3：**已完成**（`tests/test_music_api.py tests/test_song_pipeline.py` → 53 passed；真实 86 条只读归一）。
-- T4：**部分闭合**（4.1–4.6、4.8–4.10 已闭合；4.7 重命名因冻结 20 命令无 `rename_track` 阻塞，按推荐口径接受限制；时间线选择为显式偏差）。
+- T4：**已完成**（4.1–4.11；轨道重命名于 2026-11-28 经 s0601 以契约 1.1.0 新增 `rename_track` 落地；时间线选择为已接受的显式偏差）。
 - T5：**已完成**（开发态 `[2902,2892,2912]ms` 中位 2902ms；打包态 `[3021,2602,2588]ms` 中位 2602ms；慢启动 `navigable=6908ms` 自动切换；首帧失败重试 3/3）。
 - T6：**已完成**（全量回归 PASS；证据 `test_reports/ui_fix_20261108/summary.json` 与 `ui_fix_20261121/summary.json`）。
 - GN-004 Spec 审查：**已闭合（警示放行）**（六轮：警示放行 → 阻断 → 阻断 → 阻断 → 警示放行 → 警示放行）。
@@ -28,6 +28,7 @@
 - T4 验证结论：`npm run typecheck` 0 错；`npm run test -- --run` 31 文件 / 167 用例 PASS；E2E `workspace.spec.ts shell.spec.ts` 8 passed；全仓 `useTransport(` 仅 Provider 一处。详见 `.trae/documents/20261108_模块4_作曲工作区重做.md`。
 - T6 产出与验证结论：后端 `766 passed, 2 skipped`；`verify_migration PASS`（首轮因 T5 music21 惰性导入未登记 allowlist FAIL，已最小修复并复跑）；前端 typecheck 0 错 / 单测 167 / build 成功 / E2E 20 passed / Mock 167；桌面 E2E 9 passed + 1 skipped、更新器 48/48、首帧重试单测 5/5；`contracts/` 无 diff、`data/songs` 86 条未变、无引擎产物。
 - 补充验证（2026-11-21）：开发态冷启动 `[2902,2892,2912]ms`（中位 2902ms）；打包态（最终源码重建 + 预热 2 次）`[3021,2602,2588]ms`（中位 2602ms）；首帧失败重试 3/3；慢启动 `navigable=6908ms` 后自动切换；修复「Chromium 错误页被误判为首帧成功」缺陷。详见 `.trae/documents/20261121_模块4_作曲交互E2E补测.md`、`20261121_模块5_首帧重试与慢启动.md` 与 `test_reports/ui_fix_20261121/summary.json`。
+- 轨道重命名（2026-11-28，s0601）：`command-protocol.schema.json` 1.1.0（第 21 命令 `rename_track`，同名空操作）；后端 `_cmd_rename_track` + 工具面 21 命令；前端内联编辑；后端 `771 passed, 2 skipped`、前端 typecheck 0 / 单测 171 / E2E 20、`verify_migration PASS`、`verify_offline PASS=8 WARN=1 FAIL=0`。GN-004 观察项 5 项已处置（契约 README 仅尾部追加校验、melody 语义、Mock 幂等/错误、失焦保存单测、历史计数声明）。详见 `.trae/documents/20261128_模块3_轨道重命名命令.md`。
 
 ## 1. 任务清单
 
@@ -53,20 +54,21 @@
   - **闭合**：后端 409/删除用例 PASS；真实 86 条（84 running + 2 pending）仅只读验证归一为 failed（不删真实数据），删除 200 用临时 fixture 验证；`verify_migration` 不受影响
   - **闭合证据**：`pytest tests/test_music_api.py tests/test_song_pipeline.py -q` → `53 passed in 7.10s`；`pytest tests/test_music_api.py -q` → `30 passed in 4.32s`；真实 86 条只读脚本 → `disk_status={'pending':2,'running':84}` / `listed={'failed':86}` / `metadata_unchanged=True`；`verify_migration --contracts PASS`；`npm run typecheck` PASS；`vitest libraryPanels` 8 passed。详见 `.trae/documents/20261108_模块2_曲库409修复.md`
 
-- [ ] Task 4: 作曲工作区整体重做（统一交互模型）
+- [x] Task 4: 作曲工作区整体重做（统一交互模型）
   - [x] 4.1 `features/compose/music/playback.ts` transport 状态上提为共享 provider/store（单一实例），ComposeToolbar/ScorePanel/StaffScore/Timeline 共用
   - [x] 4.2 新增 `ComposeToolbar`（工程名/草稿、走带、撤销重做、提交/导出），dockview 与 `ComposePage` 紧凑布局顶部常驻
   - [x] 4.3 `TopBar` 移除工程名与播放占位；`ScorePanel` 移除重复 `TransportBar`；全站单一 transport
   - [x] 4.4 统一选择模型（trackId + note/chord index）存 composer store；轨道/谱面/检查器联动；Esc 清空；编辑命令统一经 `useComposerCommands`，成功以服务端快照/version 为准、失败保留原状态并显示可读错误
   - [x] 4.5 谱面编辑：点击新增（节拍吸附、纵向音高）、拖动改音高/时间、时值 1/16–全音符、Delete、Ctrl+Z/Y；播放中禁用破坏性编辑；409 冲突提示刷新/放弃
   - [x] 4.6 播放与光标：Space 播放/暂停、停止回循环起点、循环开关/区间、标尺定位、谱面光标与时间线播放头同步、BPM 停止态生效、错误自动停止、跟随可关
-  - [ ] 4.7 轨道与编排：选择/新增/删除（确认）/重命名、乐器/音量/声像/静音/独奏、auto 轨 arrange、manual 轨禁用说明、至少保留 1 条旋律轨、选择回退
+  - [x] 4.7 轨道与编排：选择/新增/删除（确认）/重命名、乐器/音量/声像/静音/独奏、auto 轨 arrange、manual 轨禁用说明、至少保留 1 条旋律轨、选择回退
     - 已实现：选择/新增/删除（确认）/选择回退、乐器/音量/声像/静音/独奏、auto arrange、manual 禁用说明、主旋律不可删
-    - **未闭合**：重命名——当前冻结的 20 命令协议无 `rename_track`/`update_track`，按约束不得改后端/`contracts/`；UI 提供禁用入口与原因说明
+    - 重命名：2026-11-28 经 s0601 新增契约 `rename_track`（command-protocol 1.1.0 MINOR），前端内联编辑 + 后端命令 + 工具面/快照/测试同步；详见 `.trae/documents/20261128_模块3_轨道重命名命令.md`
   - [x] 4.8 布局：默认预设（左轨道/中谱面+时间线/右检查器/下任务）、显示隐藏与重置、紧凑 Tab、持久化失败回退默认
-  - [x] 4.9 vitest + Playwright：工具栏/走带/选择/编辑闭环/409/轨道联动/布局/紧凑；新增 `e2e/compose-editing.spec.ts`（选中→时值→歌词→撤销→重做→删除）与 `e2e/compose-workspace.spec.ts`（走带光标/轨道联动/布局），全量 E2E 20 passed
+  - [x] 4.9 vitest + Playwright：工具栏/走带/选择/编辑闭环/409/轨道联动/布局/紧凑；`e2e/compose-editing.spec.ts` 与 `e2e/compose-workspace.spec.ts`，全量 E2E 20 passed
   - [x] 4.10 补充 E2E：播放与光标同步（Space/停止回循环起点/标尺定位）、轨道联动（选择/谱面新增/删除确认）、布局重置与紧凑 Tab；Mock 轨道命令补最小语义
-  - **闭合**：4.1–4.6、4.8–4.10 已闭合；4.7 除重命名外闭合；Task 4 整体仍为**未闭合**（待 4.7 重命名契约决策）
+  - [x] 4.11 轨道重命名落地：契约 1.1.0（第 21 命令）+ `_cmd_rename_track`（同名空操作）+ 前端铅笔内联编辑（Enter/失焦保存、Esc 取消）+ Mock 语义 + 单测/E2E
+  - **闭合**：4.1–4.11 全部闭合；Task 4 已完成（时间线选择为已接受的显式偏差）
 
 - [x] Task 5: 桌面启动直达主界面（≤3s）
   - [x] 5.1 后端启动顺序：CXFC 注册/心跳改为 `asyncio.create_task` 后台执行，不阻塞 HTTP 就绪；草稿水合保持轻量（实测 CXFC 首次 `httpx.AsyncClient` 构造阻塞事件循环 ~25s，已改 `asyncio.to_thread`；music21 改惰性导入）
@@ -106,6 +108,7 @@ T1–T5 ──> T6
 | T5 桌面秒开 | — | parallel-sub-agent | 启动顺序 + 计时 E2E | 34e569b2-585d-47d9-b2ee-feec33588990 | `.trae/documents/20261108_模块5_桌面秒开.md` | T3/T4 | 已完成 |
 | T5 补充（重试/慢启动/打包） | — | 主线程（非subagent） | 首帧重试单测 + E2E 用例 9/10 + 打包计时 | 主线程（非subagent） | `.trae/documents/20261121_模块5_首帧重试与慢启动.md` | T5 | 已完成 |
 | T4 补充（作曲 E2E） | — | 主线程（非subagent） | `compose-workspace.spec.ts` + Mock 轨道语义 | 主线程（非subagent） | `.trae/documents/20261121_模块4_作曲交互E2E补测.md` | T4.9 | 已完成 |
+| T4 重命名（契约 1.1.0） | — | 主线程（非subagent） | 契约 + 后端命令 + 前端内联编辑 + 测试 | 主线程（非subagent） | `.trae/documents/20261128_模块3_轨道重命名命令.md` | T4.7 | 已完成 |
 | T6 回归证据 | — | parallel-sub-agent | 测试/证据/文档 | 370bfd40-b735-4b3b-aaa4-409b5b2987c0 | `.trae/documents/test_reports/ui_fix_20261108/summary.json` | T1–T5 | 已完成 |
 | GN-004 交付前 | — | GN-004 | 独立审查结论 | 7789e8c5-5e24-41bc-a092-f512df72aac6 | 台账 + `current-note.md` | T6 | 警示放行（含 SOFT_BLOCK SB-A，待人类裁决） |
 

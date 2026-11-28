@@ -209,6 +209,17 @@
 6. **证据**：前端 typecheck 0 / 单测 167 / build 成功 / E2E 20；桌面 9 passed + 1 skipped、首帧重试单测 5/5；开发态冷启动中位 2902–2974ms、打包态 2602ms；慢启动 `navigable=6908ms` 自动切换；GN-004 补充审查 agent `a9078055-622b-4d3c-bc22-cbca1a7980a7`（警示放行，无 SOFT_BLOCK，观察项已处置）。
 7. **裁决追踪**：沿用 ASK-20261108-02/03/04；本次为交付后补充验证，无新增 [V]。
 
+## 轨道重命名契约变更交接（2026-11-28，s0601）
+
+1. **做到哪了**：`command-protocol.schema.json` MINOR 1.0.0→1.1.0 新增第 21 命令 `rename_track`；后端命令总线/工具面/快照/测试、前端内联编辑/Mock/i18n、README/AGENTS、迁移与离线校验清单全部同步并实跑通过。
+2. **为什么**：用户明确要求「请修复轨道重命名功能」；原 20 命令协议无改名命令，前端只能禁用。改名必须由服务端持久化，不能用 remove+add 模拟（丢 events/换 id/破坏 undo）。
+3. **变更摘要**：`args={draft_id, track_id, name}`，`name` minLength=1；同名重复=空操作成功（version 不增、changed_paths=[]）；仅伴奏轨可改名（主旋律名固定）；未知 id=TRACK_NOT_FOUND；空名=COMMAND_ARGS_INVALID；不触发 events 重算，undo/redo 由通用快照机制覆盖。
+4. **影响面分级**：必须同步已全部完成——后端命令总线、CXFC/MCP 工具描述与枚举、工具快照 fixture、前端命令/面板/i18n/Mock/测试、README/AGENTS 计数、verify_migration 允许清单、MANIFEST/build-info。可延后：历史 spec/note 的「20 命令」表述保留为当时事实。
+5. **阻断项**：无。批准来源：用户本轮明确指令（ASK-20261128-01）。
+6. **同步顺序**：契约 → 后端命令与测试 → 工具快照/计数 → 前端 → E2E → 构建 dist → MANIFEST/build-info → 迁移与离线校验 → 文档。
+7. **回退锚点**：删除枚举/args/幂等条目并回 1.0.0、删除 `_cmd_rename_track` 与三处清单、前端恢复禁用按钮；无数据迁移。
+8. **未闭合项 / 接续入口**：功能无未闭合；GN-004 两轮观察项已处置（契约 README 字节级「仅尾部追加」校验、`melody` 语义写入契约、Mock 幂等/错误对齐后端、失焦保存与 `times(1)` 断言、历史计数由注记声明）；第二轮 SB-B「dist 未随 Mock 变化」经实体核对为生产包 tree-shaking 排除 Mock 的预期行为（生产包含 rename_track 构造器、无 Mock 标记）。验证证据见 `.trae/documents/20261128_模块3_轨道重命名命令.md` 与 `.trae/documents/test_reports/ui_fix_20261128/summary.json`。
+
 ## 请示闭环
 
 | 标识 | 问题 | 人类裁决 | 落点 | 状态 |
@@ -220,6 +231,7 @@
 | ASK-20261108-02 | 首版 spec 被拒后的作曲页方向 | 「播放与光标, 谱面编辑, 轨道与编排, 布局与面板, 直接重做这个部分」 | 本 note / spec §Requirement / tasks T4 | 已闭合（T4 扩展为 4.1–4.9） |
 | ASK-20261108-03 | 本届 spec 批准 | 已批准（NotifyUser） | spec 三件套 / checklist G | 已闭合 |
 | ASK-20261108-04 | 交付 [V]（重命名/时间线/未实跑项） | AskUserQuestion 被用户跳过 → 按推荐口径：接受限制与偏差、放行未实跑项、批准交付 | tasks §0 / checklist G / 本 note | 已闭合 |
+| ASK-20261128-01 | 轨道重命名（需契约变更） | 「请修复轨道重命名功能」= 授权走 s0601 新增 `rename_track` | 契约 1.1.0 / 本 note / `20261128_模块3_轨道重命名命令.md` | 已闭合 |
 
 ## 终态处理
 

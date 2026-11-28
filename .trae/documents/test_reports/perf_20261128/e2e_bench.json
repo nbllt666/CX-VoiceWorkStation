@@ -1,7 +1,7 @@
 {
   "task": "T14 性能预算与优化证据",
   "requirement": "R22",
-  "generated_at": "2026-11-28T02:21:54.291Z",
+  "generated_at": "2026-11-28T02:48:32.277Z",
   "environment": {
     "browser": "C:\\Users\\NBLLT666\\AppData\\Local\\ms-playwright\\chromium-1248\\chrome-win64\\chrome.exe",
     "browser_source": "playwright-matching",
@@ -18,13 +18,13 @@
   },
   "results": {
     "real_app": {
-      "first_screen_tti_ms": 629,
+      "first_screen_tti_ms": 632.6,
       "navigation_timing": {
         "name": "http://127.0.0.1:5173/",
         "entryType": "navigation",
         "startTime": 0,
-        "duration": 354.19999998807907,
-        "navigationId": 9616,
+        "duration": 352.80000001192093,
+        "navigationId": 4255,
         "initiatorType": "navigation",
         "deliveryType": "",
         "nextHopProtocol": "http/1.1",
@@ -38,17 +38,17 @@
         "workerFinalSourceType": "",
         "redirectStart": 0,
         "redirectEnd": 0,
-        "fetchStart": 0.5,
-        "domainLookupStart": 0.5,
-        "domainLookupEnd": 0.5,
-        "connectStart": 0.5,
+        "fetchStart": 0.6000000238418579,
+        "domainLookupStart": 0.6000000238418579,
+        "domainLookupEnd": 0.6000000238418579,
+        "connectStart": 0.6000000238418579,
         "secureConnectionStart": 0,
-        "connectEnd": 0.5,
-        "requestStart": 1.2999999523162842,
-        "responseStart": 4.299999952316284,
+        "connectEnd": 0.6000000238418579,
+        "requestStart": 1.5,
+        "responseStart": 4.300000011920929,
         "firstInterimResponseStart": 0,
-        "finalResponseHeadersStart": 4.299999952316284,
-        "responseEnd": 4.599999964237213,
+        "finalResponseHeadersStart": 4.300000011920929,
+        "responseEnd": 4.600000023841858,
         "transferSize": 1006,
         "encodedBodySize": 706,
         "decodedBodySize": 706,
@@ -56,12 +56,12 @@
         "serverTiming": [],
         "unloadEventStart": 0,
         "unloadEventEnd": 0,
-        "domInteractive": 15.5,
-        "domContentLoadedEventStart": 310.0999999642372,
-        "domContentLoadedEventEnd": 312.69999998807907,
-        "domComplete": 354.19999998807907,
-        "loadEventStart": 354.19999998807907,
-        "loadEventEnd": 354.19999998807907,
+        "domInteractive": 15.100000023841858,
+        "domContentLoadedEventStart": 307.7000000476837,
+        "domContentLoadedEventEnd": 310.60000002384186,
+        "domComplete": 352.7000000476837,
+        "loadEventStart": 352.80000001192093,
+        "loadEventEnd": 352.80000001192093,
         "type": "navigate",
         "redirectCount": 0,
         "activationStart": 0,
@@ -69,35 +69,35 @@
         "notRestoredReasons": null,
         "confidence": {
           "randomizedTriggerRate": 0.4994798,
-          "value": "high"
+          "value": "low"
         }
       },
-      "keyboard_interaction_ms": 46,
+      "keyboard_interaction_ms": 44.6,
       "note": "dev server 口径，含 Vite 模块加载；生产 /ui/ 构建门禁在 T15 复测"
     },
     "harness_500x8": {
       "fixture": "500x8",
       "ready": true,
-      "interactiveMs": 289.7,
+      "interactiveMs": 281.6,
       "layoutMs": 1.5,
       "rows": 8,
       "noteEvents": 500,
       "heapUsedMb": 13.3,
       "scroll": {
-        "fps": 103.8,
+        "fps": 105.2,
         "frames": 40,
-        "durationMs": 385.4,
-        "maxFrameMs": 10.3
+        "durationMs": 380.4,
+        "maxFrameMs": 10.9
       },
       "drag": {
-        "fps": 105.7,
+        "fps": 105.8,
         "frames": 16,
-        "durationMs": 151.4,
-        "maxFrameMs": 10.2
+        "durationMs": 151.2,
+        "maxFrameMs": 11.3
       },
       "interaction": {
         "moveCalls": 1,
-        "dragGestureMs": 138.3,
+        "dragGestureMs": 138.5,
         "heapUsedMbAfter": 14.6
       },
       "heap_samples_mb": [
@@ -119,34 +119,34 @@
     "harness_2000x16": {
       "fixture": "2000x16",
       "ready": true,
-      "interactiveMs": 345.7,
-      "layoutMs": 8.199999988079071,
+      "interactiveMs": 353,
+      "layoutMs": 7.899999976158142,
       "rows": 32,
       "noteEvents": 2000,
-      "heapUsedMb": 15.1,
+      "heapUsedMb": 16.6,
       "scroll": {
-        "fps": 100.6,
+        "fps": 99.9,
         "frames": 40,
-        "durationMs": 397.6,
-        "maxFrameMs": 11.8
+        "durationMs": 400.3,
+        "maxFrameMs": 12.2
       },
       "drag": {
-        "fps": 105,
+        "fps": 107.5,
         "frames": 15,
-        "durationMs": 142.8,
-        "maxFrameMs": 13.1
+        "durationMs": 139.5,
+        "maxFrameMs": 13
       },
       "interaction": {
         "moveCalls": 1,
-        "dragGestureMs": 129.4,
-        "heapUsedMbAfter": 20
+        "dragGestureMs": 127.2,
+        "heapUsedMbAfter": 19.8
       },
       "heap_samples_mb": [
-        20,
-        20,
-        20
+        19.8,
+        19.8,
+        19.8
       ],
-      "heap_peak_mb": 20,
+      "heap_peak_mb": 19.8,
       "checks": {
         "first_screen_pass": true,
         "first_screen_budget_ms": 2500,
