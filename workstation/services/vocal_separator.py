@@ -64,6 +64,33 @@ class SeparationError(Exception):
         super().__init__(f"[{engine}] {message}")
 
 
+async def _terminate_process(process: asyncio.subprocess.Process, reason: str) -> None:
+    """terminate → 5s → kill 兜底（超时与任务取消共用同一退出链）。
+
+    进程已退出（ProcessLookupError）时直接返回；kill 后仍不退出则放弃等待。
+    """
+    try:
+        process.terminate()
+    except ProcessLookupError:
+        return
+    try:
+        await asyncio.wait_for(process.wait(), timeout=5.0)
+        return
+    except asyncio.TimeoutError:
+        logger.error(
+            f"Separation subprocess did not exit after terminate, killing "
+            f"(reason={reason}, pid={process.pid})"
+        )
+    try:
+        process.kill()
+    except ProcessLookupError:
+        return
+    try:
+        await asyncio.wait_for(process.wait(), timeout=5.0)
+    except asyncio.TimeoutError:
+        pass
+
+
 async def _communicate_with_timeout(
     process: asyncio.subprocess.Process, timeout: float
 ) -> tuple[bytes, bytes]:
@@ -78,24 +105,7 @@ async def _communicate_with_timeout(
         logger.error(
             f"Separation subprocess timeout after {timeout}s (pid={process.pid}); terminating..."
         )
-        try:
-            process.terminate()
-        except ProcessLookupError:
-            pass
-        try:
-            await asyncio.wait_for(process.wait(), timeout=5.0)
-        except asyncio.TimeoutError:
-            logger.error(
-                f"Separation subprocess did not exit after terminate, killing (pid={process.pid})"
-            )
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-            try:
-                await asyncio.wait_for(process.wait(), timeout=5.0)
-            except asyncio.TimeoutError:
-                pass
+        await _terminate_process(process, f"timeout>{timeout}s")
         raise
 
 
@@ -180,6 +190,17 @@ class VocalSeparator:
             )
         try:
             stdout, stderr = await _communicate_with_timeout(process, timeout)
+        except asyncio.CancelledError:
+            # 取消钩子：上层任务被取消（如 /api/cover/analyze 的 DELETE）时，
+            # 子进程不会随协程一起消失，必须显式 terminate→kill，避免孤儿 demucs。
+            logger.warning(
+                f"分离任务被取消，终止子进程 (engine={engine_name}, pid={process.pid})"
+            )
+            try:
+                await _terminate_process(process, f"cancelled:{engine_name}")
+            except Exception as exc:  # noqa: BLE001 - 清理失败不掩盖取消语义
+                logger.error(f"取消时终止子进程失败 (pid={process.pid}): {exc}")
+            raise
         except asyncio.TimeoutError:
             raise SeparationError(
                 engine_name,

@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Mic, Pause, Play, Plus, Save, Scissors, Square, Trash2, Undo2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui'
+import { SUPPORTED_AUDIO_ACCEPT } from '@/components/audio/AudioUploader'
 import { WaveformPlayer } from '@/components/audio/WaveformPlayer'
 import { cn } from '@/lib/cn'
 import { mixdownAudioUrl } from './api'
@@ -34,7 +35,13 @@ import {
 } from './TimelineTrackRow'
 import { useProjectStore } from './useProjectStore'
 
-export const AUDIO_ACCEPT = '.wav,.mp3,.flac,.ogg,.m4a,.webm,.opus,.oga,.aac'
+/**
+ * 时间线「导入音频」的 accept：引用 `components/audio/AudioUploader` 的唯一真相源
+ * （13#4），不在此再写扩展名字面量。工程素材导入走后端 `SUPPORTED_AUDIO_SUFFIXES`
+ * 全集（webm/opus 等由 ffmpeg 转码），故用 `SUPPORTED_AUDIO_ACCEPT`。
+ * 保留 `AUDIO_ACCEPT` 名称以维持 `features/timeline/index.ts` 的既有再导出。
+ */
+export const AUDIO_ACCEPT = SUPPORTED_AUDIO_ACCEPT
 
 const MIXDOWN_STATUS_LABEL: Record<string, string> = {
   pending: '排队中',

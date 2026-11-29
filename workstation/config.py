@@ -395,14 +395,26 @@ def _apply_env(settings: WorkstationSettings, environ: dict) -> None:
 
 _settings: Optional[WorkstationSettings] = None
 
+# 用户配置路径环境变量：`CXO_VWS_CONFIG_PATH` 为正式名，`CXO_VWS_USER_CONFIG` 保留兼容
+# （桌面壳 desktop/lib/backend.js 与 tests/conftest.py 仍按旧名注入，不可删除）。
+_USER_CONFIG_ENV_NAMES: tuple[str, ...] = ("CXO_VWS_CONFIG_PATH", "CXO_VWS_USER_CONFIG")
+
 
 def _user_config_path() -> Optional[Path]:
-    """用户配置路径：`CXO_VWS_USER_CONFIG` 可覆盖（空串=跳过用户配置，供测试/受控部署使用）。"""
-    override = os.environ.get("CXO_VWS_USER_CONFIG")
-    if override is None:
-        return _USER_CONFIG_PATH
-    override = override.strip()
-    return Path(override) if override else None
+    """用户配置路径。
+
+    优先级：`CXO_VWS_CONFIG_PATH` > `CXO_VWS_USER_CONFIG` > 默认 `<项目根>/config.json`。
+    - 任一变量被设为空串 → 返回 None（跳过用户配置，供测试/受控部署使用）；
+    - 全部未设置 → 返回默认路径（默认行为不变）；
+    - 非空值原样使用（相对路径按进程工作目录解析，不锚定项目根——该值本身就是外部指定）。
+    """
+    for env_name in _USER_CONFIG_ENV_NAMES:
+        override = os.environ.get(env_name)
+        if override is None:
+            continue
+        override = override.strip()
+        return Path(override) if override else None
+    return _USER_CONFIG_PATH
 
 
 def load_settings() -> WorkstationSettings:

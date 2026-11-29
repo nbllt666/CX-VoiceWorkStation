@@ -35,6 +35,7 @@ from workstation.contracts import contract_path
 from workstation.music import draft_registry, inventory
 from workstation.music.musicxml_import import MusicXMLImportError, musicxml_to_score
 from workstation.music.score import SCORE_SCHEMA_V2, validate_score
+from workstation.services.uploads import DECODABLE_AUDIO_SUFFIXES
 from workstation.services.song_pipeline import (
     DEFAULT_ACCOMPANIMENT_GAIN,
     DEFAULT_VOCAL_GAIN,
@@ -1347,7 +1348,9 @@ async def _handle_cover(args: dict) -> dict:
             return {"success": False, "error": _error("COVER_ARGS_INVALID", "action=analyze 需要 audio_path")}
         from fastapi import HTTPException
 
-        from workstation.api import cover as cover_api
+        # O-9：协议层只依赖 services 层（此前运行期 from workstation.api import cover）
+        from workstation.services import cover_analysis
+        from workstation.services.security_utils import UploadPathError
         from workstation.services.vocal_analysis import (
             VoiceAnalysisError,
             analyze_with_separation,
@@ -1356,9 +1359,9 @@ async def _handle_cover(args: dict) -> dict:
 
         settings = get_settings()
         try:
-            audio = cover_api._validate_input_path(audio_path)  # noqa: SLF001 - 复用冻结白名单口径
-        except HTTPException as exc:
-            return {"success": False, "error": _error("COVER_AUDIO_INVALID", str(exc.detail))}
+            audio = cover_analysis.validate_input_path(audio_path)
+        except UploadPathError as exc:
+            return {"success": False, "error": _error("COVER_AUDIO_INVALID", str(exc))}
 
         separator = VocalSeparator()
         try:
@@ -1368,7 +1371,7 @@ async def _handle_cover(args: dict) -> dict:
         except SeparationError as exc:
             detail = str(exc)
             if "setup_separation.py" not in detail:
-                detail = f"{detail}；{cover_api.separation_unavailable_detail()}"
+                detail = f"{detail}；{cover_analysis.separation_unavailable_detail()}"
             return {"success": False, "error": _error("SEPARATION_UNAVAILABLE", detail)}
         except VoiceAnalysisError as exc:
             return {"success": False, "error": _error("VOICE_ANALYSIS_FAILED", f"音域分析失败：{exc}")}
@@ -1382,7 +1385,7 @@ async def _handle_cover(args: dict) -> dict:
         if model_name:
             body["model_name"] = model_name
             try:
-                cover_api._build_transpose_advice(body, profile, model_name)  # noqa: SLF001
+                await cover_analysis.build_transpose_advice(body, profile, model_name)
             except Exception as exc:  # 画像不可算等边界不阻断分析结果
                 logger.warning("cover analyze 推荐转调失败: %s", exc)
                 body["profile_unavailable"] = "模型训练数据不可得，无法推荐 transpose"
@@ -1392,13 +1395,15 @@ async def _handle_cover(args: dict) -> dict:
         audio_path = _string_arg(args, "audio_path")
         if audio_path is None:
             return {"success": False, "error": _error("COVER_ARGS_INVALID", "duet_submit 需要 audio_path")}
-        from workstation.api import cover as cover_api
+        from workstation.services import cover_analysis
         from workstation.services import duet_pipeline
 
-        if not cover_api.separation_ready():
+        if not cover_analysis.separation_ready():
             return {
                 "success": False,
-                "error": _error("SEPARATION_UNAVAILABLE", cover_api.separation_unavailable_detail()),
+                "error": _error(
+                    "SEPARATION_UNAVAILABLE", cover_analysis.separation_unavailable_detail()
+                ),
             }
         allowed_keys = (
             "audio_path",
@@ -1609,7 +1614,11 @@ async def _handle_project_mixdown(args: dict) -> dict:
         return {"success": False, "error": f"工程混音失败: {type(exc).__name__}: {exc}"}
 
 
-_UPLOAD_EXTENSIONS = {".wav", ".mp3", ".flac", ".ogg", ".m4a"}
+# 13#4 收口：上传扩展名唯一真相源 = services/uploads（与 REST /api/audio-uploads 的
+# `_ALLOWED_EXTENSIONS` 是同一个 frozenset 对象，模块顶部 import）。此前的字面量副本已
+# 删除——值相等的副本会让「改一处漏一处」无声通过，故 tests/test_tool_registry.py 用
+# 身份断言（is）守卫。
+_UPLOAD_EXTENSIONS = DECODABLE_AUDIO_SUFFIXES
 _UPLOAD_CHUNK = 1024 * 1024
 _MAX_BASE64_LENGTH_RATIO = 4.0 / 3.0
 

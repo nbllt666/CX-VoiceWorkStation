@@ -18,7 +18,8 @@ _SONG_ID_PATTERN 白名单正则（防路径穿越），非法 id 一律 404。
 
 草稿命令总线（spec redesign-composition-staff-editor §5 REST 端点冻结项）：
 - POST   /drafts                      创建草稿（空白或种子），返回 CommandResult
-- GET    /drafts                      列出草稿摘要（list_drafts() 原样返回）
+- GET    /drafts                      列出草稿摘要（list_drafts() 原样返回；
+                                       ?with_expired=true 追加 expired 清扫通知，14#B-1）
 - GET    /drafts/{draft_id}           获取草稿快照，返回 CommandResult；不存在 404
 - DELETE /drafts/{draft_id}           删除草稿，返回 {success: bool}（幂等）
 - POST   /drafts/{draft_id}/commands  执行命令，返回 CommandResult
@@ -31,6 +32,7 @@ x-error-codes 映射（DRAFT_NOT_FOUND→404、COMMAND_*→400、SUBMIT_FAILED�
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import shutil
 from pathlib import Path
@@ -296,6 +298,8 @@ _DRAFT_ERROR_STATUS: dict[str, int] = {
     "STYLE_UNKNOWN": 400,
     "TRACK_MODE_INVALID": 400,
     "SUBMIT_FAILED": 500,
+    # GN-004 F4：version 守卫下沉到 execute_command 锁内后，冲突以业务错误码返回
+    "DRAFT_VERSION_CONFLICT": 409,
 }
 
 
@@ -361,13 +365,26 @@ async def create_draft_endpoint(request: CreateDraftRequest):
 
 
 @router.get("/drafts")
-async def list_drafts_endpoint():
+async def list_drafts_endpoint(with_expired: bool = Query(False)):
     """
     列出草稿摘要（按 updated_at 倒序）。
 
-    响应：list[{draft_id, title, version, updated_at}]（list_drafts() 原样返回）。
+    - 默认（``with_expired`` 缺省/false）：响应为 ``list[{draft_id, title, version,
+      updated_at}]``（``list_drafts()`` 原样返回），旧客户端零影响；
+    - ``?with_expired=true``：响应为 ``{drafts: [...], expired: [...]}``，其中
+      ``expired`` 是「最近被 TTL 清扫删除」的通知（14#B-1；损坏草稿不入队列），元素
+      ``{draft_id, reason, deleted_at}``，最多 20 条。
+
+    语义选择（14#B-1）：**取走即清**——本次请求把通知队列搬空，重复请求不会重复提示；
+    未采用 ``since`` 游标（前端无水位承载点）。通知不落盘、不加契约，进程重启即清空。
     """
-    return draft_registry.list_drafts()
+    # GN-004 F3：注册表读操作同样持模块锁，移出事件循环线程
+    drafts = await asyncio.to_thread(draft_registry.list_drafts)
+    if not with_expired:
+        return drafts
+    # 队列操作在 draft_registry 内加锁（take_expired_notices 已 @_synchronized）
+    expired = await asyncio.to_thread(draft_registry.take_expired_notices)
+    return {"drafts": drafts, "expired": expired}
 
 
 @router.get("/drafts/{draft_id}")
@@ -378,7 +395,7 @@ async def get_draft_endpoint(draft_id: str):
     - 存在 → 200 + CommandResult（snapshot + version）
     - 不存在 → 404 + CommandResult（DRAFT_NOT_FOUND）
     """
-    result = draft_registry.get_draft(draft_id)
+    result = await asyncio.to_thread(draft_registry.get_draft, draft_id)
     if not result.get("success"):
         return _draft_failure_response(result)
     return result
@@ -392,7 +409,7 @@ async def delete_draft_endpoint(draft_id: str):
     幂等：不存在返回 {success: false}（草稿本就不存在），HTTP 200。
     存在则返回 {success: true}。
     """
-    existed = draft_registry.delete_draft(draft_id)
+    existed = await asyncio.to_thread(draft_registry.delete_draft, draft_id)
     return {"success": existed}
 
 
@@ -409,32 +426,20 @@ async def execute_command_endpoint(
     - args 缺 draft_id（或其它必需字段）→ schema 校验失败 → 400（COMMAND_ARGS_INVALID）
     - 未知命令 → 400（COMMAND_UNKNOWN）；草稿不存在 → 404（DRAFT_NOT_FOUND）
     - 可选 X-Draft-Version：与当前 version 不一致 → 409（DRAFT_VERSION_CONFLICT），
-      响应附当前 version 与 snapshot，供前端重载；不传则保持旧语义
+      响应附当前 version 与 snapshot，供前端重载；不传则保持旧语义。
+      version 比对在 `draft_registry.execute_command` 的锁内完成（GN-004 F4：消除
+      「先查 version 再发命令」的 TOCTOU）。
     - 响应：CommandResult（success=true → 200；success=false → 映射状态码）
     """
-    if x_draft_version is not None:
-        current = draft_registry.get_draft(draft_id)
-        if isinstance(current, dict) and current.get("success"):
-            current_version = current.get("version")
-            if current_version is not None and int(current_version) != int(x_draft_version):
-                return JSONResponse(
-                    status_code=409,
-                    content={
-                        "success": False,
-                        "error": {
-                            "code": "DRAFT_VERSION_CONFLICT",
-                            "message": (
-                                f"草稿已被其他窗口修改（当前 version={current_version}，"
-                                f"请求 version={x_draft_version}）"
-                            ),
-                            "details": {"current_version": current_version},
-                        },
-                        "draft_id": draft_id,
-                        "version": current_version,
-                        "snapshot": current.get("snapshot"),
-                    },
-                )
-    result = draft_registry.execute_command(draft_id, request.command, request.args)
+    # GN-004 F3：注册表用模块级 RLock 串行化，命令执行必须离开事件循环线程，
+    # 否则持锁期间会阻塞同一 loop 上的所有请求（含 SSE 心跳/轮询）。
+    result = await asyncio.to_thread(
+        draft_registry.execute_command,
+        draft_id,
+        request.command,
+        request.args,
+        expected_version=x_draft_version,
+    )
     if not result.get("success"):
         return _draft_failure_response(result)
     return result

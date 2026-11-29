@@ -4,7 +4,7 @@
  * 展示组件（DraftLibrary）纯受控，容器（DraftLibraryPanel）负责 API 与落库到
  * composerStore；两者分离便于单测与后续在其它页面复用。
  */
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FileUp, FolderOpen, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button, Empty } from '@/components/ui'
@@ -216,6 +216,31 @@ export function DraftLibraryPanel() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.drafts() })
     return true
   }
+
+  // 14#B-1：首屏带回「过期清扫」通知并提示（后端取走即清，只会提示一次）。
+  // GN-004 F1：StrictMode 会 mount→cleanup→mount，第一次响应可能落在 cancelled 分支；
+  // 用 ref 累积通知，避免「取走即清」的语义在 dev 下静默丢失。
+  const expiredRef = useRef<{ draft_id: string }[]>([])
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const { drafts, expired } = await draftsApi.listWithExpired()
+        if (expired.length > 0) expiredRef.current.push(...expired)
+        if (cancelled) return
+        queryClient.setQueryData(queryKeys.drafts(), drafts)
+        const pending = expiredRef.current.splice(0)
+        if (pending.length > 0) {
+          notify('warning', t('compose.expiredDrafts', { count: pending.length }))
+        }
+      } catch {
+        // 通知是旁路增强，失败不影响草稿列表的常规查询
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [notify, queryClient, t])
 
   const handleLoad = async (id: string) => {
     setBusy(true)

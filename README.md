@@ -260,10 +260,10 @@ docker run --rm -p 8299:8200 cx-vws-svc-test
 ```
 
 - **回归基线**（取数时间 **2026-11-29 13:5x**，命令见上方代码块；数字随代码变化，不要手抄旧值）：
-  - 后端 `.venv\Scripts\python -m pytest tests/ -q --ignore=tests/e2e` → **960 passed / 2 skipped**（取数于 `current-note.md`「交付门禁当前态」；合流前须重跑确认）
-  - 前端 `cd frontend; npm run typecheck` → **0 错误**；`npx vitest run` → **45 文件 / 339 用例全绿**
+  - 后端 `.venv\Scripts\python -m pytest tests/ -q --ignore=tests/e2e` → **981 passed / 2 skipped**（取数于 `current-note.md`「交付门禁当前态」；合流前须重跑确认）
+  - 前端 `cd frontend; npm run typecheck` → **0 错误**；`npx vitest run` → **47 文件 / 350 用例全绿**
   - E2E `cd frontend; npx playwright test` → **24 passed / 5 skipped**（`e2e/real-contract.spec.ts` 默认 skip，仅 `VW_REAL_E2E=1` 且 `VW_BASE_URL` 指向运行中后端时才请求真实契约；已用运行中的 8200 后端实跑过 5 条断言，全通过）
-  - 完整性清单 `MANIFEST.sha256` → **18859 条**（已按人类裁决纳入 `tests/` 与 `frontend/e2e/`；文件有改动后须重建，`--check` 才恢复一致）
+  - 完整性清单 `MANIFEST.sha256` → **18863 条**（已按人类裁决纳入 `tests/` 与 `frontend/e2e/`；文件有改动后须重建，`--check` 才恢复一致）
   - **以上数字以 `current-note.md` 的「交付门禁当前态」为准，改动后需同步。**
 - 历史回归证据落盘：`.trae/documents/test_reports/svc_dist_20261107/summary.json`（该文件记录的是 2026-11-07/08 交付批次现场：交付 venv 3.13 后端 747 passed / 2 skipped、系统 3.14 748 passed / 1 skipped、前端 147 tests、E2E 13 passed；**是历史快照，不代表当前基线**）。
 - **未实跑项（不记 PASS）**：Linux 桌面 GUI、真实 Seed-VC / YingMusic 联网安装与推理、Windows Authenticode 签名、systemd 真实加载与 NSSM 真实安装、卸载 `--clean-data` 分支、真实（非 synthetic）enginepack 构建、干净机启动、开机自启注册表与首启向导自动化、Docker 最终源码重建。详见上述 `summary.json` 的 `not_executed` 段。

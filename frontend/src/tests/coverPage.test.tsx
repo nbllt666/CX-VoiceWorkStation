@@ -1,11 +1,18 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { coverApi } from '@/api/cover'
+import type { CoverAnalyzeTask } from '@/api/cover'
+import type { CoverAnalysisResult } from '@/api/types'
 import { CoverPage } from '@/pages/CoverPage'
 import { useUiStore } from '@/stores/uiStore'
 import { makeAudioFile, renderWithQueryClient } from './testUtils'
 
 beforeEach(() => {
   useUiStore.setState({ language: 'zh-CN' })
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
 })
 
 async function uploadSourceAudio(): Promise<void> {
@@ -15,6 +22,33 @@ async function uploadSourceAudio(): Promise<void> {
   await waitFor(() => {
     expect(screen.getByText('data/input/mock_audio.wav')).toBeInTheDocument()
   })
+}
+
+function makeResult(overrides: Partial<CoverAnalysisResult> = {}): CoverAnalysisResult {
+  return {
+    status: 'success',
+    audio_path: 'data/input/mock_audio.wav',
+    separation_used: true,
+    profile: {
+      f0_median_hz: 440,
+      f0_median_midi: 69,
+      range_low_midi: 64,
+      range_high_midi: 74,
+      range_span_semitones: 10,
+      voiced_ratio: 0.8,
+    },
+    ...overrides,
+  }
+}
+
+function makeTask(overrides: Partial<CoverAnalyzeTask> = {}): CoverAnalyzeTask {
+  return {
+    task_id: 'task-1',
+    status: 'running',
+    progress: 10,
+    stage: 'validating',
+    ...overrides,
+  }
 }
 
 describe('翻唱页', () => {
@@ -81,5 +115,83 @@ describe('翻唱页', () => {
     expect(
       screen.getByText('python tools/install_svc_engine.py --engine yingmusic'),
     ).toBeInTheDocument()
+  })
+
+  it('异步分析：提交 → 轮询阶段/进度 → 成功渲染', async () => {
+    const startSpy = vi
+      .spyOn(coverApi, 'analyzeStart')
+      .mockResolvedValue({ status: 'accepted', task_id: 'task-1' })
+    const taskSpy = vi
+      .spyOn(coverApi, 'analyzeTask')
+      .mockResolvedValueOnce(makeTask({ progress: 55, stage: 'separating' }))
+      .mockResolvedValueOnce(
+        makeTask({ status: 'success', progress: 100, stage: 'done', result: makeResult() }),
+      )
+
+    renderWithQueryClient(<CoverPage />)
+    await uploadSourceAudio()
+    fireEvent.click(screen.getByRole('button', { name: '音域分析' }))
+
+    // 首轮轮询即显示真实阶段（分离人声 55%）
+    expect(await screen.findByTestId('cover-analyze-stage')).toHaveTextContent('分离人声')
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '55')
+    // 取消按钮在 running 态可见
+    expect(screen.getByRole('button', { name: '取消分析' })).toBeInTheDocument()
+
+    // 第二轮轮询 success → 结果面板
+    expect(await screen.findByText('已使用人声分离', {}, { timeout: 5_000 })).toBeInTheDocument()
+    expect(screen.getByText('源音频画像')).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(startSpy).toHaveBeenCalledTimes(1)
+    expect(taskSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it('异步分析：取消调用 DELETE 并渲染已取消终态', async () => {
+    vi.spyOn(coverApi, 'analyzeStart').mockResolvedValue({
+      status: 'accepted',
+      task_id: 'task-2',
+    })
+    vi.spyOn(coverApi, 'analyzeTask').mockResolvedValue(
+      makeTask({ task_id: 'task-2', progress: 55, stage: 'separating' }),
+    )
+    const cancelSpy = vi
+      .spyOn(coverApi, 'cancelAnalyze')
+      .mockResolvedValue(makeTask({ task_id: 'task-2', status: 'cancelled' }))
+
+    renderWithQueryClient(<CoverPage />)
+    await uploadSourceAudio()
+    fireEvent.click(screen.getByRole('button', { name: '音域分析' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: '取消分析' }))
+
+    expect(await screen.findByTestId('cover-analyze-cancelled')).toHaveTextContent(
+      '已取消分析（未返回结果）',
+    )
+    expect(cancelSpy).toHaveBeenCalledWith('task-2')
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+
+  it('异步分析：失败态展示服务端可读原因', async () => {
+    vi.spyOn(coverApi, 'analyzeStart').mockResolvedValue({
+      status: 'accepted',
+      task_id: 'task-3',
+    })
+    vi.spyOn(coverApi, 'analyzeTask').mockResolvedValue(
+      makeTask({
+        task_id: 'task-3',
+        status: 'failed',
+        progress: 55,
+        stage: 'separating',
+        error: '分离引擎未就绪（engines/demucs 缺失）。请执行 python tools/setup_separation.py --clone',
+      }),
+    )
+
+    renderWithQueryClient(<CoverPage />)
+    await uploadSourceAudio()
+    fireEvent.click(screen.getByRole('button', { name: '音域分析' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('音域分析失败')
+    expect(alert).toHaveTextContent('setup_separation.py')
   })
 })

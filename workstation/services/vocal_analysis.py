@@ -17,6 +17,7 @@ import asyncio
 import logging
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Callable, Optional
 
 import numpy as np
 
@@ -33,6 +34,15 @@ _MIN_VOICED_RATIO = 0.05
 
 class VoiceAnalysisError(Exception):
     """音域分析失败（输入无声、文件不可读、空音频等）。"""
+
+
+# 阶段回调签名：(stage, progress)。progress=None 表示「仅进入该阶段」，
+# 不代表真实的完成边界；调用方不得把 None 换算成估算百分比。
+StageCallback = Callable[[str, Optional[int]], None]
+
+# 真实边界进度（唯一真相源：只有本模块知道「分离子进程结束」「pyin 结束」的时刻）
+PROGRESS_AFTER_SEPARATION = 55
+PROGRESS_AFTER_ANALYSIS = 85
 
 
 @dataclass
@@ -153,8 +163,20 @@ async def analyze_with_separation(
     audio_path: str | Path,
     separator,  # VocalSeparator | None（避免循环导入用鸭子类型）
     f0_confidence: float = 0.6,
+    on_stage: Optional[StageCallback] = None,
 ) -> tuple[VoiceProfile, bool]:
     """先直接分析；无声帧不足且有 separator 时分离人声后再分析。
+
+    Args:
+        audio_path: 输入音频路径
+        separator: 分离器（鸭子类型，需有 separate_vocal_accompaniment）；None 时不做分离回退
+        f0_confidence: pyin 置信度阈值
+        on_stage: 可选阶段回调 ``(stage, progress)``，**只在真实边界触发**：
+            - ``("analyzing", None)``   ：进入音高分析（直析或分离产物分析）
+            - ``("analyzing", 85)``     ：pyin 分析真实结束
+            - ``("separating", None)``  ：确认需要分离，子进程即将启动
+            - ``("separating", 55)``    ：分离子进程真实结束、产物就位
+            progress=None 仅表示阶段进入，调用方不得据此推算百分比。
 
     Returns:
         (profile, separation_used)：separation_used=True 表示走了 demucs 分离链路。
@@ -164,9 +186,16 @@ async def analyze_with_separation(
             有 separator 时分离后再分析仍失败也抛出。
         SeparationError: 分离引擎未就绪/子进程失败（separator 为 None 时不会发生）。
     """
+
+    def _notify(stage: str, progress: Optional[int] = None) -> None:
+        if on_stage is not None:
+            on_stage(stage, progress)
+
     try:
         # pyin/librosa 解码与推理为重 CPU 同步操作 → 线程池执行，避免阻塞事件循环
+        _notify("analyzing")
         profile = await asyncio.to_thread(analyze_pitch, audio_path, f0_confidence)
+        _notify("analyzing", PROGRESS_AFTER_ANALYSIS)
         return profile, False
     except VoiceAnalysisError as direct_error:
         if separator is None:
@@ -175,8 +204,12 @@ async def analyze_with_separation(
             "Direct analysis failed (%s); falling back to vocal separation first",
             direct_error,
         )
+    _notify("separating")
     vocals_path, _accompaniment_path = await separator.separate_vocal_accompaniment(
         str(audio_path)
     )
+    _notify("separating", PROGRESS_AFTER_SEPARATION)
+    _notify("analyzing")
     profile = await asyncio.to_thread(analyze_pitch, vocals_path, f0_confidence)
+    _notify("analyzing", PROGRESS_AFTER_ANALYSIS)
     return profile, True

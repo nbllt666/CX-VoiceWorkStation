@@ -1,6 +1,7 @@
 """配置契约测试：路径字段归一化边界 + 三层合并 + 新增配置段默认值。"""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from workstation.config import get_settings, reset_settings_cache
@@ -157,4 +158,55 @@ def test_svc_env_overrides(monkeypatch):
     assert Path(s.svc.engine_root) == root / "custom_engines"
     assert Path(s.svc.data_root) == root / "custom_data"
     assert Path(s.voice_library.data_dir) == root / "custom_voices"
+    reset_settings_cache()
+
+
+def test_config_path_env_overrides_user_config_path(tmp_path, monkeypatch):
+    """10#9：`CXO_VWS_CONFIG_PATH` 生效——配置内容来自指定文件，而非仓库根 config.json。"""
+    from workstation.config import _user_config_path
+
+    custom = tmp_path / "custom-config.json"
+    custom.write_text(json.dumps({"music": {"undo_stack_limit": 7}}), encoding="utf-8")
+
+    reset_settings_cache()
+    monkeypatch.setenv("CXO_VWS_CONFIG_PATH", str(custom))
+    monkeypatch.delenv("CXO_VWS_USER_CONFIG", raising=False)
+    reset_settings_cache()
+
+    assert _user_config_path() == custom
+    assert get_settings().music.undo_stack_limit == 7
+    reset_settings_cache()
+
+
+def test_config_path_default_unchanged_without_env(tmp_path, monkeypatch):
+    """10#9：两个环境变量都未设置时，默认路径仍是 `<项目根>/config.json`（默认行为不变）。"""
+    from workstation.config import _user_config_path
+
+    root = Path(__file__).resolve().parent.parent
+    reset_settings_cache()
+    monkeypatch.delenv("CXO_VWS_CONFIG_PATH", raising=False)
+    monkeypatch.delenv("CXO_VWS_USER_CONFIG", raising=False)
+
+    assert _user_config_path() == root / "config.json"
+    reset_settings_cache()
+
+
+def test_config_path_empty_string_skips_user_config(tmp_path, monkeypatch):
+    """10#9：空串=跳过用户配置（conftest 的既有隔离口径），且优先于旧名。"""
+    from workstation.config import _user_config_path
+
+    legacy = tmp_path / "legacy-config.json"
+    legacy.write_text(json.dumps({"music": {"undo_stack_limit": 11}}), encoding="utf-8")
+
+    reset_settings_cache()
+    monkeypatch.setenv("CXO_VWS_USER_CONFIG", str(legacy))
+    monkeypatch.setenv("CXO_VWS_CONFIG_PATH", "")
+    assert _user_config_path() is None
+
+    # 旧名仍生效（向后兼容 desktop/lib/backend.js 与 tests/conftest.py）
+    monkeypatch.delenv("CXO_VWS_CONFIG_PATH")
+    assert _user_config_path() == legacy
+    reset_settings_cache()
+    s = get_settings()
+    assert s.music.undo_stack_limit == 11
     reset_settings_cache()

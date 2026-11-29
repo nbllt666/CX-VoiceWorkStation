@@ -11,7 +11,9 @@
 - 原子性：args 校验（按 command 分发 args_<command> schema）→ 应用 → 整谱
   validate_score → undo 入栈 → version+1 → 原子落盘；任一步失败整体回滚，
   草稿状态不变，返回 success=false + 对应错误码
-- 串行性：模块级单注册表 _REGISTRY，单进程内按草稿串行（无锁，依赖单时钟）
+- 串行性：模块级单注册表 _REGISTRY + 模块级可重入锁 _LOCK（10#6）。公开入口
+  统一经 `_synchronized` 串行化，不再依赖「单进程单线程/单时钟」假设：
+  FastAPI 的 sync 端点在线程池执行，多线程可同时进入 execute_command
 - 注册表生命周期：容量上限 _REGISTRY_MAX_ENTRIES（默认 64）+ LRU 淘汰；草稿
   始终已落盘，淘汰只丢 undo/redo 栈（get_draft 可按需重新载入）
 - undo/redo 双栈：before 片段 = 整谱深拷贝（首版粗粒度，简单正确），上限
@@ -39,13 +41,16 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import functools
 import json
 import logging
 import os
 import re
 import shutil
 import tempfile
+import threading
 import uuid
+from collections import deque
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional, TypedDict
@@ -262,6 +267,56 @@ _REGISTRY: dict[str, DraftState] = {}
 # 注：music-config.schema.json 暂无该字段，故在代码侧给定默认值；如需配置化
 # 请走 s0601 增补配置契约（本任务不改契约）。
 _REGISTRY_MAX_ENTRIES = 64
+
+# 10#6：注册表互斥（可重入——execute_command → get_draft / submit_draft 内部复用同一把锁）。
+# 串行性从「单进程单线程」升级为「单进程按锁串行」：FastAPI 的 sync 端点在线程池执行，
+# 多线程可同时进入 execute_command，`state["version"] += 1` / undo 栈 append 是非原子
+# 读改写，无锁时会丢更新与产生重复 version。可重入锁保证同线程内嵌套调用不自杀。
+_LOCK = threading.RLock()
+
+# 14#B-1：TTL/损坏清扫产生的删除通知（有界、进程内、不落盘、不加契约）。
+# 只由清扫写入；用户主动 delete_draft 不写（那属于用户可见的操作）。
+_EXPIRED_NOTICE_LIMIT = 20
+_EXPIRED_NOTICES: deque[dict[str, Any]] = deque(maxlen=_EXPIRED_NOTICE_LIMIT)
+
+
+def _synchronized(fn):
+    """以模块级可重入锁串行化注册表读改写（10#6 最小互斥）。
+
+    仅包裹公开入口，内部私有函数不加锁（由调用方已持锁）；``functools.wraps``
+    保留 ``__wrapped__``，故 ``inspect.signature`` 仍能匹配 .pyi 存根签名。
+    """
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with _LOCK:
+            return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def _record_expired_notice(draft_id: str, reason: str = "expired") -> None:
+    """登记一条「草稿已被后台清理」通知（仅清扫路径调用，有界丢弃最旧）。"""
+    _EXPIRED_NOTICES.append(
+        {"draft_id": draft_id, "reason": reason, "deleted_at": _now_iso()}
+    )
+    logger.info("草稿被清扫并登记删除通知: %s（reason=%s）", draft_id, reason)
+
+
+@_synchronized
+def take_expired_notices() -> list[dict]:
+    """取走并清空删除通知队列（取走即清，不落盘）。
+
+    非 ``voicews_music.pyi`` 公开契约（与 ``load_draft`` 同类：注册表内部辅助），
+    供 ``GET /api/music/drafts?with_expired=true`` 消费；返回
+    ``[{draft_id, reason, deleted_at}]``，最多 ``_EXPIRED_NOTICE_LIMIT`` 条。
+
+    Raises:
+        无
+    """
+    notices = list(_EXPIRED_NOTICES)
+    _EXPIRED_NOTICES.clear()
+    return notices
 
 
 def _touch_registry(draft_id: str) -> None:
@@ -1211,6 +1266,7 @@ def _cmd_redo(state: DraftState) -> dict:
 # ---------------------------------------------------------------------------
 
 
+@_synchronized
 def create_draft(score: Optional[dict] = None) -> dict:
     """
     创建草稿（score 缺省建空白草稿；v1 输入自动迁移）。成功时 result 无附加字段，
@@ -1260,6 +1316,7 @@ def create_draft(score: Optional[dict] = None) -> dict:
     return _ok(state, ["$"], None)
 
 
+@_synchronized
 def get_draft(draft_id: str) -> dict:
     """返回当前快照 + version（不增 version）。不存在返回 DRAFT_NOT_FOUND。
 
@@ -1297,6 +1354,7 @@ def _read_draft_summary(path: str, draft_id: str) -> Optional[dict]:
         return None
 
 
+@_synchronized
 def list_drafts() -> list[dict]:
     """
     草稿摘要列表（按 updated_at 倒序）：{draft_id, title, version, updated_at}。
@@ -1334,6 +1392,7 @@ def list_drafts() -> list[dict]:
     return result
 
 
+@_synchronized
 def delete_draft(draft_id: str) -> bool:
     """
     删除草稿（内存注册表 + 落盘文件）；不存在返回 False（幂等，不报错）。
@@ -1362,6 +1421,7 @@ def delete_draft(draft_id: str) -> bool:
     return existed
 
 
+@_synchronized
 def hydrate_drafts() -> int:
     """
     扫描草稿落盘根目录，将磁盘 `draft.json` 增量载入内存注册表。
@@ -1408,6 +1468,7 @@ def hydrate_drafts() -> int:
     return loaded
 
 
+@_synchronized
 def load_draft(draft_id: str) -> Optional[DraftState]:
     """
     从磁盘载入草稿到注册表（启动恢复 / 测试载入辅助）。
@@ -1463,7 +1524,14 @@ def load_draft(draft_id: str) -> Optional[DraftState]:
     return state
 
 
-def execute_command(draft_id: str, command: str, args: dict) -> dict:
+@_synchronized
+def execute_command(
+    draft_id: str,
+    command: str,
+    args: dict,
+    *,
+    expected_version: Optional[int] = None,
+) -> dict:
     """
     命令执行器唯一入口（REST /drafts/{id}/commands 与 CXFC music_edit_score 共用）。
 
@@ -1471,7 +1539,8 @@ def execute_command(draft_id: str, command: str, args: dict) -> dict:
     validate_score → 入 undo 栈 → version+1 → 原子落盘；任一步失败整体回滚，
     草稿状态不变，返回 success=false + 对应错误码。
 
-    串行性：服务端单进程内按草稿串行执行（单时钟，无并发漂移）。
+    串行性：服务端单进程内按草稿串行执行（模块级可重入锁 _LOCK；10#6 之前为
+    「单时钟、无锁」假设，线程池并发下 `version += 1` 会丢更新/产生重复 version）。
 
     Raises:
         无（一切失败含内部异常统一转 CommandResult success=false）
@@ -1511,6 +1580,24 @@ def execute_command(draft_id: str, command: str, args: dict) -> dict:
             draft_id=draft_id,
         )
     _touch_registry(draft_id)  # LRU：命令寻址即最近使用
+
+    # 4.5 乐观并发守卫（GN-004 F4）：version 比对必须在锁内与执行原子完成，
+    # 否则「先查 version 再发命令」之间存在 TOCTOU，同 version 两请求可同时通过。
+    if expected_version is not None and int(state["version"]) != int(expected_version):
+        return {
+            "success": False,
+            "draft_id": draft_id,
+            "version": state["version"],
+            "snapshot": state["score"],
+            "error": {
+                "code": "DRAFT_VERSION_CONFLICT",
+                "message": (
+                    f"草稿已被其他窗口修改（当前 version={state['version']}，"
+                    f"请求 version={expected_version}）"
+                ),
+                "details": {"current_version": state["version"]},
+            },
+        }
 
     # 5. 非编辑类命令分发（draft_id 以 execute_command 第一个参数为准；
     #    args 内 draft_id 仅满足 args_<command> schema 校验，二者应一致）
@@ -1596,6 +1683,7 @@ def _submit_to_pipeline(score: dict, params: dict) -> str:
     )
 
 
+@_synchronized
 def submit_draft(draft_id: str, **params: Any) -> dict:
     """
     物化草稿（auto 空 events 轨经 arranger 生成）→ 校验 → 提交歌曲合成流水线，
@@ -1645,10 +1733,14 @@ def submit_draft(draft_id: str, **params: Any) -> dict:
     return _ok(state, ["$"], result)
 
 
+@_synchronized
 def sweep_expired_drafts(ttl_days: int) -> int:
     """
     启动时清扫空闲超 TTL 的草稿（按 updated_at 计算）。返回清扫数量。
     ttl_days=0 不清扫返回 0。
+
+    14#B-1：实际删除成功的草稿会写入有界删除通知队列（``take_expired_notices()``
+    取走即清），使「后台清理」对前端可见。用户主动 ``delete_draft`` 不写该队列。
 
     Raises:
         无
@@ -1668,7 +1760,12 @@ def sweep_expired_drafts(ttl_days: int) -> int:
         if updated < threshold:
             to_sweep.append(draft_id)
     # 计数口径 = 实际删除成功数（非法 id 不会被 delete_draft 删除，不虚报）
-    return sum(1 for draft_id in to_sweep if delete_draft(draft_id))
+    removed = 0
+    for draft_id in to_sweep:
+        if delete_draft(draft_id):
+            _record_expired_notice(draft_id)
+            removed += 1
+    return removed
 
 
 def sweep_expired_drafts_from_config() -> int:

@@ -22,6 +22,8 @@ from __future__ import annotations
 import copy
 import json
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
@@ -30,6 +32,7 @@ import pytest
 
 from workstation.config import get_settings
 from workstation.music import draft_registry as dr
+from workstation.music.score import validate_score
 
 
 # ---------------------------------------------------------------------------
@@ -46,6 +49,7 @@ def _isolate_registry(tmp_path, monkeypatch):
     """
     settings = get_settings()
     dr._REGISTRY.clear()
+    dr._EXPIRED_NOTICES.clear()  # 14#B-1：删除通知队列同隔离，避免跨用例串味
     monkeypatch.setattr(dr, "_drafts_dir_abs", lambda: str(tmp_path))
     monkeypatch.setattr(settings.music, "songs_dir", str(tmp_path / "songs"))
     monkeypatch.setattr(settings.music, "singing_engine", "mock")
@@ -53,6 +57,7 @@ def _isolate_registry(tmp_path, monkeypatch):
     monkeypatch.setattr(settings.sovits_svc, "infer_output_dir", str(tmp_path / "svc_results"))
     yield
     dr._REGISTRY.clear()
+    dr._EXPIRED_NOTICES.clear()
 
 
 def _seed_score() -> dict:
@@ -1216,6 +1221,121 @@ class TestReadDraftPathTraversal:
         got = dr.get_draft(did)
         assert got["success"] is True
         assert got["version"] == 0
+
+
+# ---------------------------------------------------------------------------
+# 14#B-1：TTL 清扫的删除通知（有界队列，取走即清）
+# ---------------------------------------------------------------------------
+
+
+class TestExpiredNotices:
+    def _expire(self, draft_id: str, days: int = 10) -> None:
+        """把草稿 updated_at 拨到 days 天前（制造过期）"""
+        dr._REGISTRY[draft_id]["updated_at"] = (
+            datetime.now().astimezone() - timedelta(days=days)
+        ).isoformat(timespec="seconds")
+
+    def test_sweep_records_notice(self):
+        """TTL 清扫后：通知队列含被删草稿，字段齐备（draft_id/reason/deleted_at）"""
+        did = _create(_seed_score())
+        self._expire(did)
+        assert dr.sweep_expired_drafts(7) == 1
+
+        notices = dr.take_expired_notices()
+        assert [n["draft_id"] for n in notices] == [did]
+        assert notices[0]["reason"] == "expired"
+        # deleted_at 是可解析的本地时区 ISO8601
+        assert datetime.fromisoformat(notices[0]["deleted_at"]).tzinfo is not None
+
+    def test_take_drains_queue(self):
+        """取走即清：第二次调用为空（不会重复提示）"""
+        did = _create(_seed_score())
+        self._expire(did)
+        dr.sweep_expired_drafts(7)
+        assert len(dr.take_expired_notices()) == 1
+        assert dr.take_expired_notices() == []
+
+    def test_user_delete_not_recorded(self):
+        """用户主动 delete_draft 不进通知队列（只有后台清扫才可见为"被清理"）"""
+        did = _create(_seed_score())
+        assert dr.delete_draft(did) is True
+        assert dr.take_expired_notices() == []
+
+    def test_zero_ttl_records_nothing(self):
+        """ttl_days=0 不清扫 → 不产生通知"""
+        did = _create(_seed_score())
+        self._expire(did)
+        assert dr.sweep_expired_drafts(0) == 0
+        assert dr.take_expired_notices() == []
+
+    def test_queue_is_bounded(self):
+        """队列有界（上限 20）：批量过期只保留最近 20 条，最旧的被丢弃"""
+        ids = [_create(_seed_score()) for _ in range(25)]
+        for draft_id in ids:
+            self._expire(draft_id)
+        assert dr.sweep_expired_drafts(7) == 25
+
+        notices = dr.take_expired_notices()
+        assert len(notices) == dr._EXPIRED_NOTICE_LIMIT == 20
+        # 保留的是最后清扫的 20 个（deque(maxlen) 丢弃最旧）
+        assert [n["draft_id"] for n in notices] == ids[-20:]
+
+
+# ---------------------------------------------------------------------------
+# 10#6：并发用例（线程池并发发命令到同一草稿）
+# ---------------------------------------------------------------------------
+
+
+class TestConcurrency:
+    THREADS = 8
+
+    def test_concurrent_add_note_no_lost_update(self):
+        """8 线程同时 add_note：version 严格单调无重复、命令零静默丢失、终态自洽。
+
+        无锁实现（改造前）下 `state["version"] += 1` 与 undo 栈 append 是非原子读改写：
+        要么两个线程读到同一 version（重复），要么 undo 快照互相覆盖（丢更新）。
+        """
+        did = _create(_seed_score())
+        barrier = threading.Barrier(self.THREADS)
+
+        def worker(index: int) -> dict:
+            barrier.wait()  # 尽量让所有线程同时进入 execute_command
+            return _exec(
+                did,
+                "add_note",
+                draft_id=did,
+                track="melody",
+                pitch="C4",
+                beats=0.25,
+            )
+
+        with ThreadPoolExecutor(max_workers=self.THREADS) as pool:
+            results = list(pool.map(worker, range(self.THREADS)))
+
+        # ① 命令全部有结论：成功 or 显式错误码（无静默丢失）
+        assert len(results) == self.THREADS
+        successes = [r for r in results if r.get("success") is True]
+        failures = [r for r in results if r.get("success") is not True]
+        assert len(successes) + len(failures) == self.THREADS
+        for failure in failures:
+            assert failure.get("error", {}).get("code"), f"失败但无错误码: {failure}"
+
+        # ② version 严格单调递增且无重复：成功 k 次 → version 集 = {1..k}，终值 = k
+        versions = [r["version"] for r in successes]
+        assert len(set(versions)) == len(versions), f"version 出现重复: {versions}"
+        assert sorted(versions) == list(range(1, len(successes) + 1))
+        assert dr._REGISTRY[did]["version"] == len(successes)
+
+        # ③ 无丢更新：种子 1 个音符 + 每次成功各加 1（若丢更新，音符数会少于 version）
+        score = dr._REGISTRY[did]["score"]
+        assert len(score["melody"]) == 1 + len(successes)
+
+        # ④ 终态快照自洽：整谱通过 validate_score，且与内存一致
+        ok, errors, _normalized = validate_score(copy.deepcopy(score))
+        assert ok, f"终态快照校验失败: {errors}"
+        snapshot = dr.get_draft(did)
+        assert snapshot["success"] is True
+        assert snapshot["version"] == dr._REGISTRY[did]["version"]
 
 
 # ---------------------------------------------------------------------------

@@ -293,7 +293,7 @@
 | ASK-20261129-05 | Docker 非 root 已落地，但 compose 属主/compose `user:` 未同步 | **compose 加 `user: "${UID}:${GID}"`** | `deploy/compose.yml` / `Dockerfile` / 同文档 O-12 | 已闭合（`user: "${UID:-10001}:${GID:-10001}"`） |
 | ASK-20261129-06 | P-5 余量（#63、14#A-2、14#C-1/D-1、P2/P3）推进方式 | **继续按批推进** | 本节 / `20261129_模块3_工程并发写保护.md` / `20261129_模块1_任务列表与音色音频类别.md` | 部分闭合（#63、14#A-2、14#C-1 残余已修；14#D-1、P2/P3 待续） |
 | ASK-20261129-07 | MANIFEST 是否纳入 `frontend/e2e` 与后端 `tests` | **纳入两棵测试树** | `tools/build_offline_manifest.py` / `verify_offline.py` / `tests/test_offline_manifest.py` | 已闭合（MANIFEST 18859 条） |
-| ASK-20261129-08 | `AGENTS.md` 契约清单与能力面同步（`audio-project 1.1.0`、`voice_refs` 播放类别、`GET /api/music/tasks`） | **待人类授权**（核心资产，s0401 要求显式授权） | `AGENTS.md` §六/§七 | 未闭合（待授权；GN-004 B4） |
+| ASK-20261129-08 | `AGENTS.md` 契约清单与能力面同步（`audio-project 1.1.0`、`voice_refs` 播放类别、`GET /api/music/tasks`） | **已授权并完成** | `AGENTS.md` §7.4 末条 + §十六 | 已闭合 |
 
 ## 终态处理
 
@@ -320,6 +320,26 @@
 - **B7/B8/B9 保留**：`If-Match` 接受 `W/"n"`、`If-Match: *` 判 400 属 RFC 偏离（客户端不发，低风险）；Mock 不实现 projects revision/412（已知边界）；`_IF_MATCH_MISSING_WARNED` 与 `delete_project` 锁外存在性检查为轻微问题。
 - **未闭合（需人类授权）**：`AGENTS.md` §六/§七 未同步 `audio-project 1.1.0`、`voice_refs` 播放类别、`GET /api/music/tasks`（核心资产，登记 `ASK-20261129-08`）。
 - **复跑**：后端 **961 passed / 2 skipped**；前端 339；E2E 24 passed + 5 skipped；`--check`=0、`verify_offline` FAIL=0（18859）。
+
+## P-5 批次 3 交接（2026-11-29 22:56，已闭合）
+
+1. **做到哪了**：**AGENTS.md 已按授权同步**（§7.4 末条三份契约版本 + 新增 §十六 全量边界）；**14#D-1** 翻唱分析异步化（`?async=1` → 202，`GET/DELETE /api/cover/analyze/{task_id}`，真实边界进度 10/55/85/95/100，取消会终止分离子进程，并发上限 2 + TTL 15min，前端进度条/取消/三终态）；**13#4** 上传扩展名唯一真相源（后端 `services/uploads.DECODABLE_AUDIO_SUFFIXES` 身份断言、前端 `AudioUploader` 导出常量）；**14#B-1** 过期草稿通知（后端有界队列 + `?with_expired=true`，前端首屏 toast）；**10#6** 草稿并发（实测 8 线程丢更新 → 加 `RLock` 串行化 + 并发用例）；**10#8** perf 软/硬门禁分离与报告路径外移；**10#9** 桌面 E2E 改临时配置（`CXO_VWS_CONFIG_PATH`）；**O-9** `cover_analysis` 下沉到 services 层，协议层不再运行期反向依赖 api。
+2. **为什么**：这批是「长任务不可见/不可停」「单一真相源漂移」「后台删稿不告知」「真实并发竞态」「测试污染开发环境」类问题；10#6 反证证明是**真实竞态**（8 个并发命令只 1 个生效），因此加锁而非放宽断言。
+3. **未闭合项**：05#10（双视图选中/锚点两套实现）；O-1…O-6/O-8/O-10/O-12 中需真实环境项（NSSM 安装、NetworkService ACL、Docker 非 root 运行、真实长音频取消、双标签并发、A/B 真实播放）；P2/P3 约 290 条；`desktop/lib/config.js` 仍只读仓库根 config（桌面段覆盖，未改）。
+4. **接续入口**：`.trae/documents/20261129_模块2_翻唱分析进度与取消.md`、`20261129_模块1_上传真源与删稿可见性.md`、`20261129_模块0_测试基建隔离.md`；`workstation/services/cover_analysis.py`、`workstation/music/draft_registry.py`（`_LOCK`/`take_expired_notices`）。
+5. **状态**：本批次 **已闭合**。
+6. **证据**：后端 **981 passed / 2 skipped**；前端 **47 文件 / 350 用例**（typecheck 0 错）；E2E **24 passed + 5 skipped**；`--check` 退出 0、`verify_offline` FAIL=0（MANIFEST **18863**）。
+7. **裁决追踪**：`ASK-20261129-08`（AGENTS.md 同步）→ **已授权并完成**；无新增待裁决项。
+
+## GN-004 P-5 批次 3 审查与处置（2026-11-29 23:14，CAUTION-PASS）
+
+- **结论**：警示放行，0 阻断、0 SOFT_BLOCK（进度只落真实边界；取消不交付结果；13#4 身份断言有效）。
+- **已修 F1**：`DraftLibraryPanel` 用 `expiredRef` 累积通知，避免 StrictMode 双挂载下「取走即清」的首份响应被 `cancelled` 丢弃。
+- **已修 F3**：`api/music.py` 的 drafts 列表/读取/删除/命令端点全部改 `asyncio.to_thread`，注册表 `RLock` 不再阻塞事件循环（含 SSE 心跳）。
+- **已修 F4**：`X-Draft-Version` 校验下沉到 `execute_command` 锁内（`expected_version`），消除「先查 version 再发命令」的 TOCTOU；`DRAFT_VERSION_CONFLICT` 映射 409。
+- **已修 F7/F8/F9/F10**：`api/cover.py` 删除死导入/死常量；`cover.ts` 异步提交回退超时改 300s（与同步一致）；`desktop.e2e` 注释改为「后端配置已隔离、桌面段仍只读仓库根」；`list_drafts` docstring 收敛为「TTL 清扫（损坏不入队）」。
+- **保留登记（未闭合）**：**F2** perf 门禁由硬降为软（45/55fps 仅告警、15fps 硬下限）——交付口径需人类确认；**F5** TTL 清扫只遍历内存注册表（LRU 64）且仅启动时执行，磁盘第 65+ 个过期草稿不清理；**F6** 「取消终止 demucs 子进程」仍为代码阅读结论（无用例、未实跑）。
+- **复跑**：后端 **981 passed / 2 skipped**；前端 **47 文件 / 350 用例**；E2E **24 passed + 5 skipped**；`--check`=0、`verify_offline` FAIL=0（MANIFEST **18863**，dist 指纹 `8a581a13…`）。
 
 ## GN-004 交付前审查记录（2026-11-29 13:00，只追加不修改）
 
@@ -502,10 +522,10 @@
 
 ## 交付门禁当前态（2026-11-29 12:46，P-5 收口后·最终态）
 
-- `build_offline_manifest.py --check` → 退出 0（三份一致）；`MANIFEST.sha256` **18859 条**（含 `tests/` 与 `frontend/e2e/`，按人类裁决纳入；dist 指纹 `bd75d308…`）。
+- `build_offline_manifest.py --check` → 退出 0（三份一致）；`MANIFEST.sha256` **18863 条**（含 `tests/` 与 `frontend/e2e/`；dist 指纹 `8cdc433a…`）。
 - `verify_offline --no-smoke` → **PASS=9 WARN=1 FAIL=0 SKIP=1**（唯一 WARN：enginepack 离线包未构建）；日志 `.trae/documents/test_reports/review_20261129/verify_offline_final.log`。
-- `pytest tests/ -q --ignore=tests/e2e` → **961 passed, 2 skipped**。
-- `cd frontend; npm run typecheck` → 0 错；`npx vitest run` → **45 文件 / 339 用例**；`npx playwright test` → **24 passed / 5 skipped**（skip = #55 真实契约冒烟 opt-in）。
+- `pytest tests/ -q --ignore=tests/e2e` → **981 passed, 2 skipped**。
+- `cd frontend; npm run typecheck` → 0 错；`npx vitest run` → **47 文件 / 350 用例**；`npx playwright test` → **24 passed / 5 skipped**（skip = #55 真实契约冒烟 opt-in）。
 - `node desktop/scripts/test-updater.js` → 68 断言 0 失败；`node desktop/scripts/test-main-wiring.js` → 70 断言 0 失败。
 - 前端三重闸证据：`frontend_gate_20261129_114500/`（P-3）、`frontend_gate_20261129_121900/`（P-4）、`frontend_gate_20261129_124500/`（最终态，含 `test1/test2/test3/summary` 四文件）。
 

@@ -135,6 +135,7 @@ binding_rules:
 - 本次将 `workstation-config.schema.json` 与 `voicews_protocols.pyi` 升至 **1.1.0（MINOR，只增不改）**；新增 `svc` / `voice_library` / `desktop` / `updater` / `enginepack` 段与 4 个新签名，旧字段与旧签名保留。后续因 `enginepack.require_signature`（默认 true）将 config 追加升至 **1.2.0**。
 - `contracts/README.md` 为 2026-07-24 原始 5 契约的**冻结说明（历史）**，不是最新清单；当前 11 契约 + README 的权威清单以本节为准。
 - **既有 6 份冻结契约不得修改**；任何契约变更走 s0601，并同步下游 Mock、前端类型与测试。
+- **2026-11-29 版本更新（本节权威，冲突以上述末条为准）**：`command-protocol.schema.json` **1.4.1**（PATCH：补登 arrange_track 的 `CHORD_UNSUPPORTED` 与 `arrange_*_limit` 载荷）；`enginepack-lock.schema.json` **1.1.0**（MINOR：`files[].path` 收紧为 `payload/*` 或 `pack.meta.json`，禁止 `..`）；`audio-project.schema.json` **1.1.0**（MINOR：新增可选 `revision` 作为乐观并发令牌，PUT 支持 `If-Match` → 412）。三份均走 s0601，四字段注记见 `contracts/README.md`。
 
 ### 7.5 工具面
 
@@ -238,3 +239,19 @@ binding_rules:
 - **仍属未实跑**：`--accompany` 伴奏混合、`timbre_shifter`（死配置，全仓无代码读取）、fp16 响度/削顶主观核验、`sovits_svc`（外部引擎目录不存在）。
 - **GN-004 登记的可观察项（未修）**：成功推理不写 `logs/svc/*.log`（`seedvc` 有、`yingmusic` 无，事后无法回查命令/RTF/GPU）；`_config_path` 硬编码 `configs/YingMusic-SVC.yml` 未走配置；产物为 32-bit float wav（同 seedvc）；`outputs/` 失败残留无 TTL 清理。
 - **证据**：`.trae/documents/20261129_模块2_YingMusic引擎安装与验证.md`（§2.3 源码实读表、§2.4 依赖收窄、§2.5 适配器实修、第五章结果）。
+
+## 十六、变更注记（2026-11-29，全项目审查问题修复收口）
+
+> 本节记录 `docs/项目审查报告-20261128.md` 的 P0/P1 修复后的边界；与上文冲突处以本节为准。逐条判定见 `.trae/documents/20261129_模块0_审查问题修复复核.md`。
+
+- **安全边界（新增/收紧）**：
+  - `workstation/main.py` 的 `local_only_guard`：`Host` 非白名单（回环 / 绑定地址 / CORS 来源主机名 / `CXO_VWS_ALLOWED_HOSTS`）→ **400**，不进路由；`Origin` 非「与本次请求同源」且不在 `cors_origins` → **403**；写方法缺 token **只记录不阻断**（人类裁决 C，`_MISSING_TOKEN_LOG_CAP=512` 去重）。
+  - SVC 推理入口（`api/svc.py` + `protocols/tool_registry.py`）统一注入 `allowed_audio_root`（`data/` 根）并对 `audio_path`/`reference_audio_path` fail-closed 校验（`SVC_AUDIO_PATH_INVALID`）；CXFC `duet_submit` 与 REST 共用 `security_utils.resolve_input_audio_path`。
+  - 草稿读/写/删共用同一 id 断言（`^[0-9a-f]{32}$` + realpath 包含），非法 id 表现为「不存在」且不触盘；`/api/voice-refs/import` 移入 `asyncio.to_thread`。
+- **契约**：`command-protocol` 1.4.1 / `enginepack-lock` 1.1.0 / `audio-project` 1.1.0（见 §7.4 末条）；`public/` 与 `.trae/rules/` 零改动。
+- **新增能力**：`GET /api/music/tasks`（最近任务列表，字段与 `{song_id}` 详情同源）；`/api/audio-files` 增播放侧类别 `voice_refs`（A/B 产物可播，默认聚合**不含**该类以保持 13#5 口径）；音频工程乐观并发（`revision` + `ETag` + `If-Match` + 412 `PROJECT_CONFLICT`）。
+- **前端边界**：`App.tsx` 错误边界兜渲染异常；时间线保存单飞 + 引用比对 + 撤销栈（深度 10）+ 切工程/关页保护；冲突三态裁决（保留本地 / 二次确认加载远端 / 强制覆盖）；谱面锚点统一为**全局绝对拍位**、命中为二维（dx/dy），拖动仅纵向超阈值才改音高；Mock 支持草稿导出二进制与命令语义对齐。
+- **桌面**：启动时接 `recoverInterruptedApply`（`appDir` 与 Updater 同源）；更新器 `configPath` 走用户配置；`open-dir` 调 `shell.openPath`；状态页「检查更新/下载」并把 `reason`/`code` 原样渲染；公钥顺序 env → `resources/update-pubkey.pem` → config；数据根恢复只广播不自动跳转。
+- **交付门禁**：`MANIFEST.sha256` 覆盖 `workstation/ contracts/ deploy/ desktop/ frontend/src/ frontend/e2e/ tests/ tools/ vendor/ frontend/dist`（**18859 条**）；提交前必须 `tools/build_offline_manifest.py --check` 退出 0（只校验三份清单是否过期，不等价于 `verify_offline` 全量）。
+- **未实跑（不得记 PASS）**：NSSM 真实安装/非特权账户 ACL、Docker 非 root 运行（daemon 不可用）、双标签页真实并发保存、A/B 真实播放、VexFlow 附点/读屏视觉、真实 `MediaRecorder.onerror`；P2/P3 约 290 条整体未开工。
+- **证据**：`.trae/documents/20261129_模块*.md`（逐批变更）、`.trae/documents/test_reports/frontend_gate_20261129_*/`（三重闸）、`.trae/documents/test_reports/review_20261129/verify_offline_final.log`。

@@ -23,6 +23,7 @@ import json
 import os
 import sys
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -124,6 +125,7 @@ async def music_client(tmp_path, monkeypatch):
 
     # 草稿注册表隔离（与 test_draft_registry 同构）：清空内存 + drafts_dir → tmp_path
     dr._REGISTRY.clear()
+    dr._EXPIRED_NOTICES.clear()  # 14#B-1：清扫通知队列同隔离
     monkeypatch.setattr(dr, "_drafts_dir_abs", lambda: str(tmp_path / "drafts"))
 
     app = create_app()
@@ -133,6 +135,7 @@ async def music_client(tmp_path, monkeypatch):
 
     # teardown：清理草稿注册表（monkeypatch 自动恢复 _drafts_dir_abs）
     dr._REGISTRY.clear()
+    dr._EXPIRED_NOTICES.clear()
 
 
 async def _poll_task(client: AsyncClient, song_id: str, timeout: float = 15.0) -> dict:
@@ -613,6 +616,46 @@ class TestDraftsApi:
         assert len(items) == 2
         for item in items:
             assert {"draft_id", "title", "version", "updated_at"} <= set(item.keys())
+
+    @pytest.mark.asyncio
+    async def test_list_drafts_with_expired_notices(self, music_client):
+        """14#B-1：?with_expired=true 返回 {drafts, expired}；取走即清；默认仍为数组。
+
+        过期删除由 TTL 清扫产生（用户 DELETE 不产生通知，另有用例覆盖）。
+        """
+        client, _ = music_client
+        draft_id = (await client.post("/api/music/drafts", json={})).json()["draft_id"]
+        dr._EXPIRED_NOTICES.clear()
+        # 把草稿拨到 10 天前，再按 7 天 TTL 清扫（与启动 lifespan 同一条路径）
+        dr._REGISTRY[draft_id]["updated_at"] = (
+            datetime.now().astimezone() - timedelta(days=10)
+        ).isoformat(timespec="seconds")
+        assert dr.sweep_expired_drafts(7) == 1
+
+        resp = await client.get("/api/music/drafts", params={"with_expired": "true"})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["drafts"] == []  # 已被清扫
+        assert [n["draft_id"] for n in body["expired"]] == [draft_id]
+        assert body["expired"][0]["reason"] == "expired"
+
+        # 取走即清：第二次请求不再重复提示
+        again = (await client.get("/api/music/drafts", params={"with_expired": "true"})).json()
+        assert again["expired"] == []
+
+        # 默认形态不变（旧客户端按数组消费）
+        default_body = (await client.get("/api/music/drafts")).json()
+        assert isinstance(default_body, list)
+
+    @pytest.mark.asyncio
+    async def test_delete_draft_does_not_create_expired_notice(self, music_client):
+        """14#B-1：用户主动 DELETE 草稿不进过期通知队列（只有后台清扫才提示）"""
+        client, _ = music_client
+        draft_id = (await client.post("/api/music/drafts", json={})).json()["draft_id"]
+        dr._EXPIRED_NOTICES.clear()
+        assert (await client.delete(f"/api/music/drafts/{draft_id}")).status_code == 200
+        body = (await client.get("/api/music/drafts", params={"with_expired": "true"})).json()
+        assert body["expired"] == []
 
     @pytest.mark.asyncio
     async def test_get_draft_snapshot(self, music_client):

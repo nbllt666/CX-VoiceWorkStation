@@ -424,6 +424,23 @@ async def test_waveform_blocks_path_traversal(client):
     assert "越出" in body["error"]
 
 
+def test_upload_extensions_single_source_of_truth():
+    """13#4：上传扩展名白名单必须直接引用 services/uploads 的集合对象。
+
+    用**身份断言**（``is``）而不是等值断言：等值断言对「复制一份字面量」无能为力
+    （副本值相同照样通过），这正是本次收敛要防的回退。
+    """
+    from workstation.api import audio_uploads
+    from workstation.services import uploads
+
+    # 协议层与 REST 上传端点共用同一个 frozenset 对象，无第二份字面量
+    assert tool_registry._UPLOAD_EXTENSIONS is uploads.DECODABLE_AUDIO_SUFFIXES  # noqa: SLF001
+    assert audio_uploads._ALLOWED_EXTENSIONS is uploads.DECODABLE_AUDIO_SUFFIXES  # noqa: SLF001
+    # 集合语义：可解码子集，且是全部可接收格式的子集（不得比工程导入更宽）
+    assert tool_registry._UPLOAD_EXTENSIONS <= uploads.SUPPORTED_AUDIO_SUFFIXES  # noqa: SLF001
+    assert tool_registry._UPLOAD_EXTENSIONS == {".wav", ".mp3", ".flac", ".ogg", ".m4a"}  # noqa: SLF001
+
+
 def test_audio_catalog_parity_with_api_layer(tmp_path, monkeypatch):
     """13#5：协议层自持的音频目录/列表口径必须与 api.protocol_status 一致。
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-29T13:55:24+08:00",
+  "generated_at": "2026-11-29T23:12:50+08:00",
   "cache_dir": "vendor/npm-cache",
   "populate_command": "npm --prefix frontend ci --cache vendor/npm-cache --prefer-offline",
   "offline_install_command": "npm --prefix frontend ci --offline --cache vendor/npm-cache",

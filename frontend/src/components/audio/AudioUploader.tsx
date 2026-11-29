@@ -9,8 +9,33 @@ import { useI18n } from '@/i18n'
 import { formatBytes } from './audioFileModel'
 import { cn } from '@/lib/cn'
 
-export const AUDIO_EXTENSIONS = ['.wav', '.mp3', '.flac', '.ogg', '.m4a'] as const
-export const AUDIO_ACCEPT = AUDIO_EXTENSIONS.join(',')
+/**
+ * 前端音频扩展名的**唯一真相源**（13#4）。
+ *
+ * 与后端 `workstation/services/uploads.py` 的两组集合一一对应：
+ * - `DECODABLE_AUDIO_EXTENSIONS` ↔ `DECODABLE_AUDIO_SUFFIXES`：可直接送推理/播放的容器，
+ *   即 `/api/audio-uploads` 收的那一组（用户上传入口）；
+ * - `SUPPORTED_AUDIO_EXTENSIONS` ↔ `SUPPORTED_AUDIO_SUFFIXES`：后端全部可接收（工程素材
+ *   导入 `/api/projects/{id}/assets` 收全集，webm/opus 等由 ffmpeg 转码）。
+ *
+ * 其它模块（时间线导入等）必须从这里引用，**禁止**再各写一份扩展名字面量。
+ */
+export const DECODABLE_AUDIO_EXTENSIONS = ['.wav', '.mp3', '.flac', '.ogg', '.m4a'] as const
+export const SUPPORTED_AUDIO_EXTENSIONS = [
+  '.wav',
+  '.mp3',
+  '.flac',
+  '.ogg',
+  '.m4a',
+  '.webm',
+  '.opus',
+  '.oga',
+  '.aac',
+] as const
+/** 兼容旧名：上传入口（翻唱/A-B/音色库）使用的可解码子集。 */
+export const AUDIO_EXTENSIONS = DECODABLE_AUDIO_EXTENSIONS
+export const AUDIO_ACCEPT = DECODABLE_AUDIO_EXTENSIONS.join(',')
+export const SUPPORTED_AUDIO_ACCEPT = SUPPORTED_AUDIO_EXTENSIONS.join(',')
 export const MAX_AUDIO_BYTES = 50 * 1024 * 1024
 
 export type AudioValidationReason = 'extension' | 'size' | 'empty'

@@ -10,9 +10,13 @@ const DESKTOP_DIR = path.resolve(__dirname, '..');
 const PROJECT_ROOT = path.resolve(DESKTOP_DIR, '..');
 const ELECTRON_PATH = require('electron') as unknown as string;
 
-// 桌面壳在启动时（打包态锚定逻辑 / 后端配置补全）可能写入仓库根 config.json；
-// 每个用例使用临时数据根启动，结束后必须恢复原状，避免污染后续 pytest 与本地配置。
-const REPO_CONFIG = path.join(PROJECT_ROOT, 'config.json');
+// 10#9：桌面壳/后端启动路径可能读写用户配置文件。本 E2E **不再读写仓库根 config.json**
+// 的「用户配置」语义，而是把 `CXO_VWS_CONFIG_PATH` 指向 test-results/ 下的临时副本；
+// 端口范围、数据根、重启参数全部由环境变量显式给出，测试结果不随开发机本地配置漂移。
+// 注意（GN-004 F9）：`desktop/lib/config.js:82` 仍以**只读**方式读取仓库根 config.json
+// 作为桌面段覆盖，那是既有只读行为，本 E2E 不改写它。
+const TEMP_CONFIG_DIR = path.join(DESKTOP_DIR, 'test-results', 'e2e-config');
+const TEMP_CONFIG_PATH = path.join(TEMP_CONFIG_DIR, 'config.json');
 
 // 全部用例的文本证据落盘（与 npx playwright test 的终端输出互为补充）。
 const EVIDENCE_LOG = process.env.CXO_VWS_E2E_LOG
@@ -64,7 +68,7 @@ interface DesktopState {
 interface Launched {
   app: ElectronApplication;
   home: string;
-  configBackup: string | null;
+  configPath: string;
   env: Record<string, string>;
 }
 
@@ -95,15 +99,24 @@ function rangeText(range: PortRange): string {
   return `${range[0]}-${range[1]}`;
 }
 
-function restoreRepoConfig(backup: string | null): void {
+/**
+ * 10#9：生成一次性「用户配置副本」（内容为空对象）。
+ *
+ * 刻意不读取仓库根 `config.json`：测试只依赖 `config.default.json` + 环境变量，
+ * 否则开发机上的 `%APPDATA%` 类路径（data/engines/voice_refs 重定向）会渗入断言。
+ * 桌面壳/后端若有写入，也只落在 test-results/ 这个已被忽略的目录里。
+ */
+function writeTempConfig(): string {
+  fs.mkdirSync(TEMP_CONFIG_DIR, { recursive: true });
+  fs.writeFileSync(TEMP_CONFIG_PATH, '{}\n', 'utf8');
+  return TEMP_CONFIG_PATH;
+}
+
+function removeTempConfig(): void {
   try {
-    if (backup === null) {
-      fs.rmSync(REPO_CONFIG, { force: true });
-    } else {
-      fs.writeFileSync(REPO_CONFIG, backup, 'utf8');
-    }
+    fs.rmSync(TEMP_CONFIG_DIR, { recursive: true, force: true });
   } catch (_error) {
-    // 恢复失败不得覆盖原始测试结论，由 afterAll 兜底
+    // 清理失败不影响断言结论；路径位于已忽略的 test-results/
   }
 }
 
@@ -112,11 +125,13 @@ async function launchDesktop(
   extraEnv: Record<string, string> = {},
 ): Promise<Launched> {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cxvws-desktop-'));
-  const configBackup = fs.existsSync(REPO_CONFIG) ? fs.readFileSync(REPO_CONFIG, 'utf8') : null;
   const env: Record<string, string> = {
     ...sanitizedEnv(),
     CXO_VWS_DESKTOP_HOME: home,
     CXO_VWS_DATA_ROOT: path.join(home, 'data'),
+    // 10#9：后端用户配置重定向到临时副本（正式名 + 兼容名同时注入）
+    CXO_VWS_CONFIG_PATH: TEMP_CONFIG_PATH,
+    CXO_VWS_USER_CONFIG: TEMP_CONFIG_PATH,
     CXO_VWS_DESKTOP_PORTS: rangeText(ports),
     CXO_VWS_DESKTOP_SKIP_SETUP: '1',
     ...extraEnv,
@@ -127,8 +142,8 @@ async function launchDesktop(
     env,
     timeout: 60000,
   });
-  evidence(`launch electron ports=${rangeText(ports)} home=${home}`);
-  return { app, home, configBackup, env };
+  evidence(`launch electron ports=${rangeText(ports)} home=${home} userConfig=${TEMP_CONFIG_PATH}`);
+  return { app, home, configPath: TEMP_CONFIG_PATH, env };
 }
 
 async function closeDesktop(launched: Launched): Promise<void> {
@@ -137,7 +152,6 @@ async function closeDesktop(launched: Launched): Promise<void> {
   } catch (_error) {
     // 应用可能已退出
   }
-  restoreRepoConfig(launched.configBackup);
   try {
     fs.rmSync(launched.home, { recursive: true, force: true });
   } catch (_error) {
@@ -317,6 +331,12 @@ function killProcessTree(pid: number): void {
   }
 }
 
+test.beforeAll(() => {
+  // 10#9：一次性创建临时用户配置副本（不读仓库根 config.json）
+  const created = writeTempConfig();
+  evidence(`beforeAll userConfig=${created}（仓库根 config.json 不参与本 E2E 读写）`);
+});
+
 test.afterAll(() => {
   // 兜底清理：任何落在测试端口范围内的 uvicorn 残留
   for (const range of ALL_RANGES) {
@@ -326,6 +346,9 @@ test.afterAll(() => {
   }
   const leftover = ALL_RANGES.flatMap((range) => findBackendPidsInRange(range));
   evidence(`afterAll leftover uvicorn in test ranges: ${leftover.length === 0 ? 'none' : leftover.join(',')}`);
+  // 10#9：删除临时用户配置副本（仓库根 config.json 全程未被触碰）
+  removeTempConfig();
+  evidence(`afterAll temp userConfig removed=${!fs.existsSync(TEMP_CONFIG_PATH)}`);
 });
 
 /**

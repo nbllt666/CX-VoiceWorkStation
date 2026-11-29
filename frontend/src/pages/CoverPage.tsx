@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { AudioWaveform, CheckCircle2, Sparkles, TriangleAlert } from 'lucide-react'
-import { coverApi } from '@/api/cover'
+import { coverApi, isAcceptedAnalyze } from '@/api/cover'
+import type { CoverAnalyzeStage, CoverAnalyzeTask } from '@/api/cover'
 import { svcApi } from '@/api/svc'
 import {
   useCoverStatusQuery,
@@ -9,7 +10,12 @@ import {
   useSvcEnginesQuery,
   useSvcModelsQuery,
 } from '@/api/queries'
-import type { AudioUploadResult, ModelProfile, VoiceProfile } from '@/api/types'
+import type {
+  AudioUploadResult,
+  CoverAnalysisResult,
+  ModelProfile,
+  VoiceProfile,
+} from '@/api/types'
 import { Button, Empty, Input, Loading, Panel } from '@/components/ui'
 import { AudioUploader } from '@/components/audio/AudioUploader'
 import { WaveformPlayer } from '@/components/audio/WaveformPlayer'
@@ -18,8 +24,28 @@ import { VoiceRefSelect } from '@/components/svc/VoiceRefSelect'
 import type { VoiceRefChoice } from '@/components/svc/VoiceRefSelect'
 import { describeApiError } from '@/components/common/describeApiError'
 import { useI18n } from '@/i18n'
+import type { TranslationKey } from '@/i18n'
 import { cn } from '@/lib/cn'
 import { PageShell } from './PageShell'
+
+/** 分析交互状态机：idle → submitting → running → success | failed | cancelled。 */
+type AnalyzePhase = 'idle' | 'submitting' | 'running' | 'success' | 'failed' | 'cancelled'
+
+/** 轮询间隔与退避（真实边界进度由后端上报，前端只决定多久问一次）。 */
+const POLL_INTERVAL_MS = 1_000
+const POLL_MAX_BACKOFF_MS = 8_000
+const POLL_MAX_FAILURES = 5
+
+/** 阶段文案键（与后端 stage 枚举一一对应）。 */
+const STAGE_LABEL_KEYS: Record<CoverAnalyzeStage, TranslationKey> = {
+  validating: 'cover.stage.validating',
+  separating: 'cover.stage.separating',
+  analyzing: 'cover.stage.analyzing',
+  advising: 'cover.stage.advising',
+  done: 'cover.stage.done',
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 function profileName(profile: ModelProfile): string {
   if (profile.model_name) return profile.model_name
@@ -81,20 +107,117 @@ export function CoverPage() {
   const trained = !zeroShot
   const selectedInferModel = models.find((model) => model.name === inferModel)
 
-  const analyzeMutation = useMutation({
-    mutationFn: () => {
-      if (!audio) throw new Error(t('cover.needAudio'))
-      return coverApi.analyze({
+  // --- 音域分析：异步任务态（提交 → 轮询 → 终态），同步结果作为回退 ---------------
+  const [analysis, setAnalysis] = useState<CoverAnalysisResult | null>(null)
+  const [analyzePhase, setAnalyzePhase] = useState<AnalyzePhase>('idle')
+  const [analyzeTask, setAnalyzeTask] = useState<CoverAnalyzeTask | null>(null)
+  const [analyzeError, setAnalyzeError] = useState<unknown>(null)
+  // runToken 递增即作废在途轮询（重新提交 / 取消 / 换音频时都不得被旧响应改写）
+  const runTokenRef = useRef(0)
+
+  function resetAnalysis() {
+    runTokenRef.current += 1
+    setAnalysis(null)
+    setAnalyzeTask(null)
+    setAnalyzeError(null)
+    setAnalyzePhase('idle')
+  }
+
+  function applyAnalysis(result: CoverAnalysisResult) {
+    setAnalysis(result)
+    setAnalyzePhase('success')
+    if (typeof result.recommended_transpose === 'number') {
+      setTranspose(result.recommended_transpose)
+    }
+  }
+
+  async function pollAnalyzeTask(taskId: string, token: number) {
+    let delay = POLL_INTERVAL_MS
+    let failures = 0
+    // 先立即问一次（提交后任务通常已在 queued/running），失败按指数退避重试
+    while (runTokenRef.current === token) {
+      try {
+        const task = await coverApi.analyzeTask(taskId)
+        if (runTokenRef.current !== token) return
+        failures = 0
+        delay = POLL_INTERVAL_MS
+        setAnalyzeTask(task)
+        if (task.status === 'success' && task.result) {
+          applyAnalysis(task.result)
+          return
+        }
+        if (task.status === 'failed') {
+          setAnalyzePhase('failed')
+          setAnalyzeError(new Error(task.error || t('cover.analysisFailed')))
+          return
+        }
+        if (task.status === 'cancelled') {
+          setAnalyzePhase('cancelled')
+          return
+        }
+      } catch (error) {
+        if (runTokenRef.current !== token) return
+        failures += 1
+        if (failures >= POLL_MAX_FAILURES) {
+          setAnalyzePhase('failed')
+          setAnalyzeError(error)
+          return
+        }
+        delay = Math.min(delay * 2, POLL_MAX_BACKOFF_MS)
+      }
+      await sleep(delay)
+    }
+  }
+
+  async function startAnalysis() {
+    if (!audio) return
+    const token = runTokenRef.current + 1
+    runTokenRef.current = token
+    setAnalysis(null)
+    setAnalyzeTask(null)
+    setAnalyzeError(null)
+    setAnalyzePhase('submitting')
+    try {
+      const started = await coverApi.analyzeStart({
         audio_path: audio.audio_path,
         model_name: analysisModel || null,
       })
-    },
-    onSuccess: (result) => {
-      if (typeof result.recommended_transpose === 'number') {
-        setTranspose(result.recommended_transpose)
+      if (runTokenRef.current !== token) return
+      if (!isAcceptedAnalyze(started)) {
+        // 回退：后端未支持 ?async=1（或 Mock 忽略 query）→ 直接按同步结果渲染
+        applyAnalysis(started)
+        return
       }
-    },
-  })
+      setAnalyzePhase('running')
+      await pollAnalyzeTask(started.task_id, token)
+    } catch (error) {
+      if (runTokenRef.current !== token) return
+      setAnalyzePhase('failed')
+      setAnalyzeError(error)
+    }
+  }
+
+  async function cancelAnalysis() {
+    const taskId = analyzeTask?.task_id
+    runTokenRef.current += 1 // 先停轮询，避免取消应答与轮询应答互相覆盖
+    if (!taskId) {
+      setAnalyzePhase('cancelled')
+      return
+    }
+    try {
+      const task = await coverApi.cancelAnalyze(taskId)
+      setAnalyzeTask(task)
+      setAnalyzePhase('cancelled')
+    } catch (error) {
+      setAnalyzePhase('failed')
+      setAnalyzeError(error)
+    }
+  }
+
+  const analyzeBusy = analyzePhase === 'submitting' || analyzePhase === 'running'
+  // 进度只显示后端上报的真实边界值；未知任务（同步回退）不显示进度条
+  const analyzeProgress = analyzeTask?.progress ?? 0
+  const analyzeStage = analyzeTask?.stage ?? 'validating'
 
   const inferMutation = useMutation({
     mutationFn: () => {
@@ -115,7 +238,6 @@ export function CoverPage() {
     },
   })
 
-  const analysis = analyzeMutation.data
   const inferResult = inferMutation.data
   const separationReady = coverStatus.data?.separation_ready
 
@@ -164,7 +286,7 @@ export function CoverPage() {
             <AudioUploader
               onUploaded={(result) => {
                 setAudio(result)
-                analyzeMutation.reset()
+                resetAnalysis()
                 inferMutation.reset()
               }}
             />
@@ -192,24 +314,63 @@ export function CoverPage() {
                 <Button
                   size="md"
                   variant="primary"
-                  loading={analyzeMutation.isPending}
-                  disabled={!audio}
+                  loading={analyzeBusy}
+                  disabled={!audio || analyzeBusy}
                   iconLeft={<AudioWaveform className="h-4 w-4" aria-hidden="true" />}
-                  onClick={() => analyzeMutation.mutate()}
+                  onClick={() => void startAnalysis()}
                   title={!audio ? t('cover.needAudio') : undefined}
                 >
-                  {analyzeMutation.isPending ? t('cover.analyzing') : t('cover.analyze')}
+                  {analyzeBusy ? t('cover.analyzing') : t('cover.analyze')}
                 </Button>
               </div>
             </div>
 
-            {analyzeMutation.isError ? (
+            {analyzePhase === 'running' && analyzeTask ? (
+              <div className="flex flex-col gap-1.5 rounded-md border border-border bg-surface-2/40 p-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-fg" data-testid="cover-analyze-stage">
+                    {t('cover.analyzeStage')}: {t(STAGE_LABEL_KEYS[analyzeStage])}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] text-muted">{analyzeProgress}%</span>
+                    <Button size="sm" variant="ghost" onClick={() => void cancelAnalysis()}>
+                      {t('cover.cancelAnalyze')}
+                    </Button>
+                  </div>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-label={t('cover.analyzeProgress')}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={analyzeProgress}
+                  className="h-1.5 w-full overflow-hidden rounded bg-border"
+                >
+                  <div
+                    className="h-full bg-accent transition-all"
+                    style={{ width: `${analyzeProgress}%` }}
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            {analyzePhase === 'cancelled' ? (
+              <p
+                role="status"
+                data-testid="cover-analyze-cancelled"
+                className="break-words rounded-md border border-border bg-surface px-2.5 py-1.5 text-[11px] text-muted"
+              >
+                {t('cover.analysisCancelled')}
+              </p>
+            ) : null}
+
+            {analyzePhase === 'failed' ? (
               <p
                 role="alert"
                 className="break-words rounded-md border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[11px] text-danger"
               >
                 {t('cover.analysisFailed')}:{' '}
-                {describeApiError(analyzeMutation.error, t('common.error'))}
+                {describeApiError(analyzeError, t('common.error'))}
               </p>
             ) : null}
 
@@ -274,9 +435,9 @@ export function CoverPage() {
                   <p className="text-[10px] text-muted">{t('cover.profileUnavailableShort')}</p>
                 ) : null}
               </div>
-            ) : (
+            ) : analyzePhase === 'idle' ? (
               <p className="text-[10px] leading-4 text-muted">{t('cover.pipelineHint')}</p>
-            )}
+            ) : null}
           </div>
         </Panel>
 
