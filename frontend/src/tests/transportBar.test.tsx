@@ -16,6 +16,8 @@ function makeTransport(overrides: Partial<TransportState> = {}): TransportState 
     bpm: 120,
     follow: true,
     error: null,
+    getBeat: () => 1.25,
+    subscribeBeat: () => () => undefined,
     play: vi.fn(),
     pause: vi.fn(),
     stop: vi.fn(),

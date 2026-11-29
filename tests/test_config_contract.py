@@ -100,6 +100,38 @@ def test_new_sections_voice_library_desktop_updater_enginepack():
     assert s.enginepack.allow_diff is True
 
 
+def test_music_config_field_set_matches_contract():
+    """#25：MusicConfig 字段集 == music-config.schema.json properties；新增字段默认值逐字对齐。"""
+    import json
+    from dataclasses import fields
+
+    from workstation.config import MusicConfig
+    from workstation.contracts import contract_path
+    from workstation.music import draft_registry
+
+    schema = json.loads(Path(contract_path("music-config.schema.json")).read_text(encoding="utf-8"))
+    properties = schema["properties"]
+    assert {f.name for f in fields(MusicConfig)} == set(properties)
+
+    reset_settings_cache()
+    s = get_settings()
+    root = Path(__file__).resolve().parent.parent
+    assert Path(s.music.drafts_dir) == root / properties["drafts_dir"]["default"]
+    assert s.music.draft_ttl_days == properties["draft_ttl_days"]["default"]
+    assert s.music.undo_stack_limit == properties["undo_stack_limit"]["default"]
+    assert s.music.default_vocal_gain == properties["default_vocal_gain"]["default"]
+    assert s.music.default_accompaniment_gain == properties["default_accompaniment_gain"]["default"]
+    assert isinstance(s.music.draft_ttl_days, int)
+    assert isinstance(s.music.undo_stack_limit, int)
+    assert isinstance(s.music.default_vocal_gain, float)
+    assert isinstance(s.music.default_accompaniment_gain, float)
+
+    # 配置层真正驱动 draft_registry（不再只靠模块内常量兜底）
+    assert draft_registry._ttl_days() == properties["draft_ttl_days"]["default"]  # noqa: SLF001
+    assert draft_registry._undo_limit() == properties["undo_stack_limit"]["default"]  # noqa: SLF001
+    assert Path(draft_registry._drafts_dir_abs()) == root / properties["drafts_dir"]["default"]  # noqa: SLF001
+
+
 def test_env_override_applies(monkeypatch):
     reset_settings_cache()
     monkeypatch.setenv("CXO_VWS_MCP_TOOL_SCOPE", "core")

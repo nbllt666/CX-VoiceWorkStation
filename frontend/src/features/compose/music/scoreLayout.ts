@@ -176,7 +176,13 @@ export function buildScoreRows(
   return rows
 }
 
-/** 点击 x → 拍位（按 0.25 拍吸附；返回值限制在行范围内） */
+/**
+ * 点击 x → 拍位（按 0.25 拍吸附；返回值限制在行范围内）
+ *
+ * @deprecated 生产代码请用 `features/compose/staffLayout.ts` 的 `beatToX` / `xToBeatWithTicks`
+ * （按 VexFlow 实际排版锚点换算）。本函数是线性拍位近似，仅供 scoreLayout 自身的测试与
+ * 历史调用面保留（GN-004 F5）。
+ */
 export function beatAtX(
   x: number,
   left: number,
@@ -191,14 +197,22 @@ export function beatAtX(
   return clamp(snapped, row.start, row.end)
 }
 
-/** 拍位 → 行内 x（用于播放指针 / 命中目标定位） */
+/**
+ * 拍位 → 行内 x（用于播放指针 / 命中目标定位）
+ *
+ * @deprecated 生产代码请用 `staffLayout.ts` 的 `beatToX`（GN-004 F5）。
+ */
 export function xForBeat(beat: number, left: number, width: number, row: ScoreRow): number {
   if (row.beats <= 0) return left
   const fraction = clamp((beat - row.start) / row.beats, 0, 1)
   return left + fraction * width
 }
 
-/** 点击 y → 音高（top/height 为某条谱线区域；默认 C3–C6） */
+/**
+ * 点击 y → 音高（top/height 为某条谱线区域；默认 C3–C6）
+ *
+ * @deprecated 生产代码请用 `staffLayout.ts` 的 `pitchForY`（GN-004 F5）。
+ */
 export function pitchFromY(
   y: number,
   top: number,

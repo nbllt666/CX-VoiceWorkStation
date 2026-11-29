@@ -1,10 +1,12 @@
-# CX-O VoiceWorkStation Windows 服务安装脚本
+﻿# CX-O VoiceWorkStation Windows 服务安装脚本
 # change-id: 服务态分发（Task 7）
 #
 # 用法（管理员 PowerShell）：
 #   .\deploy\windows\install-service.ps1 install
 #   .\deploy\windows\install-service.ps1 install -Root "D:\CX-VoiceWorkStation" -Port 8200
 #   .\deploy\windows\install-service.ps1 install -PythonPath "C:\Python311\python.exe"
+#   .\deploy\windows\install-service.ps1 install -ServiceAccount "NT AUTHORITY\LocalService"
+#   .\deploy\windows\install-service.ps1 install -ServiceAccount "DOMAIN\svc-cxvws" -ServiceAccountPassword "..."
 #   .\deploy\windows\install-service.ps1 start | stop | status | uninstall
 #
 # 说明：
@@ -14,6 +16,17 @@
 #     → PATH 中的 python.exe。
 #   - 服务以单 worker 运行（MCP 会话/草稿注册表/诊断环为进程内状态），默认仅绑定 127.0.0.1。
 #   - 引擎与权重不随安装包分发：放到 <Root>\engines，或启动前设置 CXO_VWS_ENGINE_ROOT。
+#   - **服务账户（12#P1-6）**：默认 `NT AUTHORITY\NetworkService`（最小权限内置账户，非 LocalSystem），
+#     可用 -ServiceAccount 覆盖（内置账户无需密码；自定义用户必须同时给 -ServiceAccountPassword）。
+#     安装前脚本会对以下目录授予该账户 Modify（OI/CI 继承，icacls 幂等）：
+#       <Root>\logs        写日志（service.out.log / service.err.log 与滚动文件）
+#       <Root>\data        歌谱/草稿/任务/音色库/产物（运行时全部写入点）
+#       <Root>\engines     引擎安装落盘与 engine.json 写入（只读不足以支撑在线安装）
+#     另需：<Root>、<Root>\.venv（或 vendor 运行时）、<Root>\contracts、<Root>\frontend\dist 对该账户**可读**
+#     （默认 Users 组已可读；若 Root 位于某用户目录且已收紧 ACL，请自行授予读取权限）。
+#     注意：自定义用户还需“作为服务登录”权限（secpol.msc → 本地策略 → 用户权限分配）。
+#   - **失败回滚（12#P1-5）**：install 的「注册 → 启动 → 健康检查」包在 try/catch 内，
+#     任一环节失败执行 `nssm remove <svc> confirm` 回滚并返回非 0，不留残余服务名。
 #
 # 退出码：0 成功；2 缺少 NSSM；3 找不到解释器；4 根目录无效；5 操作失败/权限不足。
 
@@ -26,10 +39,22 @@ param(
     [string]$Root = '',
     [string]$PythonPath = '',
     [string]$ServiceName = 'CX-VoiceWorkStation',
-    [int]$Port = 8200
+    [int]$Port = 8200,
+
+    # 12#P1-6：服务运行账户（默认最小权限内置账户，替代 NSSM 默认的 LocalSystem）
+    [string]$ServiceAccount = 'NT AUTHORITY\NetworkService',
+    # 仅自定义用户账户需要（内置账户 LocalSystem/LocalService/NetworkService 留空）
+    [string]$ServiceAccountPassword = ''
 )
 
 $ErrorActionPreference = 'Stop'
+
+# 12#P1-5：注册→启动→健康检查失败时需要回滚，故底层失败改为 throw 由 install 分支捕获；
+# 其余未被捕获的终止错误统一在此映射为既有退出码 5（不改变原有退出码契约）。
+trap {
+    Write-Fail $_.Exception.Message
+    exit 5
+}
 
 function Write-Step {
     param([string]$Message)
@@ -39,6 +64,11 @@ function Write-Step {
 function Write-Fail {
     param([string]$Message)
     Write-Host "[ERROR] $Message" -ForegroundColor Red
+}
+
+function Write-Warn {
+    param([string]$Message)
+    Write-Host "[WARN] $Message" -ForegroundColor Yellow
 }
 
 function Exit-With {
@@ -117,7 +147,36 @@ function Invoke-Nssm {
     param([string]$Nssm, [string[]]$Arguments)
     & $Nssm @Arguments
     if ($LASTEXITCODE -ne 0) {
-        Exit-With 5 ("NSSM 命令失败（退出码 {0}）：nssm {1}" -f $LASTEXITCODE, ($Arguments -join ' '))
+        # 12#P1-5：改为 throw（而非 exit），让 install 分支能捕获并回滚已注册的服务
+        throw ("NSSM 命令失败（退出码 {0}）：nssm {1}" -f $LASTEXITCODE, ($Arguments -join ' '))
+    }
+}
+
+function Grant-DirectoryPermissions {
+    param([string]$Path, [string]$Account)
+    # 12#P1-6：给服务账户授予目录 Modify（OI/CI 继承，可重复执行）；失败只告警不中断，
+    # 因为内置账户名解析依赖本机语言/域环境，icacls 可能返回非 0 但仍已应用继承 ACE。
+    if (-not (Test-Path $Path)) {
+        New-Item -ItemType Directory -Force -Path $Path | Out-Null
+    }
+    # 不重定向 stderr（PS 5.1 下 2>&1 与 ErrorActionPreference=Stop 组合可能把原生命令
+    # 的 stderr 升级为终止错误），失败时用 $LASTEXITCODE 判定并只告警。
+    & icacls $Path /grant "${Account}:(OI)(CI)M" /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warn "目录 ACL 授予失败（服务账户可能无写权限，请手工 icacls）：$Path → $Account"
+    }
+}
+
+function Remove-ServiceInstance {
+    param([string]$Nssm, [string]$Name)
+    # 12#P1-5：回滚已注册的服务（保留数据目录/引擎/日志，便于排查）
+    Write-Step "回滚：移除已注册服务 $Name（数据目录、引擎与日志保留）"
+    & $Nssm remove $Name confirm | Out-Null
+    Start-Sleep -Seconds 1
+    if (Get-ServiceOrNull -Name $Name) {
+        Write-Warn "回滚未完全成功：服务 $Name 仍存在，请手工执行 nssm remove $Name confirm"
+    } else {
+        Write-Step "已回滚：服务 $Name 已移除，可用修正后的参数重试安装。"
     }
 }
 
@@ -141,7 +200,8 @@ function Wait-ForHealth {
             Start-Sleep -Seconds 2
         }
     }
-    Exit-With 5 "服务启动后 ${TimeoutSeconds} 秒内 /health 未就绪；请检查 logs\service.err.log 或事件查看器。"
+    # 12#P1-5：超时改为 throw，交由调用方决定回滚（install）或统一映射退出码 5（start）
+    throw "服务启动后 ${TimeoutSeconds} 秒内 /health 未就绪；请检查 logs\service.err.log 或事件查看器。"
 }
 
 function Show-ManualGuidance {
@@ -187,34 +247,60 @@ switch ($Action) {
             Exit-With 5 "服务已存在：$ServiceName。如需重装请先执行 uninstall。"
         }
         $logsDir = Join-Path $Root 'logs'
-        New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
-        New-Item -ItemType Directory -Force -Path (Join-Path $Root 'data') | Out-Null
-        New-Item -ItemType Directory -Force -Path (Join-Path $Root 'engines') | Out-Null
+        $dataDir = Join-Path $Root 'data'
+        $engineDir = Join-Path $Root 'engines'
+        foreach ($dir in @($logsDir, $dataDir, $engineDir)) {
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        }
 
         Write-Step "使用 NSSM：$nssm"
-        $appArgs = @('-m', 'uvicorn', 'workstation.main:app', '--host', '127.0.0.1', '--port', "$Port", '--workers', '1')
-        Invoke-Nssm -Nssm $nssm -Arguments (@('install', $ServiceName, $python) + $appArgs)
-        Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'AppDirectory', $Root)
-        Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'DisplayName', 'CX-O VoiceWorkStation')
-        Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'Description', '作曲/翻唱CXFC 服务（FastAPI + MCP，单 worker）')
-        Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'Start', 'SERVICE_AUTO_START')
-        Invoke-Nssm -Nssm $nssm -Arguments @(
-            'set', $ServiceName, 'AppEnvironmentExtra',
-            "PYTHONPATH=$Root",
-            "CXO_VWS_DATA_ROOT=$(Join-Path $Root 'data')",
-            "CXO_VWS_ENGINE_ROOT=$(Join-Path $Root 'engines')"
-        )
-        Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'AppStdout', (Join-Path $logsDir 'service.out.log'))
-        Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'AppStderr', (Join-Path $logsDir 'service.err.log'))
-        Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'AppRotateFiles', '1')
-        Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'AppRotateOnline', '1')
-        Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'AppRotateBytes', '10485760')
-        Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'AppTimestampLog', '1')
+        Write-Step "服务账户：$ServiceAccount（最小权限账户，非 LocalSystem）"
+        # 12#P1-6：服务账户必须可写 logs/data/engines（日志、草稿与产物、引擎安装落盘）
+        foreach ($dir in @($logsDir, $dataDir, $engineDir)) {
+            Grant-DirectoryPermissions -Path $dir -Account $ServiceAccount
+        }
 
-        Write-Step "服务已注册：$ServiceName（自动启动，日志：$logsDir\service.out.log）"
-        Start-Service -Name $ServiceName
-        Wait-ForHealth -Port $Port
-        Write-Step "安装完成：http://127.0.0.1:$Port/health"
+        $registered = $false
+        try {
+            $appArgs = @('-m', 'uvicorn', 'workstation.main:app', '--host', '127.0.0.1', '--port', "$Port", '--workers', '1')
+            Invoke-Nssm -Nssm $nssm -Arguments (@('install', $ServiceName, $python) + $appArgs)
+            $registered = $true
+            Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'AppDirectory', $Root)
+            Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'DisplayName', 'CX-O VoiceWorkStation')
+            Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'Description', '作曲/翻唱CXFC 服务（FastAPI + MCP，单 worker）')
+            Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'Start', 'SERVICE_AUTO_START')
+            Invoke-Nssm -Nssm $nssm -Arguments @(
+                'set', $ServiceName, 'AppEnvironmentExtra',
+                "PYTHONPATH=$Root",
+                "CXO_VWS_DATA_ROOT=$dataDir",
+                "CXO_VWS_ENGINE_ROOT=$engineDir"
+            )
+            Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'AppStdout', (Join-Path $logsDir 'service.out.log'))
+            Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'AppStderr', (Join-Path $logsDir 'service.err.log'))
+            Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'AppRotateFiles', '1')
+            Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'AppRotateOnline', '1')
+            Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'AppRotateBytes', '10485760')
+            Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'AppTimestampLog', '1')
+
+            # 12#P1-6：ObjectName —— 内置账户只传账户名，自定义用户需同时传密码
+            if ($ServiceAccountPassword) {
+                Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'ObjectName', $ServiceAccount, $ServiceAccountPassword)
+            } else {
+                Invoke-Nssm -Nssm $nssm -Arguments @('set', $ServiceName, 'ObjectName', $ServiceAccount)
+            }
+
+            Write-Step "服务已注册：$ServiceName（自动启动，账户：$ServiceAccount，日志：$logsDir\service.out.log）"
+            Start-Service -Name $ServiceName
+            Wait-ForHealth -Port $Port
+            Write-Step "安装完成：http://127.0.0.1:$Port/health"
+        } catch {
+            # 12#P1-5：注册成功后的任一失败（设置/启动/健康检查）都回滚，避免残留服务名
+            Write-Fail "服务安装失败：$($_.Exception.Message)"
+            if ($registered) {
+                Remove-ServiceInstance -Nssm $nssm -Name $ServiceName
+            }
+            Exit-With 5 "安装未完成（已回滚注册）。请按上方错误与 $logsDir\service.err.log 修正后重试。"
+        }
     }
     'start' {
         Assert-Administrator

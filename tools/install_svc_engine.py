@@ -157,6 +157,7 @@ def _validate_args(args: argparse.Namespace, emit: _Emitter) -> bool:
 
 
 _PAYLOAD_PREFIX = "payload/"
+_ALLOWED_ROOT_ENTRIES = {"pack.meta.json"}
 _VENV_TIMEOUT = 300
 _PIP_TIMEOUT = 3600
 _DRIVE_PATTERN = re.compile(r"^[A-Za-z]:")
@@ -210,14 +211,24 @@ def _venv_python(venv_dir: Path) -> Path:
 
 
 def _payload_entries(lock: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """lock 中属于安装内容的条目（``payload/`` 前缀，路径已归一校验）。"""
+    """lock 中属于安装内容的条目（``payload/`` 前缀，路径已归一校验）。
+
+    非 ``payload/`` 条目只放行 ``pack.meta.json``（打包器会把它写进 ``files``，
+    见 ``build_enginepack.create_*_stage``）；其余未知根级路径一律整包拒绝——
+    静默跳过会让「lock 声明了但从未被校验/安装」的条目成为盲区，与
+    ``deletions.json`` 的整包拒绝口径不对称。
+    """
     entries: dict[str, dict[str, Any]] = {}
     for item in lock.get("files", []):
         if not isinstance(item, dict):
-            continue
+            raise RuntimeError(f"lock.files 条目格式非法: {item!r}")
         raw = str(item.get("path", ""))
         if not raw.startswith(_PAYLOAD_PREFIX):
-            continue
+            if raw in _ALLOWED_ROOT_ENTRIES:
+                continue
+            raise RuntimeError(
+                f"lock.files 含非 payload/ 路径（仅允许 {sorted(_ALLOWED_ROOT_ENTRIES)}）: {raw!r}"
+            )
         engine_rel = _safe_engine_rel(raw[len(_PAYLOAD_PREFIX) :])
         entries[f"{_PAYLOAD_PREFIX}{engine_rel}"] = item
     return entries

@@ -7,9 +7,19 @@
  * - AudioContext 只在实际播放时创建，避免 jsdom / 测试环境 import 期副作用。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { effectiveGain, fadeAutomationPoints, isTrackAudible, clipDuration } from './model'
+import {
+  effectiveGain,
+  fadeAutomationPoints,
+  fadeGainAt,
+  isTrackAudible,
+  clipDuration,
+  roundSeconds,
+} from './model'
 import { projectAssetUrl } from './api'
-import type { AudioProject, TimelineAsset } from './types'
+import type { AudioProject, TimelineAsset, TimelineClip } from './types'
+
+/** 素材全部解码完成后到实际起播的预滚动（秒）：给调度留余量，不参与对齐计算 */
+export const PLAY_PREROLL_SECONDS = 0.1
 
 export interface ClipPlaybackPlan {
   trackId: string
@@ -95,6 +105,11 @@ export class TimelinePlayer {
   private endTimer: ReturnType<typeof setTimeout> | null = null
   private bufferCache = new Map<string, AudioBuffer>()
   private playingFlag = false
+  /** 尚未自然播完的 source 数（全部归零即视为播放结束） */
+  private pendingSources = 0
+  /** 本轮播放是否已进入结束/停止终态，防止 onEnded 被重复触发 */
+  private ended = true
+  private onEndedCallback: (() => void) | null = null
 
   constructor(deps: TimelinePlayerDeps = {}) {
     this.deps = {
@@ -115,6 +130,8 @@ export class TimelinePlayer {
     const offset = Math.max(0, options.offsetSeconds ?? 0)
     const context = this.deps.createContext()
     this.context = context
+    this.ended = false
+    this.onEndedCallback = options.onEnded ?? null
     await context.resume?.()
 
     const master = context.createGain()
@@ -126,38 +143,52 @@ export class TimelinePlayer {
     this.master = master
     this.analyser = analyser
 
-    const startAt = context.currentTime + 0.05
     const duration = playbackDuration(plans)
 
     try {
-      for (const plan of plans) {
-        const clipEnd = plan.start + plan.duration
-        if (clipEnd <= offset) continue
-        const when = startAt + Math.max(0, plan.start - offset)
-        const intoClip = Math.max(0, offset - plan.start)
-        const bufferOffset = plan.trimIn + intoClip
-        const playDuration = plan.duration - intoClip
-        if (playDuration <= 0) continue
+      // 播放头之后的片段：先在内存里算好每个片段的起播偏移，便于整体预载
+      const playable = plans
+        .map((plan) => {
+          const intoClip = Math.max(0, offset - plan.start)
+          const playDuration = plan.duration - intoClip
+          return { plan, intoClip, playDuration, bufferOffset: plan.trimIn + intoClip }
+        })
+        .filter((item) => item.playDuration > 0 && item.plan.start + item.plan.duration > offset)
 
-        const buffer = await this.loadBufferCached(plan.assetUrl)
+      if (playable.length === 0) throw new Error('播放头之后没有可监听的片段')
+
+      // 先全部解码，再统一取起播基准：串行解码耗时不再让后续片段的 when 落到过去
+      const buffers = await Promise.all(
+        playable.map((item) => this.loadBufferCached(item.plan.assetUrl)),
+      )
+
+      const startAt = context.currentTime + PLAY_PREROLL_SECONDS
+
+      playable.forEach((item, index) => {
+        const { plan, intoClip, playDuration, bufferOffset } = item
+        const when = startAt + Math.max(0, plan.start - offset)
         const source = context.createBufferSource()
-        source.buffer = buffer
+        source.buffer = buffers[index]
         const gainNode = context.createGain()
         gainNode.gain.value = 0
-        applyFadeAutomation(gainNode.gain, plan, when)
+        // 淡变包络原点按「本次起播的片内偏移」重算，从片段中段起播不会重新淡入
+        applyFadeAutomation(gainNode.gain, plan, when, intoClip)
         source.connect(gainNode)
         gainNode.connect(master)
+        this.pendingSources += 1
+        source.onended = () => {
+          if (this.ended) return
+          this.pendingSources -= 1
+          if (this.pendingSources <= 0) this.finish()
+        }
         source.start(when, bufferOffset, playDuration)
         this.sources.push(source)
-      }
+      })
 
-      if (this.sources.length === 0) throw new Error('播放头之后没有可监听的片段')
       this.playingFlag = true
       const remaining = Math.max(0, duration - offset)
-      this.endTimer = setTimeout(() => {
-        this.stop()
-        options.onEnded?.()
-      }, (remaining + 0.15) * 1000)
+      // 墙钟兜底：后台标签页节流导致 onended 迟到时仍能收敛到 stopped
+      this.endTimer = setTimeout(() => this.finish(), (remaining + PLAY_PREROLL_SECONDS + 0.2) * 1000)
     } catch (error) {
       this.stop()
       const normalized = error instanceof Error ? error : new Error('本地监听失败')
@@ -166,12 +197,25 @@ export class TimelinePlayer {
     }
   }
 
+  /** 自然播完：先摘监听再停止，避免 source.stop() 触发 onended 造成递归 */
+  private finish(): void {
+    if (this.ended) return
+    this.ended = true
+    const callback = this.onEndedCallback
+    this.onEndedCallback = null
+    this.stop()
+    callback?.()
+  }
+
   stop(): void {
+    this.ended = true
+    this.onEndedCallback = null
     if (this.endTimer) {
       clearTimeout(this.endTimer)
       this.endTimer = null
     }
     this.sources.forEach((source) => {
+      source.onended = null
       try {
         source.stop()
         source.disconnect()
@@ -180,6 +224,7 @@ export class TimelinePlayer {
       }
     })
     this.sources = []
+    this.pendingSources = 0
     this.master?.disconnect()
     this.analyser?.disconnect()
     this.master = null
@@ -214,10 +259,20 @@ export class TimelinePlayer {
   }
 }
 
-/** 把片段淡入淡出写入 GainNode 自动化曲线（线性） */
-export function applyFadeAutomation(gain: AudioParam, plan: ClipPlaybackPlan, when: number): void {
-  const points = fadeAutomationPoints({
-    ...plan,
+/**
+ * 把片段淡入淡出写入 GainNode 自动化曲线（线性）。
+ *
+ * `intoFrom` 为本次起播点在片段内部的时间偏移（从片段中段起播时 > 0）：
+ * 自动化断点整体左移 `intoFrom` 后裁剪到 `>= 0`，并在起播瞬间写入 `fadeGainAt(clip, intoFrom)`，
+ * 因此从片段内部起播不会重新淡入；淡出仍在正确的片段时刻衰减。
+ */
+export function applyFadeAutomation(
+  gain: AudioParam,
+  plan: ClipPlaybackPlan,
+  when: number,
+  intoFrom = 0,
+): void {
+  const clip: TimelineClip = {
     id: plan.clipId,
     asset_id: plan.assetId,
     start: plan.start,
@@ -226,11 +281,29 @@ export function applyFadeAutomation(gain: AudioParam, plan: ClipPlaybackPlan, wh
     gain: plan.gain,
     fade_in: plan.fadeIn,
     fade_out: plan.fadeOut,
-  })
-  points.forEach((point, index) => {
-    const value = Math.max(0, plan.gain * point.value)
-    if (index === 0) gain.setValueAtTime(value, when + point.time)
-    else gain.linearRampToValueAtTime(value, when + point.time)
+  }
+  const from = Math.max(0, intoFrom)
+  const startValue = Math.max(0, plan.gain * fadeGainAt(clip, from))
+  const points = fadeAutomationPoints(clip)
+    .map((point) => ({ time: roundSeconds(point.time - from), value: point.value }))
+    .filter((point) => point.time >= 0)
+
+  if (points.length === 0) {
+    gain.setValueAtTime(startValue, when)
+    return
+  }
+
+  if (points[0].time > 0) {
+    gain.setValueAtTime(startValue, when)
+    points.forEach((point) => {
+      gain.linearRampToValueAtTime(Math.max(0, plan.gain * point.value), when + point.time)
+    })
+    return
+  }
+
+  gain.setValueAtTime(startValue, when)
+  points.slice(1).forEach((point) => {
+    gain.linearRampToValueAtTime(Math.max(0, plan.gain * point.value), when + point.time)
   })
 }
 
@@ -273,7 +346,16 @@ export function useTimelinePlayer(project: AudioProject | null): TimelinePlayerS
       playerRef.current = player
       setError(null)
       void player
-        .play(project, { offsetSeconds })
+        .play(project, {
+          offsetSeconds,
+          // 自然播完：清轮询与电平，状态回到 stopped，避免按钮卡在「停止监听」
+          onEnded: () => {
+            clearMeter()
+            if (playerRef.current === player) playerRef.current = null
+            setPlaying(false)
+            setLevel(0)
+          },
+        })
         .then(() => {
           setPlaying(true)
           clearMeter()
@@ -281,7 +363,7 @@ export function useTimelinePlayer(project: AudioProject | null): TimelinePlayerS
         })
         .catch((cause: unknown) => {
           clearMeter()
-          playerRef.current = null
+          if (playerRef.current === player) playerRef.current = null
           setPlaying(false)
           setLevel(0)
           setError(cause instanceof Error ? cause.message : '本地监听不可用')

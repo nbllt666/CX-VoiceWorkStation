@@ -630,12 +630,58 @@ def test_diff_lock_path_out_of_bounds_rejected(tmp_path, monkeypatch, capsys):
     )
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
     errors = [event for event in events if event.get("event") == "error"]
+    joined = " ".join(json.dumps(event, ensure_ascii=False) for event in errors)
 
     assert code == 1
-    assert any(event.get("code") == "DIFF_APPLY_FAILED" for event in errors)
-    assert any("越界路径" in event.get("message", "") for event in errors)
+    # 契约 1.1.0 收紧后，越界 lock 路径会在 schema 校验层就被拒（PACK_INVALID），
+    # 不再一定走到安装器的 DIFF_APPLY_FAILED——只要求「被拒 + 原因含该路径」。
+    assert errors, joined
+    assert "evil.txt" in joined, joined
     assert outside.is_file()
     assert _snapshot(target) == before
+    assert _residue(engine_root) == []
+
+
+def test_diff_lock_unknown_root_entry_rejected(tmp_path, monkeypatch, capsys):
+    """lock.files 含未知根级路径（非 payload/ 且非 pack.meta.json）→ 整包拒绝。"""
+    out, engine_root = _prepare_base(tmp_path, monkeypatch)
+    base_pack = out / f"seedvc-0.1.0-{PLATFORM}-cpu.enginepack"
+    diff_pack = _build_diff_pack(out, base_pack, "0.2.0", "0.1.0")
+    capsys.readouterr()
+
+    target = engine_root / "seed-vc"
+    before = _snapshot(target)
+
+    def _add_root_entry(lock: dict) -> None:
+        lock["files"].append({"path": "evil.py", "sha256": "0" * 64, "size": 0})
+
+    evil = _repack(
+        tmp_path,
+        diff_pack,
+        "evil-root-lock.enginepack",
+        lock_mutator=_add_root_entry,
+    )
+    capsys.readouterr()
+    code = main(
+        [
+            "--engine",
+            "seedvc",
+            "--offline",
+            "--pack",
+            str(evil),
+            "--allow-unsigned",
+            "--diff",
+            "--json-events",
+        ]
+    )
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
+    errors = [event for event in events if event.get("event") == "error"]
+    joined = " ".join(json.dumps(event, ensure_ascii=False) for event in errors)
+
+    assert code == 1
+    assert errors, joined
+    assert "evil.py" in joined, joined
+    assert _snapshot(target) == before, "整包拒绝后目标目录必须逐字节不变"
     assert _residue(engine_root) == []
 
 

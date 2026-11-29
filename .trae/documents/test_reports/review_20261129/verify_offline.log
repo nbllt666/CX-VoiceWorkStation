@@ -1,0 +1,15 @@
+[2026-11-29 10:17:42] [INFO] verify_offline 开始 — root=C:\CX-VoiceWorkStation
+[2026-11-29 10:17:42] [PASS] 离线物料结构 — 8 项关键路径齐全
+[2026-11-29 10:18:16] [FAIL] MANIFEST.sha256 校验 — 0 缺失 / 13 哈希不一致（共 18761 条）；示例: contracts/README.md, desktop/lib/backend.js, desktop/lib/updater.js, desktop/scripts/test-updater.js, frontend/src/features/compose/ComposeToolbar.tsx
+[2026-11-29 10:18:17] [PASS] checksums.sha256 校验 — 92 条全部一致
+[2026-11-29 10:18:17] [PASS] 清单覆盖范围 — 18761 条；workstation=69，contracts=12，deploy=3，desktop/lib=10，frontend/src=172
+[2026-11-29 10:18:17] [PASS] dist ↔ build-info — 7 个文件全部一致（指纹 f514155264dae1e4…）
+[2026-11-29 10:18:18] [PASS] wheelhouse name==version+哈希 — 15 项要求 / 76 个 wheel / 76 条版本锁 全一致且 sha256 匹配
+[2026-11-29 10:18:18] [PASS] npm 缓存 — 382 个 tarball 全部在缓存索引内（缓存文件 878）
+[2026-11-29 10:18:18] [PASS] dist 外链扫描 — html 无外链，js/css 无未登记 CDN 域名
+[2026-11-29 10:18:18] [INFO] dist 非 CDN 外部域名 — 19 处（许可证/规范常量，不触发资源加载）: github.com, opensource.org, reactjs.org, www.w3.org
+[2026-11-29 10:18:18] [PASS] 可移植 Python 运行时 — vendor/python-3.13/python.exe 存在
+[2026-11-29 10:18:18] [WARN] enginepack 离线包 — dist/enginepacks/INDEX.json 未交付（离线引擎包未构建）
+[2026-11-29 10:18:18] [SKIP] 后端冒烟 — 已按 --no-smoke 跳过
+[2026-11-29 10:18:18] [INFO] 汇总: PASS=8 WARN=1 FAIL=1 SKIP=1 耗时 35.70s
+[2026-11-29 10:18:18] [ERROR] verify_offline FAIL（1 项硬校验未通过）

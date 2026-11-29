@@ -3,12 +3,25 @@ name = "cx-o-voiceworkstation"
 version = "0.1.0"
 description = "CX-O VoiceWorkStation 语音工作站后端"
 requires-python = ">=3.10"
+# 依赖区间以 requirements.txt（离线 wheelhouse 的真相源）为准，逐条同下限；
+# requirements.txt 额外含测试依赖（pytest / pytest-asyncio），按运行期/测试期分离口径
+# 不写入 [project].dependencies。改动任一清单必须同步另一份（审查报告 #61）。
 dependencies = [
-    "anyio>=3.7",
-    "jsonschema>=4.0",
-    "music21>=9.1",
+    "anyio>=4.0",
+    "fastapi>=0.115",
+    "httpx>=0.27",
+    "jsonschema>=4.20",
     # 音域分析（librosa pyin F0 提取）；enhance-cover-pitch-analysis-duet Task 1
-    "librosa>=0.11",
+    "librosa>=0.10",
+    "music21>=9.0",
+    "numpy>=1.26",
+    "pydantic>=2.7",
+    "python-multipart>=0.0.9",
+    "referencing>=0.30",
+    "soundfile>=0.12",
+    "uvicorn>=0.30",
+    # MCP 官方 SDK（stdio/HTTP 主路径；缺失时自动降级手写 JSON-RPC）
+    "mcp>=1.0",
 ]
 
 [tool.black]

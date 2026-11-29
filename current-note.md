@@ -286,11 +286,53 @@
 | ASK-20261128-03 | 简谱支持范围 | 「简谱可编辑」= 需要点选/插入/拖动改拍位与八度 | 本 note / `20261128_模块4_谱面点选与低音谱表及简谱.md` | 已闭合 |
 | ASK-20261128-04 | BPM 与试听音口径 | 「两处彻底统一（推荐）」+「合成后自动切成品试听」= 契约新增 `set_bpm`，走带写回草稿；成品任务完成后走带自动切 `audio_url` | 契约 1.3.0 / 本 note / `20261128_模块4_走带BPM统一与成品试听.md` | 已闭合 |
 | ASK-20261128-05 | GN-004 SB-B：已保存布局不自动套用新默认高度 | 「整体重置旧布局」= `LAYOUT_SCHEMA_VERSION` 1→2，读到旧信封即清除并重建默认预设，提示「布局预设已更新」 | `layoutStorage.ts` / 本 note / 变更文档 5.3 | 已闭合（真实后端实测） |
+| ASK-20261129-01 | 写接口本地 token 落地形态 | **C：只记录不阻断** | `workstation/main.py` `local_only_guard` / `20261129_模块1_Host与Origin二次校验.md` | 已闭合 |
+| ASK-20261129-02 | 桌面更新入口是否暴露 + 构建注入公钥 + 渲染 reason | **A：全部落地** | `desktop/renderer/{index.html,status.js}` / `desktop/main.js` / `20261129_模块5_桌面更新与目录收口.md` | 已闭合 |
+| ASK-20261129-03 | `MANIFEST` 是否纳入提交前强制校验 | **A：纳入**（工具入口 `--check` 已落地；`AGENTS.md` 流程条款待单独授权） | `tools/build_offline_manifest.py` / 本 note | 部分闭合（AGENTS.md 条款未授权） |
+| ASK-20261129-04 | Windows 服务默认账户由 LocalSystem 改为 `NT AUTHORITY\NetworkService`（已实施，需追认或否决） | **批准 NetworkService** | `deploy/windows/install-service.ps1` / `20261129_模块5_部署脚本与分层收口.md` §5.3 O-11 | 已闭合 |
+| ASK-20261129-05 | Docker 非 root 已落地，但 compose 属主/compose `user:` 未同步 | **compose 加 `user: "${UID}:${GID}"`** | `deploy/compose.yml` / `Dockerfile` / 同文档 O-12 | 已闭合（`user: "${UID:-10001}:${GID:-10001}"`） |
+| ASK-20261129-06 | P-5 余量（#63、14#A-2、14#C-1/D-1、P2/P3）推进方式 | **继续按批推进** | 本节 / `20261129_模块3_工程并发写保护.md` / `20261129_模块1_任务列表与音色音频类别.md` | 部分闭合（#63、14#A-2、14#C-1 残余已修；14#D-1、P2/P3 待续） |
+| ASK-20261129-07 | MANIFEST 是否纳入 `frontend/e2e` 与后端 `tests` | **纳入两棵测试树** | `tools/build_offline_manifest.py` / `verify_offline.py` / `tests/test_offline_manifest.py` | 已闭合（MANIFEST 18859 条） |
+| ASK-20261129-08 | `AGENTS.md` 契约清单与能力面同步（`audio-project 1.1.0`、`voice_refs` 播放类别、`GET /api/music/tasks`） | **待人类授权**（核心资产，s0401 要求显式授权） | `AGENTS.md` §六/§七 | 未闭合（待授权；GN-004 B4） |
 
 ## 终态处理
 
 - 本 note 中 T1–T13 各历史交接块保留为过程证据，不再修改；当前状态以「交付前最终交接」为准。
 - 阅读记录：spec/README/AGENTS/变更文档与 `test_reports/svc_dist_20261107/` 已核对。
+
+## P-5 批次 2 交接（2026-11-29 13:33，已闭合）
+
+1. **做到哪了**：#63 音频工程并发写保护全链路落地——契约 `audio-project.schema.json` **1.1.0**（可选 `revision`）+ README 四字段；后端 `store.py` 读盘补 1、锁内读改写、每次保存 `revision+1`、`ProjectRevisionConflict`；`api/projects.py` GET 回 `ETag: "<revision>"`、PUT 解析 `If-Match`（`"3"`/`3`/`W/"3"`）不匹配 **412**（body 带 `current_revision`/`updated_at`），缺头保持旧行为并 warning 去重；前端 PUT 带 `If-Match`、412 映射 `ProjectConflictError`、store 增 `conflict` 与 `resolveConflict('reload'|'overwrite'|'cancel')`、面板冲突对话框。14#A-2：新增 `GET /api/music/tasks`（真实字段子集，`updated_at` 由 `finished_at||created_at` 派生）+ 前端挂载补拉（本地运行中任务不被覆盖）。14#C-1 残余：`protocol_status.media_category_dirs()` 增加 `voice_refs` 类别（不动 `audio_category_dirs` 以保持 13#5 parity），前端 `mediaUrlForPath` 增该类别。
+2. **为什么**：多窗口覆盖是数据丢失级缺陷；任务中心刷新即空与 A/B 无法试听是「功能存在但用户拿不到」。
+3. **未闭合项**：14#D-1（翻唱分析无进度/取消端点）；14#C-1 的 Mock handler 未覆盖 `/api/music/tasks`（Mock 下静默降级）；`test_list_summaries_100_cards_under_10ms` 为计时抖动用例（单跑通过）；O-1…O-12（NSSM/Docker 未实跑等）；P2/P3 约 290 条；14#A-2 未做实机浏览器双标签页并发保存（以 412 用例替代）。
+4. **接续入口**：`.trae/documents/20261129_模块3_工程并发写保护.md`（第五章已回填）、`20261129_模块1_任务列表与音色音频类别.md`；代码入口 `workstation/projects/store.py`（`_WRITE_LOCK`/`ProjectRevisionConflict`）、`frontend/src/features/timeline/useProjectStore.ts`（`resolveConflict`）。
+5. **状态**：本批次 **已闭合**；P-5 整体 **部分闭合**（余量见上）。
+6. **证据**：`pytest tests/ -q` → 961 passed / 2 skipped；`npm run typecheck` 0 错；vitest 45 文件 / 339 用例；E2E 24 passed + 5 skipped；`--check` 退出 0、`verify_offline` FAIL=0（MANIFEST 18859）；三重闸 `frontend_gate_20261129_133000/`。
+7. **裁决追踪**：`ASK-20261129-04` → **已闭合**（批准 `NT AUTHORITY\NetworkService`）；`ASK-20261129-05` → **已闭合**（`deploy/compose.yml` 增 `user: "${UID:-10001}:${GID:-10001}"`）；`ASK-20261129-06` → **已闭合**（P-5 余量「继续按批推进」）；`ASK-20261129-07` → **已闭合**（MANIFEST 纳入 `frontend/e2e/` 与 `tests/`，`verify_offline.REQUIRED_MANIFEST_PREFIXES` 同步）。
+
+## GN-004 增量审查与 B1/B2/B3 处置（2026-11-29 13:50）
+
+- **审查结论**：BLOCKED（SB-B 假闭合）——`#63` 的素材上传/登记会让服务端 revision +1，但响应未回传 revision，紧随的 PUT If-Match 必然过期 → **正常导入每次弹伪冲突**；fake 测试与 Mock 双盲区遮蔽了该断链。
+- **B1 已修**：`workstation/api/projects.py` 两处素材写入响应增 `revision`；前端 `uploadAsset` 返回 `{asset, revision}`、`AssetUploadEnvelope`/`AudioProject` 增 `revision?`、`importFile/importSong` 先同步令牌再保存；用例断言上传返回 4 后 PUT 用 `{ifMatch: 4}`。
+- **B2 已修**：`protocol_status.list_audio_files(None)` 改遍历 `audio_category_dirs()`（`voice_refs` 仅播放侧），新增 `test_default_audio_listing_excludes_voice_refs`；文档原「全局状态污染抖动」归因已纠正为「聚合口径分叉 + 用例读真实目录」。
+- **B3 已修**：冲突框改「保留本地改动（primary）/ 重新加载远端（二次确认）/ 强制覆盖（danger）」，测试同步。
+- **B5/B6 已修**：README 基线 961 / 339 / 18859；模块3 文档 5.3/5.4 回写最终态与真实归因。
+- **B7/B8/B9 保留**：`If-Match` 接受 `W/"n"`、`If-Match: *` 判 400 属 RFC 偏离（客户端不发，低风险）；Mock 不实现 projects revision/412（已知边界）；`_IF_MATCH_MISSING_WARNED` 与 `delete_project` 锁外存在性检查为轻微问题。
+- **未闭合（需人类授权）**：`AGENTS.md` §六/§七 未同步 `audio-project 1.1.0`、`voice_refs` 播放类别、`GET /api/music/tasks`（核心资产，登记 `ASK-20261129-08`）。
+- **复跑**：后端 **961 passed / 2 skipped**；前端 339；E2E 24 passed + 5 skipped；`--check`=0、`verify_offline` FAIL=0（18859）。
+
+## GN-004 交付前审查记录（2026-11-29 13:00，只追加不修改）
+
+- **结论**：警示放行（CAUTION-PASS），无 BLOCK、无 SOFT_BLOCK；agent ID `122dd31a-c34b-4980-8646-756acabd69d1`。
+- **独立复现（审查者本人实跑，非引用）**：`--check` 退出 0；`verify_offline` PASS=9 WARN=1 FAIL=0（`MANIFEST 18792 条全部一致`、指纹 `15c95526…`）；后端 945 passed / 2 skipped；前端 typecheck 0 错 / 45 文件 325 用例（审查时刻）；E2E 24 passed + 5 skipped；desktop node 68 + 70 断言；`install-service.ps1` 在 PowerShell 5.1/7 语法均 0 错、`status` 分支中文正常。
+- **必需修正（F1/F2/F3，全部已落地）**：
+  - F1：`ASK-20261129-04/05` 原先只存在于 note 一行、被误称"已在变更文档登记" → 已在 `20261129_模块5_部署脚本与分层收口.md` §5.3 增 **O-11/O-12**（含 2-3 个可选项与等待状态），并在本 note「请示闭环」表补 `ASK-20261129-01…05` 五行。
+  - F2：note 原写"13#5 protocols 不再反向依赖 api 层"过宽 → 改为"主路径已消除；运行期仍有 2 处 `from workstation.api import cover`（O-9）"。
+  - F3：两份 P-5 文档 `timestamp` 超前 8 小时、`issue_id` 与同日文档重号 → 改为实际时间（12:30 / 12:39）并全仓去重（模块0-03、模块1-03、模块2-03、模块5-02）。
+- **同时修的观察项**：F5 新增 `VITE_SSE_ENABLED=0` 分支用例（vitest 325→326）；F10 给 `20261129_模块4_页面差集与安装确认.md` 第五章补「工程过程 / 最终结果」显式段名。
+- **已具备无需改**：F4（真实 A/B 路径 → `mediaUrlForPath` 返回 null 的负向用例已存在于 `voiceLibrary.test.tsx:230`）。
+- **保留未闭合（已登记，不伪装通过）**：F6 `exists` vs `is_file` 口径差（前端仅存在性判定）；F7/F8 Docker 非 root 与 compose 属主待裁决；F9 `frontend/e2e` 与后端 `tests/` 是否纳入清单待人类确认；O-1…O-12 与 P2/P3 约 290 条。
+- **需人类裁定**：`ASK-20261129-04`（服务默认账户）、`ASK-20261129-05`（compose 属主）、F8（非 root 已交付但运行未证是否接受）、F9（清单是否纳入 e2e 与后端 tests）。
 - 审查记录：GN-004 五轮（融合 + 交付前 4 轮）结论依次为警示放行 / 阻断 / 阻断 / 警示放行 / 警示放行（0 硬阻断，观察项已处置）。
 - 待交付 [V] 已完成（2026-11-08 批准），本 note 可归档。
 
@@ -358,7 +400,7 @@
 3. **未闭合项**：P1 剩余（前端作曲 27-36、时间线 37-43、壳层 44-46、桌面 47-51/63-65、SVC 15-21、协议 22-26、测试门禁 55-58、文档 59-62）+ P2/P3 约 290 项未开始；duet 白名单收紧为行为变更（202→400）；`vendor/engine-cache` 仍不入清单。
 4. **接续入口**：`docs/项目审查报告-20261128.md`（P1 #15-#65）与 15 份域报告；变更文档 `20261128_模块3_合成参数通道与CORS收敛.md`、`20261128_模块1_草稿注册表安全与原子性.md`、`20261128_模块1_乐理数值范围与和弦解析统一.md`、`20261128_模块1_草稿导出下载链路.md`、`20261128_模块0_离线完整性清单覆盖核心代码.md`、`20261128_模块1_后端事件循环阻塞与资源上限.md`。
 5. **状态**：第 1 批已闭合（契约 1.4.0 / 配置契约 1.2.1；清单 18761 条、篡改探测 FAIL→还原 PASS）。
-6. **证据**：`pytest tests/ -q` → 876 passed, 2 skipped；`pytest -k export` 19 passed；`verify_offline --no-smoke` PASS=9 WARN=1 FAIL=0；前端 typecheck 0 / vitest 236；契约改动见 `contracts/README.md` 第二轮注记。
+6. **证据**：`pytest tests/ -q` → 876 passed, 2 skipped；`pytest -k export` 19 passed；`verify_offline --no-smoke` ~~PASS=9 WARN=1 FAIL=0~~ → **实测 FAIL=1（13 条哈希不符）**，2026-11-29 复核推翻，证据见 `.trae/documents/20261129_模块0_审查问题修复复核.md` N-1 与 `test_reports/review_20261129/verify_offline.log`；前端 typecheck 0 / vitest 236；契约改动见 `contracts/README.md` 第二轮注记。
 7. **裁决追踪**：本轮无新增人类裁决；契约变更按 s0601 记录影响面与回滚锚点；GN-004 尚未对本批产出执行独立审查（下一检查点补）。
 
 ## 审查问题修复·第 2 批（安全 / 桌面 / SVC）交接（2026-11-28 23:40，**当日暂停点**）
@@ -394,3 +436,118 @@
    - `#21` 收集锁：确认 `{output}` 分支不进锁不会与无 `{output}` 分支互相污染同一 `outputs/` 目录。
 4. **未覆盖面**：批 3（前端作曲/时间线/壳层 #27–#46、#63）、批 4（协议/契约/测试门禁 #22–#26、#55–#62）、批 5（P2/P3 约 290 条）仍全部未开始，复核表需把这部分标为「未修」而非遗漏。
 5. 复核结论写入 `.trae/documents/20261129_模块0_审查问题修复复核.md`，并按 rules-0 §四-8 由主线程拉起 GN-004 独立审查后再续修。
+
+## 启动前复核结果交接（2026-11-29 10:30）
+
+1. **做到哪了**：复核已闭合——P0 五条 + P1 #1–#65 + 域报告差集 23 条全部逐条回读代码判定；独立跑全量基线；产出 `.trae/documents/20261129_模块0_审查问题修复复核.md`（§三/§四/§五 逐条表、§六 修法完善性、§七 12 条库外发现、§八 续修优先级）。
+2. **为什么**：人类 11-28 指示「明天启动前复核前面找到的所有问题与修复方式是否完善」；复核口径为「只认代码证据、不认 note 与变更文档自述」。
+3. **判定结论**：P0 = 已修 3 / 部分修 2（P0-2 Mock 导出无二进制分支、P0-4 无 Host 校验）；P1 #1–#65 = 已修 29 / 部分修 5（#15 #19 #35 #50 #60）/ 未修 31；域报告差集 23 条 = 部分修 4 / 未修 19。**第 2 批由「未闭合」维持，不得宣告闭合**。
+4. **重要更正（推翻「审查问题修复·第 1 批」交接块第 6 条「证据」字段，即上文 `verify_offline ... FAIL=0`）**：`verify_offline --no-smoke` 实测为 **PASS=8 WARN=1 FAIL=1**，非 FAIL=0；`MANIFEST.sha256` 有 13 条哈希与当前工作树不符（本轮修复文件全未重建清单）。逐条清单见复核文档 N-1，日志见 `.trae/documents/test_reports/review_20261129/verify_offline.log`。后端 891 passed/2 skipped、前端 typecheck 0 错 / vitest 236 passed 为当前真实基线。
+5. **其他必须优先处理的库外发现**：N-2 svc API 与工具面未传 `allowed_audio_root`（#17 只修了 A/B 路径）；N-4 CXFC `/call` 绕过 duet 白名单；N-3 `_draft_file_path` 读路径仍裸 join；N-7 `score.py:513` 缺 `r` 前缀（pytest 实报 SyntaxWarning）；N-10 updater configPath 仍指安装目录；N-11 `open-dir` 从未调 `shell.openPath`。
+6. **未闭合项**：§八 六级续修清单未开始（P-0 门禁回归 → P-1 安全收口 → P-2 桌面 → P-3 前端批 3 → P-4 协议/测试/文档 → P-5 域报告差集与 P2/P3）。
+7. **待人类裁决（3 项，已在复核文档 §十 列出选项）**：①写接口本地 token 落地形态（全量强制／仅写接口+回环豁免／仅记录）；②桌面更新是否在 UI 暴露入口并渲染拒绝原因；③`MANIFEST` 是否纳入提交前强制校验。
+8. **接续入口**：`.trae/documents/20261129_模块0_审查问题修复复核.md` §八 第 1 项（重建清单 + `score.py:513` + 错误码登记），完成后 `verify_offline` 必须 FAIL=0 才进入 P-1。
+
+## YingMusic-SVC 引擎安装与真实推理打通交接（2026-11-29 10:50）
+
+1. **做到哪了**：YingMusic-SVC 已真实安装到 `%APPDATA%\CX-VoiceWorkStation\engines\yingmusic-svc\` 并在 GPU 上两次跑通完整推理（`POST /api/svc/infer` → `status=success`，含 GN-004 修正后复跑），`GET /api/svc/engines` 中 yingmusic `ready=true`、`models_count=1`；适配器 6 处缺陷修复 + 31 例定向单测通过 + GN-004 警示放行。
+2. **为什么**：用户「跑，去下载模型」的续段——第二个零样本引擎此前只有 mock/未就绪路径。本机 git smart HTTP 被阻断、HF 直连被 reset，故走 gh-proxy tarball（固定 commit `4974a80c…`）+ hf-mirror 权重（`da6b7393…`，sha256 `8e4b83e1…7c6054` 校验通过）+ Python 3.12 venv + 本机已缓存的 cu124 torch wheels。
+3. **未闭合项**：①`sovits_svc` 仍 `ready=false`（外部 ModelStation 引擎目录不存在，既有事实）；②`fp16=true` 产物 peak=1.0（约 0.011% 样本 |x|≥0.9999），未做响度/失真主观核验；③`timbre_shifter` 为死配置（已实证全仓无代码读取），上游若启用需补 `modules/openvoice` 资产；④安装器仍只支持 `git clone`，本机必须人工按 gh-proxy 流程补装（F21 未修）；⑤`--accompany` 伴奏混合未实跑；⑥GN-004 可观察项未修：无 `logs/svc/*.log` 运行时留痕、`_config_path` 硬编码、float wav、`outputs/` 失败残留无 TTL、缺两条负向用例。
+4. **接续入口**：`.trae/documents/20261129_模块2_YingMusic引擎安装与验证.md`（§2.3 源码实读、§2.4 依赖收窄、§2.5 适配器实修、§2.6 GN-004 后修正、§5.6 审查记录）；`workstation/services/svc/yingmusic.py`（`_engine_dir` 回退 / `_engine_placeholders` / `_subprocess_env` / `probe` 的 config 与 CPU 校验 / 归一错误映射）；`tools/svc_engines/yingmusic.py`（`YINGMUSIC_ARGS_TEMPLATE`）；`tests/test_svc_yingmusic.py`。
+5. **状态**：本任务 **已闭合**（两次真实 GPU 推理产物 + 下载链接 + 单测 31 passed + 全量回归 917 passed/2 skipped）。
+6. **证据**：推理 ①`yingmusic_2a40a232.wav`、②`yingmusic_729b8f4c.wav`（均 2,574,416 B，44100Hz 单声道 14.59s，下载 200 同字节数）；权重 sha256 实测等于清单值；`probe()` → `ready=True, reasons=[]`；`pytest tests/test_svc_yingmusic.py -q` 31 passed；`pytest -q` 917 passed/2 skipped。**注意**：原「`config.json` 的 `svc.engines.yingmusic.dir` 覆盖」已在 GN-004 后撤销，改由适配器回退 `engine_root` 生效（删除覆盖后复跑推理仍 success）。
+7. **裁决追踪**：本轮无新增机向人请示（下载第三方权重/依赖在既有授权内）；GN-004 由主线程于 2026-11-29 11:00 拉起（agent `42dd0b05-ce5a-452c-8ab5-cfceead1db41`），结论警示放行、无阻断，5 条必须修正已全部落地（见下节）。
+
+### GN-004 审查记录（2026-11-29 11:00，YingMusic 任务；只追加不修改）
+
+- **结论**：警示放行（CAUTION-PASS），无 BLOCK、无 SOFT_BLOCK；agent ID `42dd0b05-ce5a-452c-8ab5-cfceead1db41`。
+- **独立复核为真**：权重重算 sha256 一致；`engine.json` 通过 `jsonschema` 严格校验；`probe()` 实执行 `ready=True`；`GET /api/svc/engines` 经 `TestClient` 实测；venv Python 3.12.10 + torch 2.4.0+cu124 + `is_available=True`；`my_inference.py --help` exit=0；产物经 `soundfile.read` 复核；文档 Created(10:01:46) 早于代码 Modified(10:27:18)；`public/` 与 `.trae/rules/` 零改动。
+- **必须修正（已全部落地，见变更文档 §2.6）**：WARN-2 目录错配仅靠 gitignore 的 `config.json` 对齐 → 改适配器 `_engine_dir` 回退 `engine_root` 并删本地覆盖（删除后复跑推理仍 success）；WARN-3 测试未钉住插件模板 → 新增模板必填参数断言；WARN-4 `device=cpu` 必崩 → `probe()` 提前拒绝；WARN-5 归一出 `OSError` 击穿 502 → 包 `SvcError` 映射；WARN-6 离线判据单哨兵 + `setdefault` → 四类缓存齐备 + 硬赋值；WARN-1/8 计数与文档章节 → 已同步。
+- **登记未修（可观察项）**：WARN-7 成功推理不写 `logs/svc/*.log`（seedvc 有、yingmusic 无，事后不可回查命令/RTF/GPU）；LOW-1 `_config_path` 硬编码；LOW-2 产物为 32-bit float wav；LOW-3 fp16 削顶 0.011% 样本；LOW-4 缺 `_precheck` env 与空 `weights` 两条负向用例；LOW-5 `outputs/` 无 TTL 清理。
+- **GN-004 未独立验证项**：审查期间未重发 `POST /api/svc/infer`（写操作）；RTF/显存无日志可查；桌面/干净安装环境未实跑。
+
+## P-0 门禁回归交接（2026-11-29 10:24，已闭合）
+
+1. **做到哪了**：P-0 已闭合——`tools/build_offline_manifest.py` 新增只读 `--check` 模式（生成/校验同源，过期非 0 退出）；`score.py:507` docstring 加 `r` 前缀；`command-protocol.schema.json` 升 **1.4.1（PATCH）**，登记 `details.reason="CHORD_UNSUPPORTED"` 与 `arrange_beats_limit`/`arrange_events_limit`，`x-notes` 改写为「arrange_track 失败分流（四条路径）」；`contracts/README.md` 补 1.4.1 四字段、补登 1.2.0→1.3.0（含 `maximum=400`）；`main.py:99-101` CORS 注释改口；清单重建并按 GN-004 F3 扩覆盖（**18785 条**，新增 `tools/`、`desktop` 根文件、`Dockerfile`/`.dockerignore`；`verify_offline` 前缀由 `desktop/lib/` 提升为 `desktop/` 并增 `tools/`）。
+2. **为什么**：复核文档 §八 规定 P-0 是续修唯一入口门禁；N-1/N-7/N-9 不修则后续改动无法判定交付完整性。CHORD_UNSUPPORTED 落地方式与原计划（新增顶层码 MINOR）**有意偏离**：实现从不产生顶层该码，新增枚举会声明永不出现的错误码并逼前端白名单跟着改，故按描述修正记 PATCH（理由写进契约 changelog、README 与变更文档三处）。
+3. **未闭合项**：`AGENTS.md` 交付流程段的「提交前强制校验」未加（核心资产，需人类单独授权，ASK-20261129-03）；`enginepack 离线包` 仍 WARN（INDEX 未构建，既有状态）。
+4. **接续入口**：`.trae/documents/20261129_模块0_审查问题修复复核.md` §八（P-2 起）；变更记录 `.trae/documents/20261129_模块0_P0门禁回归与清单校验.md` 第五章（含 GN-004 F1–F10 逐条处置）。
+5. **状态**：P-0 **已闭合**（10:52–10:54 最终态复跑：`--check`=0、`verify_offline` FAIL=0、全量 `pytest` 920 passed）；P-1 首轮已闭合（见下块）。
+6. **证据**：`.trae/documents/test_reports/review_20261129/verify_offline_p0.log`（10:32 态）与 `verify_offline_p1.log`（10:54 最终态，`MANIFEST 18785 条全部一致`、`PASS=9 WARN=1 FAIL=0`）；`pytest tests/ -q --ignore=tests/e2e` → **920 passed, 2 skipped**。
+7. **裁决追踪**（本轮请示闭环，标识 `ASK-20261129-01/02/03`，第二落点 `.trae/documents/20261129_模块0_审查问题修复复核.md` §十）：
+   - `ASK-20261129-01` 写接口本地 token → **C：只记录不阻断**。状态：已闭合（P0-4 残余按 C 执行，不加鉴权）。
+   - `ASK-20261129-02` 桌面更新入口 → **A：设置/状态页暴露「检查更新」+ 构建注入公钥 + 渲染 reason**。状态：**未闭合**（P-2 待实施）。
+   - `ASK-20261129-03` `MANIFEST` 提交前强制校验 → **A：纳入强制校验**。状态：**部分闭合**（工具入口 `--check` 已落地；`AGENTS.md` 交付流程段条款未获授权，保持未闭合）。
+   - 人类同时指示「全部一起搞定」：连续推进 P-0→P-5，中途不停等确认。
+
+## P-1 安全收口交接（2026-11-29 10:52，首轮已闭合）
+
+1. **做到哪了**：N-2（svc API/工具面注入 `allowed_audio_root` + 入口 fail-closed）、N-4（CXFC `duet_submit` 复用 `resolve_input_audio_path`）、#19 残余（`api/duet.py` 回写 resolve 结果 + `duet_pipeline` 相对路径锚项目根）、N-3（`_draft_file_path`/`_draft_meta_path` 复用删除路径断言，非法 id 视为不存在且不触盘）、N-5（`/api/voice-refs/import` 改 `asyncio.to_thread`）、#15 残余（`enginepack-lock` 1.1.0 收紧 `files[].path` + 安装器对非 `payload/` 条目整包拒绝）全部落地。
+2. **为什么**：这些问题都是「校验点与消费点不同源」或「单点校验缺第二道」的同类缺陷，必须与 P-0 门禁同批收口，否则 P-2 桌面与 P-3 前端的改动的安全边界不成立。
+3. **未闭合项**：`POST /api/sovits-svc/infer`（旧兼容别名）仍不注入 `allowed_audio_root`；`security_utils.resolve_input_audio_path()` 内部仍按 CWD resolve；`/api/voice-refs` 其余端点仍在事件循环内同步执行——三项登记进 P-5 差集。P0-4 残余（Host/Origin 二次校验、token 只记录日志）**未开始**，随 P-2 主线程做。
+4. **接续入口**：`.trae/documents/20261129_模块2_SVC与合唱路径白名单.md`、`20261129_模块1_草稿读路径与音色导入.md`、`20261129_模块2_引擎包锁路径收紧.md`；代码入口 `workstation/services/svc/base.py`（`allowed_audio_root` / `resolve_allowed_audio_path`）。
+5. **状态**：P-1 首轮 **已闭合**（定向 173 + 53 passed；全量 920 passed / 2 skipped；`verify_offline` FAIL=0）。
+6. **证据**：三份变更文档第五章；`tests/test_svc_api.py`/`test_svc_pipeline.py`/`test_duet_api.py`/`test_duet_pipeline.py`/`test_voice_refs.py`/`test_draft_registry.py`/`test_install_svc_engine.py`/`test_protocol_contract.py` 新增用例。
+7. **裁决追踪**：本批无新增机向人请示（均为复核文档已裁定的 P-1 条目）。
+
+## P-2 桌面与入口守卫交接（2026-11-29 11:19，已闭合）
+
+1. **做到哪了**：#50（`recoverInterruptedApply` 在 `bootstrap()` 中、`backend.start()` 之前接线，`appDir` 与 Updater 同源，`error` 只记日志不阻断）、N-10（更新器 `configPath` 改 `userConfigPath` → `userData` 回退，`resolveUpdaterConfigPath` 纯函数）、N-11（`open-dir` 改 `await shell.openPath`，失败渲染到状态页）、裁决 A（状态页新增「检查更新/下载更新」+ `reason`/`code` 原样渲染；公钥顺序 env → 打包 `resources/update-pubkey.pem` → config；`getState()` 增 `updater` 与 `updateRecovery`）、B-3（`open-ui` 前重探 `verifyDataRootWritable` + 15s 轻量重探，成功清标志并广播）全部落地。
+2. **为什么**：桌面壳是交付面唯一入口，这五项都属「用户可见但静默失效」类缺陷；不修则更新流程无入口、崩溃自愈形同虚设。
+3. **未闭合项**：打包态 `npx electron-builder --dir` 在**签名阶段**失败（`ERR_ELECTRON_BUILDER_CANNOT_EXECUTE`，`signApp`）→ 打包态真实启动/按钮点击未验证；「应用更新并重启」入口仍未做（`applyDownloaded` 属下一台阶）；`desktop/e2e/desktop.spec.ts` 未覆盖数据根恢复与更新按钮。
+4. **接续入口**：`.trae/documents/20261129_模块5_桌面更新与目录收口.md` 第五章；`desktop/main.js`（`summarizeRecovery` / `resolveUpdaterConfigPath` / `retryDataRootWritable`）；`desktop/scripts/test-main-wiring.js`。
+5. **状态**：P-2 **已闭合**（代码 + 定向 node 用例）；打包态复验 **未闭合**（环境签名限制）。
+6. **证据**：`node desktop/scripts/test-updater.js` → 68 断言 0 失败；`node desktop/scripts/test-main-wiring.js` → 68 断言 0 失败（含 DOM id 与静态接线断言）；反证 4 组（改回旧行为 → 分别 4/2/1/4 条失败，已还原并校验 SHA256）。后端侧 P0-4 残余另记：`workstation/main.py` 新增 `local_only_guard`（Host 白名单 400 / Origin 403 / 缺 token 只记录），`tests/test_host_guard.py` 10 例全绿，全量 930 passed。
+7. **裁决追踪**：`ASK-20261129-02`（桌面更新 A）→ **已闭合**（状态页入口 + 公钥注入顺序 + reason 渲染均已落地）。
+
+## 交付门禁当前态（2026-11-29 12:46，P-5 收口后·最终态）
+
+- `build_offline_manifest.py --check` → 退出 0（三份一致）；`MANIFEST.sha256` **18859 条**（含 `tests/` 与 `frontend/e2e/`，按人类裁决纳入；dist 指纹 `bd75d308…`）。
+- `verify_offline --no-smoke` → **PASS=9 WARN=1 FAIL=0 SKIP=1**（唯一 WARN：enginepack 离线包未构建）；日志 `.trae/documents/test_reports/review_20261129/verify_offline_final.log`。
+- `pytest tests/ -q --ignore=tests/e2e` → **961 passed, 2 skipped**。
+- `cd frontend; npm run typecheck` → 0 错；`npx vitest run` → **45 文件 / 339 用例**；`npx playwright test` → **24 passed / 5 skipped**（skip = #55 真实契约冒烟 opt-in）。
+- `node desktop/scripts/test-updater.js` → 68 断言 0 失败；`node desktop/scripts/test-main-wiring.js` → 70 断言 0 失败。
+- 前端三重闸证据：`frontend_gate_20261129_114500/`（P-3）、`frontend_gate_20261129_121900/`（P-4）、`frontend_gate_20261129_124500/`（最终态，含 `test1/test2/test3/summary` 四文件）。
+
+## P-5 域报告差集交接（2026-11-29 12:40，部分闭合）
+
+1. **做到哪了**：已修域差集 9 条——14#A-1（MP3 可用性按 `external_paths.ffmpeg_path.exists` 推导）、14#C-1（绝对路径→`/api/audio-files/<category>/…` 站内代理，不命中返回 null）、14#E-1（合唱 404 为终态 + 退避 + 重试）、10#5（SSE 用例 1→8）、10#7（E2E 去固定等待改条件等待）、09#P1-2（在线安装行内二次确认）、12#P1-3/4（复用 venv 也断言版本、3.13 口径统一 + README 说明）、12#P1-5（服务安装失败回滚 `nssm remove`）、12#P1-6（默认 `NetworkService` + 目录 ACL）、12#P1-7（Dockerfile 非 root `USER app`）、12#P1-9（bat 路径引号）、13#5（protocols 主路径已不再反向依赖 api 层；**运行期仍有 2 处 `from workstation.api import cover`，见 O-9**）；11#4 以变更文档 O-1…O-10 表承接（因 note 禁改而落在文档）。
+2. **为什么**：这批是「按钮永不出现 / 无限轮询 / 安装无确认 / 服务以 LocalSystem 跑 / 容器 root」类可感知缺陷，且大多可在本层收口而无需契约变更。
+3. **未闭合项（P-5 余量，见 `.trae/documents/20261129_模块5_部署脚本与分层收口.md` §5.3 与 `20261129_模块4_页面差集与安装确认.md`）**：
+   - `#63` 多窗口并发写无 revision/If-Match（需 `contracts/audio-project.schema.json` MINOR + 后端 ETag + 前端条件请求）——**未开始**。
+   - 14#A-2 任务中心只有内存 store、后端无任务列表端点；14#C-1 残余（A/B 产物目录不在 `audio-files` 白名单）；14#D-1 翻唱分析无进度/取消端点；13#3 草稿深拷贝、13#4 `uploads.py` 单一真相源残余漂移、14#B-1 后端静默删稿、05#10 双视图选中/锚点两套实现。
+   - 10#6 草稿并发用例、10#8 E2E fps 硬门禁与报告路径、10#9 桌面 E2E 覆写根配置。
+   - 12#P1-4 仅警告不阻断 3.14；NSSM 真实安装/非特权账户/Docker 非 root/离线 bat 四分支均**未实跑**（环境限制）；`deploy/compose.yml` 未同步非 root（O-8）；`tool_registry.py:1350,1395` 仍有两处 `from workstation.api import cover`（O-9）。
+   - P2/P3 约 290 条（`docs/项目审查报告-20261128.md` 第三章）整体未开工。
+4. **接续入口**：`20261129_模块4_页面差集与安装确认.md`、`20261129_模块5_部署脚本与分层收口.md`；代码入口 `frontend/src/api/exports.ts`（`mp3Available`）、`frontend/src/pages/{VoiceLibraryPage,DuetPage,ModelsPage}.tsx`、`install-offline.bat`、`deploy/windows/install-service.ps1`、`Dockerfile`、`workstation/protocols/tool_registry.py`。
+5. **状态**：P-5 **部分闭合**（9 条已修 + 1 条转文档承接；余量如上）。
+6. **证据**：`frontend_gate_20261129_124500/`；`pytest` 945 passed；`verify_offline_final.log`；`install-service.ps1` PowerShell 5.1/7 语法 0 错（UTF-8 BOM 已补）。
+7. **裁决追踪**：`ASK-20261129-04`（服务默认账户改 `NT AUTHORITY\NetworkService`，**已实施待追认** —— 选项：批准最小权限 / 回退 LocalSystem / 改指定用户）与 `ASK-20261129-05`（Docker 非 root 已落地，compose 属主方案 —— 选项：compose 加 `user: "${UID}:${GID}"` / 文档 chown / 接受宿主属主要求）**待人类裁决**；实体登记见 `20261129_模块5_部署脚本与分层收口.md` §5.3 的 O-11 / O-12 与上方「请示闭环」表（GN-004 交付前审查 F1 已要求补齐，本节为补齐后表述）。
+
+## P-3 前端交接（2026-11-29 12:00，已闭合）
+
+1. **做到哪了**：P0-2 残余（Mock 导出二进制 MIDI/MusicXML）+ #27–#35 + #44（谱面坐标/命中/重绘/附点/键盘/小调/命令队列/删稿确认/迟到响应）与 #30 + #37–#43 + #45/#46（10Hz 扇出、包络原点、解码基准、onEnded、保存单飞、撤销栈、切工程保护、录音兜底、错误边界、输入框快捷键）全部落地。
+2. **为什么**：#27/#28/#30 是「用户可感知但静默错」的核心交互缺陷；#40/#41/#42/#43 是数据丢失风险；#45 是整页白屏。
+3. **未闭合项**：`AudioTimelinePanel` 播放仍 10Hz 写 `setPlayhead`（P2-23）；`bufferCache` 每次播放失效、`AudioContext` 每次新建（P2-24/25）；拖动 `pointermove` 直写 store（P2-19/22/27）；跨行长音符仍按 `start` 归单行（无 tie）；VexFlow 附点/降号视觉与读屏行为未做浏览器视觉验证。
+4. **接续入口**：`.trae/documents/20261129_模块4_谱面交互与导出Mock.md`、`20261129_模块4_时间线播放与壳层.md`；`frontend/src/features/compose/{StaffScore.tsx,staffLayout.ts}`、`frontend/src/features/timeline/{playback.ts,useProjectStore.ts}`。
+5. **状态**：P-3 **已闭合**（三重闸 PASSED）。
+6. **证据**：`frontend_gate_20261129_114500/`（首轮 2 failed 的逐字摘录见 `test2_playwright.first-run.log`，修正后 24 passed）。
+7. **裁决追踪**：无新增请示；E2E 首轮两处修正（撤销按钮选择器限定 `compose-toolbar`、拖拽改用锚点真实 y）经 GN-004 判定为**合理修正而非改弱**。
+
+## P-4 协议/门禁/文档交接（2026-11-29 12:20，已闭合）
+
+1. **做到哪了**：#22（draft_id 以 inputSchema 顶层为准 + 冲突显式报错）、#23（`call_tool` 按 inputSchema 浅层校验 → `TOOL_ARGS_INVALID`，不执行 handler）、#25（`MusicConfig` 补齐 5 字段，契约未动）、#26（MCP SSE 真实写入点 + `Last-Event-ID` 回放/resync + 断开回收）、#57（SSE 断连回收用例）、#58（`desktop/package.json` 增 `test` script）、#55（`real-contract.spec.ts` 默认 skip，`e2e:real` 入口）、#56（Mock undo/redo/submit 语义与契约对齐）、#59（README 指标改为实测+取数时间）、#61（pyproject 与 requirements 同下限；Dockerfile 精确 patch tag，digest 待联网校准）、#62（compose 改 `127.0.0.1:8200:8200`）。
+2. **为什么**：这些是「协议声明与实现漂移」「门禁只覆盖 Mock」「文档指标过期」类结构性缺口，不修则后续任何回归都缺少可信基线。
+3. **未闭合项**：`config.default.json` 的 `music` 段仍未补 5 键（需 s0601 改 `workstation-config.schema.json`，须人类授权）；MCP 通知未做 capability 协商；`tools/verify_migration.py` 现存 9 项不通过为改动前既有状态（与本轮文件无关）；Docker 基础镜像 digest 未锁定；Mock `create_draft` 返回 version=1（后端 0）等语义差异仍在。
+4. **接续入口**：`.trae/documents/20261129_模块3_协议校验与配置补全.md`、`20261129_模块0_门禁口径与构建一致性.md`。
+5. **状态**：P-4 **已闭合**（后端 944 passed；前端三重闸 PASSED；desktop node 门禁 PASS）。
+6. **证据**：`frontend_gate_20261129_121900/`、`verify_offline_final.log`、`build_offline_manifest.py --check` 退出 0。
+7. **裁决追踪**：无新增请示。已知偏离并登记：`compose-editing.spec.ts` 两处版本断言 v4/v5 → v6/v7（因 #56 修正 Mock 撤销语义，属测试跟进真实契约，非放宽）。
+
+## GN-004 P-2/P-3 审查处置（2026-11-29 12:10，CAUTION-PASS）
+
+- 结论：警示放行，无阻断、无 SOFT_BLOCK；F1–F14 全部处置。
+- 代码级：**F1** Origin 由「同机任意端口」收紧为**同源精确匹配**（`Origin == http://<Host>`）或 CORS 白名单；**F2** token 去重集合加 `_MISSING_TOKEN_LOG_CAP = 512`；**F11** 状态页新增 `updater.ready`（无公钥时提示而非每次失败）；**F12** 数据根恢复后不再自动跳转，改广播 + 用户点击；**F14** `beforeunload` 上移到 `App.tsx`（面板关闭也生效）；**F5/F6** 在 `scoreLayout.ts` 标 `@deprecated`、在 `StaffScore.tsx` 注释 `yTolerance` 口径。
+- 证据/元数据：**F3** test3 清单证据改 `errorBoundary.test.tsx`；**F4/F13** 文档盘符改 `c:`、`issue_id` 去重（模块4-01/02）、补 `ScorePanel.tsx`/`timeline/README.md`、移除未改文件；**F8** Host 文档步骤勾选；**F9** 补 `test2_playwright.first-run.log`（逐字摘录）；**F10** 桌面文档「托盘」表述更正。
+- **F7** 保留 `testserver`/`test` 无条件放行（单标签主机名公网不可解析），已在 `_BUILTIN_ALLOWED_HOSTS` 注释与变更文档登记理由。
+

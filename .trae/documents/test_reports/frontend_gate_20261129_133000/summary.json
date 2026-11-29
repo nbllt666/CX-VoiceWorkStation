@@ -1,0 +1,19 @@
+{
+  "skill": "s0402-frontend-triple-gate",
+  "timestamp": "2026-11-29 13:31:00+08:00",
+  "status": "PASSED",
+  "state": "已闭合",
+  "evidence_path": ".trae/documents/test_reports/frontend_gate_20261129_133000/",
+  "summary": "P-5 批次 2 后三重闸：单测 45 文件 / 339 用例全绿；Playwright 24 passed + 5 skipped（#55 opt-in）；Mock 回归 8 组全 PASS（1 组为 opt-in skip）。",
+  "tests": {
+    "test1_unit_vitest": { "status": "PASS", "files": 45, "cases": 339, "log": "test1_streamlit.log",
+      "note": "本仓无 Streamlit，Test1 语义映射为 vitest（文件名为 s0402 固定契约）。" },
+    "test2_e2e_playwright": { "status": "PASS", "cases": 24, "skipped": 5, "log": "test2_playwright.log" },
+    "test3_mock_regression": { "status": "PASS", "checklist": "test3_mock_checklist.md", "items": 8, "passed": 7,
+      "not_covered": ["真实后端契约冒烟默认 skip", "Mock 未覆盖 /api/music/tasks（静默降级）"] }
+  },
+  "failed_cases": [],
+  "extra": { "typecheck": { "status": "PASS", "errors": 0 } },
+  "next_actions": ["重建 dist/MANIFEST 并跑 verify_offline", "GN-004 复核 #63 与任务列表/音频类别增量"],
+  "rerun_entry": "cd frontend; npx vitest run && npx playwright test"
+}

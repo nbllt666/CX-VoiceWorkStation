@@ -1,8 +1,10 @@
 /**
  * 任务中心：SSE 主 + 轮询兜底；展示 stage / progress / steps / error，完成播放。
  *
- * 展示组件（TaskCenter）纯受控；TaskCenterPanel 订阅 taskStore 并驱动监听。
+ * 展示组件（TaskCenter）纯受控；TaskCenterPanel 订阅 taskStore 并驱动监听，
+ * 挂载时补拉一次后端任务列表（`GET /api/music/tasks`），使刷新后仍能看到历史任务。
  */
+import { useEffect } from 'react'
 import {
   CheckCircle2,
   Circle,
@@ -16,6 +18,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { apiUrl } from '@/api/http'
+import { musicApi } from '@/api/music'
 import type { TaskInfo, TaskStatus, TaskStepStatus } from '@/api/types'
 import { Button, Empty } from '@/components/ui'
 import { useI18n } from '@/i18n'
@@ -254,6 +257,33 @@ export function TaskCenterPanel() {
   const watchTask = useTaskStore((state) => state.watchTask)
   const unwatchTask = useTaskStore((state) => state.unwatchTask)
   const clearFinished = useTaskStore((state) => state.clearFinished)
+  const upsertTask = useTaskStore((state) => state.upsertTask)
+
+  // 挂载时补拉历史任务（刷新后 store 归零 → 仅靠 SSE/轮询看不到已完成任务）。
+  // 合并规则：本地已存在且非终态的任务**整条跳过**，保留 SSE/轮询的实时进度；
+  // 拉取失败静默（旧后端无该端点 / Mock 未覆盖时不得影响主链路）。
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const history = await musicApi.listTasks()
+        if (cancelled) return
+        const current = useTaskStore.getState().tasks
+        history.tasks.forEach((task) => {
+          const existing = current[task.song_id]
+          const localActive =
+            existing && (existing.status === 'pending' || existing.status === 'running')
+          if (localActive) return
+          upsertTask(task)
+        })
+      } catch {
+        // 历史补拉为旁路增强，失败不影响 SSE + 轮询
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [upsertTask])
 
   const list = (Object.values(tasks) as TaskInfo[]).sort((left, right) => {
     const a = left.created_at ?? ''

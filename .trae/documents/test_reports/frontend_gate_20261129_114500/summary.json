@@ -1,0 +1,45 @@
+{
+  "skill": "s0402-frontend-triple-gate",
+  "timestamp": "2026-11-29 11:58:00+08:00",
+  "status": "PASSED",
+  "state": "已闭合",
+  "evidence_path": ".trae/documents/test_reports/frontend_gate_20261129_114500/",
+  "summary": "P-3 前端改动通过三重闸：单测 44 文件 / 299 用例全绿；Playwright E2E 24 项全绿（首次 2 项失败已定位为 P-3 引入的选择器歧义与二维命中导致的 fixed-y 拖拽，修正 E2E 取样后复跑全绿）；Mock 回归 13 条逐条核对，12 条 PASS、1 条显式未覆盖（真实后端契约冒烟，登记 P-4）。",
+  "tests": {
+    "test1_unit_vitest": {
+      "status": "PASS",
+      "entry": "cd frontend; npx vitest run",
+      "files": 44,
+      "cases": 299,
+      "log": "test1_streamlit.log",
+      "note": "本仓无 Streamlit，Test1 语义映射为 vitest 单测；文件名为该 Skill 固定契约。"
+    },
+    "test2_e2e_playwright": {
+      "status": "PASS",
+      "entry": "cd frontend; npx playwright test",
+      "cases": 24,
+      "log": "test2_playwright.log",
+      "note": "首次运行 2 failed（compose-editing 撤销选择器歧义、perf 拖拽固定 y 与二维命中断层）；已修 e2e 取样并复跑全绿。"
+    },
+    "test3_mock_regression": {
+      "status": "PASS",
+      "checklist": "test3_mock_checklist.md",
+      "items": 13,
+      "passed": 12,
+      "not_covered": ["真实后端 VITE_MOCK=0 契约冒烟（复核项 #55 → P-4）"]
+    }
+  },
+  "failed_cases": [],
+  "extra": {
+    "typecheck": { "status": "PASS", "entry": "cd frontend; npm run typecheck", "errors": 0 },
+    "pre_existing_fixes": [
+      "e2e/compose-editing.spec.ts：撤销/重做定位限定到 data-testid=compose-toolbar（时间线新增了第二个「撤销」按钮）",
+      "e2e/perf.spec.ts：拖拽起点改用 data-melody-anchors 的真实 y（#28 起命中判定为二维）"
+    ]
+  },
+  "next_actions": [
+    "P-4 补 #55：VITE_MOCK=0 + 运行中后端的契约冒烟（真实后端门禁）",
+    "主线程拉起 GN-004 对本批 P-2/P-3 产出做独立审查"
+  ],
+  "rerun_entry": "cd frontend; npx vitest run && npx playwright test"
+}

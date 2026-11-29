@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import time
@@ -381,6 +382,51 @@ async def test_import_api(client, voice_env):
     imported = response.json()["imported"]
     assert len(imported) == 1
     assert imported[0]["id"] != card["id"]
+
+
+@pytest.mark.asyncio
+async def test_import_api_does_not_block_event_loop(client, voice_env, monkeypatch):
+    """N-5：/import 的解包/复制/分析走 asyncio.to_thread，导入期间事件循环仍可调度心跳。
+
+    注入慢实现（线程内 sleep）并在导入期间跑 5ms 心跳：若端点仍同步调用
+    `store.import_archive`，事件循环被独占 → 心跳计数在慢实现执行期间不会推进。
+    """
+    ticks = 0
+    stop = False
+    observed = {}
+
+    async def heartbeat():
+        nonlocal ticks
+        while not stop:
+            await asyncio.sleep(0.005)
+            ticks += 1
+
+    def slow_import(source, filename):
+        before = ticks
+        time.sleep(0.25)
+        observed["during"] = ticks - before
+        return []
+
+    monkeypatch.setattr(store, "import_archive", slow_import)
+
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    task = asyncio.create_task(heartbeat())
+    await asyncio.sleep(0.02)  # 让心跳先进入稳态
+    try:
+        response = await client.post(
+            "/api/voice-refs/import",
+            files={"file": ("slow.cxvoice", b"fake-archive", "application/zip")},
+        )
+    finally:
+        stop = True
+        await task
+    elapsed = loop.time() - started
+
+    assert response.status_code == 201, response.text
+    assert response.json() == {"status": "success", "imported": []}
+    assert observed["during"] > 0, "导入期间事件循环被阻塞（心跳计数器未推进）"
+    assert elapsed >= 0.25  # 慢实现确实被完整执行（未提前返回）
 
 
 # ---------------------------------------------------------------------------

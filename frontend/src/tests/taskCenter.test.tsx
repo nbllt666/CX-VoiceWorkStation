@@ -1,8 +1,19 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskInfo } from '@/api/types'
-import { TaskCenter } from '@/features/library/TaskCenter'
+import { TaskCenter, TaskCenterPanel } from '@/features/library/TaskCenter'
+import { resetTaskRuntime, useTaskStore } from '@/stores/taskStore'
 import { useUiStore } from '@/stores/uiStore'
+
+const musicMocks = vi.hoisted(() => ({
+  listTasks: vi.fn(),
+  getTask: vi.fn(),
+}))
+
+vi.mock('@/api/music', () => ({
+  musicApi: musicMocks,
+  DEFAULT_TASK_LIST_LIMIT: 50,
+}))
 
 const TASKS: TaskInfo[] = [
   {
@@ -63,6 +74,10 @@ function renderCenter(sseState: 'idle' | 'connecting' | 'open' | 'fallback' = 'o
 
 beforeEach(() => {
   useUiStore.setState({ language: 'zh-CN', theme: 'dark', shortcuts: {} })
+  musicMocks.listTasks.mockReset()
+  musicMocks.getTask.mockReset()
+  resetTaskRuntime()
+  useTaskStore.setState({ tasks: {}, watched: [], sseState: 'idle' })
 })
 
 describe('TaskCenter', () => {
@@ -107,3 +122,58 @@ describe('TaskCenter', () => {
 function withinTask(songId: string): string {
   return screen.getByTestId(`task-${songId}`).textContent ?? ''
 }
+
+/**
+ * 14#A-2：任务中心刷新后不能只剩内存 store 里的任务。
+ *
+ * 旧实现只读 `useTaskStore`（内存），页面刷新 → tasks 归零 → 历史任务全部消失。
+ */
+const HISTORY_DONE: TaskInfo = {
+  song_id: 'song-history',
+  title: '历史完成的歌',
+  status: 'completed',
+  stage: 'done',
+  progress: 1,
+  error: null,
+  created_at: '2026-11-20T10:00:00+08:00',
+  audio_url: '/api/audio-files/songs/song-history/final.wav',
+}
+
+describe('TaskCenterPanel 历史任务补拉（14#A-2）', () => {
+  it('挂载时拉取任务列表，刷新后仍能看到历史任务', async () => {
+    musicMocks.listTasks.mockResolvedValue({ tasks: [HISTORY_DONE] })
+
+    render(<TaskCenterPanel />)
+
+    expect(await screen.findByTestId('task-song-history')).toBeInTheDocument()
+    expect(withinTask('song-history')).toContain('历史完成的歌')
+    expect(screen.getByTestId('task-audio-song-history')).toHaveAttribute(
+      'src',
+      '/api/audio-files/songs/song-history/final.wav',
+    )
+    expect(musicMocks.listTasks).toHaveBeenCalledTimes(1)
+  })
+
+  it('本地进行中的任务优先保留，不被历史快照覆盖进度', async () => {
+    // 后端列表里的同一任务仍是旧进度（0.1），本地 SSE/轮询已推进到 0.4
+    musicMocks.listTasks.mockResolvedValue({
+      tasks: [{ ...TASKS[0], progress: 0.1, status: 'running' }],
+    })
+    useTaskStore.setState({ tasks: { 'song-running': TASKS[0] }, watched: [], sseState: 'idle' })
+
+    render(<TaskCenterPanel />)
+
+    await waitFor(() => expect(musicMocks.listTasks).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(withinTask('song-running')).toContain('40%'))
+  })
+
+  it('列表端点失败（旧后端/Mock 未覆盖）时静默降级，不影响渲染', async () => {
+    musicMocks.listTasks.mockRejectedValue(new Error('404 Mock 未覆盖的端点'))
+    useTaskStore.setState({ tasks: { 'song-running': TASKS[0] }, watched: [], sseState: 'idle' })
+
+    render(<TaskCenterPanel />)
+
+    await waitFor(() => expect(musicMocks.listTasks).toHaveBeenCalledTimes(1))
+    expect(withinTask('song-running')).toContain('40%')
+  })
+})

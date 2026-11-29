@@ -57,6 +57,10 @@ export const useComposerStore = create<ComposerState>((set) => ({
           conflict: state.conflict || result.error?.code === 'CONFLICT',
         }
       }
+      // 草稿归属守卫：跨草稿的迟到响应整包丢弃，避免覆盖当前草稿的工作区
+      if (result.draft_id && state.draftId && result.draft_id !== state.draftId) {
+        return state
+      }
       // version 守卫：过期响应整包丢弃，避免旧快照覆盖新编辑
       if (isStaleVersion(state.version, result.version)) {
         return state

@@ -205,6 +205,129 @@ async def test_call_tool_invalid_arguments_type():
 
 
 # ---------------------------------------------------------------------------
+# #22 music_edit_score 的 draft_id 位置口径（inputSchema 声明为准 = 顶层）
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_edit_score_top_level_draft_id_per_schema(client):
+    """按 inputSchema 声明把 draft_id 放**顶层** → 命令成功（args 内不再重复传）。"""
+    created = await _call(client, "music_edit_score", {"command": "create_draft", "args": {}})
+    assert created["success"] is True
+    draft_id = created["result"]["draft_id"]
+
+    body = await _call(
+        client,
+        "music_edit_score",
+        {
+            "draft_id": draft_id,
+            "command": "add_note",
+            "args": {"track": "melody", "pitch": "C4", "beats": 1.0, "lyric": "你"},
+        },
+    )
+    assert body["success"] is True
+    assert body["result"]["draft_id"] == draft_id
+    assert body["result"]["snapshot"]["melody"][-1]["pitch"] == "C4"
+
+
+@pytest.mark.asyncio
+async def test_edit_score_create_draft_ignores_top_level_draft_id(client):
+    """create_draft 时顶层 draft_id 被忽略（新建草稿，与 schema 描述一致）。"""
+    body = await _call(
+        client, "music_edit_score", {"draft_id": "ignored-id", "command": "create_draft", "args": {}}
+    )
+    assert body["success"] is True
+    assert body["result"]["draft_id"] != "ignored-id"
+
+
+@pytest.mark.asyncio
+async def test_edit_score_conflicting_draft_id_places_returns_readable_error(client):
+    """两处 draft_id 冲突 → COMMAND_ARGS_INVALID，明确指出两处位置且不执行命令。"""
+    created = await _call(client, "music_edit_score", {"command": "create_draft", "args": {}})
+    draft_id = created["result"]["draft_id"]
+
+    body = await _call(
+        client,
+        "music_edit_score",
+        {"draft_id": draft_id, "command": "get_draft", "args": {"draft_id": "another-id"}},
+    )
+    assert body["success"] is False
+    error = body["error"]
+    assert error["code"] == "COMMAND_ARGS_INVALID"
+    assert "位置冲突" in error["message"]
+    assert error["details"]["conflict"] == {"top_level": draft_id, "args": "another-id"}
+
+
+@pytest.mark.asyncio
+async def test_edit_score_contract_style_args_draft_id_still_accepted(client):
+    """契约式（args.draft_id）传参保持兼容（冻结契约 args_<command>.required）。"""
+    created = await _call(client, "music_edit_score", {"command": "create_draft", "args": {}})
+    draft_id = created["result"]["draft_id"]
+
+    body = await _call(
+        client,
+        "music_edit_score",
+        {"command": "get_draft", "args": {"draft_id": draft_id}},
+    )
+    assert body["success"] is True
+    assert body["result"]["draft_id"] == draft_id
+    assert body["result"]["snapshot"]["title"] == "未命名"
+
+
+# ---------------------------------------------------------------------------
+# #23 call_tool 入口 inputSchema 最小校验
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_call_tool_missing_required_returns_tool_args_invalid():
+    """缺必填 → TOOL_ARGS_INVALID（结构化错误，不执行 handler）。"""
+    body = await tool_registry.call_tool("music_get_task", {})
+    assert body["success"] is False
+    error = body["error"]
+    assert error["code"] == "TOOL_ARGS_INVALID"
+    assert error["details"]["errors"][0]["validator"] == "required"
+    assert "task_id" in error["message"]
+
+
+@pytest.mark.asyncio
+async def test_call_tool_wrong_type_returns_tool_args_invalid():
+    """类型错 → TOOL_ARGS_INVALID。"""
+    body = await tool_registry.call_tool("music_get_task", {"task_id": 42})
+    assert body["success"] is False
+    error = body["error"]
+    assert error["code"] == "TOOL_ARGS_INVALID"
+    assert error["details"]["errors"][0]["path"] == "task_id"
+    assert error["details"]["errors"][0]["validator"] == "type"
+
+
+@pytest.mark.asyncio
+async def test_call_tool_valid_args_pass_through():
+    """合法参数 → 正常进入 handler（music_list_drafts 空表）。"""
+    body = await tool_registry.call_tool("music_list_drafts", {})
+    assert body["success"] is True
+    assert body["result"]["drafts"] == []
+
+
+@pytest.mark.asyncio
+async def test_call_tool_invalid_args_do_not_execute_handler(client):
+    """参数非法时 handler 不执行（无草稿被创建）。"""
+    body = await _call(client, "music_edit_score", {"command": 123, "args": {}})
+    assert body["success"] is False
+    assert body["error"]["code"] == "TOOL_ARGS_INVALID"
+    listed = await _call(client, "music_list_drafts")
+    assert listed["result"]["drafts"] == []
+
+
+@pytest.mark.asyncio
+async def test_unknown_tool_is_not_server_error(client):
+    """未知工具仍是 HTTP 200 + success=false（不升级为 500）。"""
+    resp = await client.post("/call", json={"tool": "music_dance", "arguments": {}})
+    assert resp.status_code == 200
+    assert resp.json()["success"] is False
+
+
+# ---------------------------------------------------------------------------
 # 扩展工具最小业务路径
 # ---------------------------------------------------------------------------
 
@@ -301,6 +424,33 @@ async def test_waveform_blocks_path_traversal(client):
     assert "越出" in body["error"]
 
 
+def test_audio_catalog_parity_with_api_layer(tmp_path, monkeypatch):
+    """13#5：协议层自持的音频目录/列表口径必须与 api.protocol_status 一致。
+
+    协议层（workstation/protocols/tool_registry.py）不再导入 api 层，故另持一份
+    「类别 → 目录」映射与扫描实现；本用例逐类别、逐文件比对两处输出，防两处漂移。
+    """
+    from workstation.api import protocol_status
+    from workstation.services import duet_pipeline
+
+    settings = get_settings()
+    monkeypatch.setattr(settings.music, "songs_dir", str(tmp_path / "songs"))
+    monkeypatch.setattr(settings.sovits_svc, "infer_output_dir", str(tmp_path / "svc"))
+    monkeypatch.setattr(settings.projects, "data_dir", str(tmp_path / "projects"))
+    # 两处读取 DUET_DIR 的方式不同：protocol_status 是模块级导入快照，协议层按调用时读取
+    monkeypatch.setattr(duet_pipeline, "DUET_DIR", tmp_path / "duet")
+    monkeypatch.setattr(protocol_status, "DUET_DIR", tmp_path / "duet")
+
+    song_dir = tmp_path / "songs" / "song-1"
+    song_dir.mkdir(parents=True)
+    (song_dir / "final.wav").write_bytes(b"RIFF" + b"\x00" * 64)
+    (song_dir / "notes.txt").write_text("ignored", encoding="utf-8")
+
+    assert tool_registry._audio_category_dirs() == protocol_status.audio_category_dirs()  # noqa: SLF001
+    assert tool_registry._list_audio_files("songs") == protocol_status.list_audio_files("songs")  # noqa: SLF001
+    assert tool_registry._list_audio_files() == protocol_status.list_audio_files()  # noqa: SLF001
+
+
 @pytest.mark.asyncio
 async def test_upload_audio_base64(client):
     """music_upload_audio：base64 + 白名单扩展写盘（UUID 命名）。"""
@@ -365,4 +515,6 @@ async def test_cover_model_profiles(client):
 
     bad = await _call(client, "cover", {"action": "unknown"})
     assert bad["success"] is False
-    assert bad["error"]["code"] == "COVER_ACTION_INVALID"
+    # action 枚举由 inputSchema 声明，入口最小校验先行拦截（不执行 handler）
+    assert bad["error"]["code"] == "TOOL_ARGS_INVALID"
+    assert bad["error"]["details"]["errors"][0]["validator"] == "enum"

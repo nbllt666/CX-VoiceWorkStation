@@ -1,6 +1,10 @@
 """音频工程项目存储（Task 10）。
 
-契约：``contracts/audio-project.schema.json`` @version 1.0.0（只读，禁改）。
+契约：``contracts/audio-project.schema.json`` @version 1.1.0（只读，禁改）。
+
+1.1.0 增量（P1 #63 多窗口并发写保护）：工程对象带可选 ``revision``
+（integer ≥1，缺省 1）。读盘时缺失按 1 补齐（不写回）；每次成功保存
+``revision = 当前 + 1`` 并重新走契约校验；API 层据此提供 ETag / If-Match。
 
 落盘结构::
 
@@ -52,7 +56,7 @@ _WRITE_LOCK = threading.Lock()
 
 # PUT 允许的顶层字段（完整工程对象与局部补丁均接受；id/created_at 仅作一致性校验）
 _UPDATABLE_FIELDS = ("title", "sample_rate", "tracks", "assets")
-_READONLY_FIELDS = ("id", "created_at", "updated_at")
+_READONLY_FIELDS = ("id", "created_at", "updated_at", "revision")
 
 # GET /assets 上传转换格式（webm/opus/m4a 依赖 ffmpeg 转 wav）
 CONVERT_SUFFIXES = {".webm", ".opus", ".m4a", ".oga", ".aac"}
@@ -86,6 +90,56 @@ class ProjectConflict(ProjectError):
 
     def __init__(self, message: str):
         super().__init__(message, code="PROJECT_EXISTS", status_code=409)
+
+
+class ProjectRevisionConflict(ProjectError):
+    """乐观并发冲突：调用方持有的 revision 已落后于磁盘（HTTP 412）。
+
+    Attributes:
+        current_revision: 服务端当前 revision（供前端提示/强制覆盖时回填）
+        updated_at: 服务端当前的 updated_at（ISO8601，可为 None）
+    """
+
+    def __init__(self, current_revision: int, updated_at: Optional[str] = None):
+        super().__init__(
+            f"工程已被其他窗口修改（当前 revision={current_revision}）",
+            code="PROJECT_CONFLICT",
+            status_code=412,
+        )
+        self.current_revision = current_revision
+        self.updated_at = updated_at
+
+
+# ---------------------------------------------------------------------------
+# revision（乐观并发控制令牌）
+# ---------------------------------------------------------------------------
+
+
+def revision_of(project: dict) -> int:
+    """读取工程 revision；缺失/非法（非 int、<1）一律视为 1（兼容 1.0.0 旧文件）。
+
+    只读、不改写传入对象——需要规范化落盘用 ``_normalize_revision``。
+    """
+    revision = project.get("revision") if isinstance(project, dict) else None
+    if isinstance(revision, bool) or not isinstance(revision, int):
+        return 1
+    return revision if revision >= 1 else 1
+
+
+def _normalize_revision(project: dict) -> dict:
+    """把缺省/非法的 revision 就地补成 1（读盘时调用，不写回磁盘）。"""
+    revision = project.get("revision")
+    if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
+        project["revision"] = 1
+    return project
+
+
+def _next_revision(base: int) -> int:
+    """下一次写入的 revision（当前 + 1），并做 ≥1 防御性校验。"""
+    revision = int(base) + 1
+    if revision < 1:
+        raise ProjectValidationError(f"revision 非法: {revision}（必须 ≥1）")
+    return revision
 
 
 def _now_iso() -> str:
@@ -222,7 +276,10 @@ def _write_project(directory: Path, project: dict) -> None:
 
 
 def _read_project(directory: Path) -> Optional[dict]:
-    """读取 project.json；不存在返回 None，损坏抛 ProjectValidationError。"""
+    """读取 project.json；不存在返回 None，损坏抛 ProjectValidationError。
+
+    返回值始终带 ``revision``（1.0.0 旧文件缺字段时按 1 补齐，不写回磁盘）。
+    """
     target = directory / "project.json"
     if not target.is_file():
         return None
@@ -233,7 +290,7 @@ def _read_project(directory: Path) -> Optional[dict]:
         raise ProjectValidationError(f"工程元数据损坏: {target} ({exc})") from exc
     if not isinstance(data, dict):
         raise ProjectValidationError(f"工程元数据损坏: {target}（根节点必须为对象）")
-    return data
+    return _normalize_revision(data)
 
 
 # ---------------------------------------------------------------------------
@@ -277,6 +334,7 @@ def create_project(
         "sample_rate": sample_rate,
         "created_at": now,
         "updated_at": now,
+        "revision": 1,
         "tracks": copy.deepcopy(tracks or []),
         "assets": copy.deepcopy(assets or []),
     }
@@ -329,6 +387,7 @@ def list_projects() -> list[dict]:
                 "sample_rate": project.get("sample_rate"),
                 "created_at": project.get("created_at"),
                 "updated_at": project.get("updated_at"),
+                "revision": revision_of(project),
                 "track_count": len(project.get("tracks", [])),
                 "asset_count": len(project.get("assets", [])),
             }
@@ -336,40 +395,64 @@ def list_projects() -> list[dict]:
     return summaries
 
 
-def update_project(project_id: str, patch: dict) -> dict:
+def update_project(
+    project_id: str,
+    patch: dict,
+    *,
+    expected_revision: Optional[int] = None,
+) -> dict:
     """更新工程元数据（局部补丁或完整工程对象）。
 
     - 允许字段：title / sample_rate / tracks / assets（整体替换）；
     - id/created_at 若出现在请求体，必须与现有工程一致；updated_at 由服务端重写；
-    - 未知字段一律拒绝（拦截前端误传）。
+    - ``revision`` 为只读：请求体若携带且与磁盘当前值不符，按并发冲突（412）拒绝；
+    - ``expected_revision``（API 层 If-Match）与磁盘当前 ``revision`` 不符 → 冲突；
+      读-改-写全程在同一把写锁内完成，避免校验与写入之间的 TOCTOU 窗口；
+    - 未知字段一律拒绝（拦截前端误传）；
+    - 每次成功保存 ``revision = 当前 + 1``，写盘前重跑契约校验（revision ≥1）。
 
     Raises:
         ProjectNotFound: 工程不存在
         ProjectValidationError: 补丁非法或更新后不符合契约
+        ProjectRevisionConflict: expected_revision 与当前 revision 不符
     """
     if not isinstance(patch, dict):
         raise ProjectValidationError("更新请求体必须为 JSON 对象")
 
-    current = get_project(project_id)
-    unknown = sorted(set(patch) - set(_UPDATABLE_FIELDS) - set(_READONLY_FIELDS))
-    if unknown:
-        raise ProjectValidationError(f"更新包含未知字段: {', '.join(unknown)}")
-    if "id" in patch and patch["id"] != current["id"]:
-        raise ProjectValidationError("禁止修改工程 id")
-    if "created_at" in patch and patch["created_at"] != current["created_at"]:
-        raise ProjectValidationError("禁止修改 created_at")
-
-    merged = copy.deepcopy(current)
-    for field_name in _UPDATABLE_FIELDS:
-        if field_name in patch:
-            merged[field_name] = copy.deepcopy(patch[field_name])
-    merged["updated_at"] = _now_iso()
-    validate_project(merged)
-
     directory = project_dir(project_id)
     with _WRITE_LOCK:
+        current = _read_project(directory)
+        if current is None:
+            raise ProjectNotFound(f"工程不存在: {project_id}")
+
+        current_revision = revision_of(current)
+        unknown = sorted(set(patch) - set(_UPDATABLE_FIELDS) - set(_READONLY_FIELDS))
+        if unknown:
+            raise ProjectValidationError(f"更新包含未知字段: {', '.join(unknown)}")
+        if "id" in patch and patch["id"] != current["id"]:
+            raise ProjectValidationError("禁止修改工程 id")
+        if "created_at" in patch and patch["created_at"] != current["created_at"]:
+            raise ProjectValidationError("禁止修改 created_at")
+        if "revision" in patch and patch["revision"] != current_revision:
+            raise ProjectRevisionConflict(current_revision, current.get("updated_at"))
+        if expected_revision is not None and int(expected_revision) != current_revision:
+            raise ProjectRevisionConflict(current_revision, current.get("updated_at"))
+
+        merged = copy.deepcopy(current)
+        for field_name in _UPDATABLE_FIELDS:
+            if field_name in patch:
+                merged[field_name] = copy.deepcopy(patch[field_name])
+        merged["updated_at"] = _now_iso()
+        merged["revision"] = _next_revision(current_revision)
+        validate_project(merged)
+
         _write_project(directory, merged)
-    logger.info("工程已更新: id=%s fields=%s", project_id, sorted(set(patch) & set(_UPDATABLE_FIELDS)))
+    logger.info(
+        "工程已更新: id=%s revision=%s fields=%s",
+        project_id,
+        merged["revision"],
+        sorted(set(patch) & set(_UPDATABLE_FIELDS)),
+    )
     return merged
 
 
@@ -390,6 +473,8 @@ def delete_project(project_id: str) -> None:
 def add_asset(project_id: str, asset: dict) -> dict:
     """登记素材到工程 assets[] 并原子落盘，返回更新后的素材条目。
 
+    与 ``update_project`` 一致：读-改-写在写锁内完成，成功后 ``revision + 1``。
+
     Raises:
         ProjectNotFound: 工程不存在
         ProjectValidationError: 素材非法 / id 重复 / path 非法
@@ -397,19 +482,28 @@ def add_asset(project_id: str, asset: dict) -> dict:
     if not isinstance(asset, dict):
         raise ProjectValidationError("素材必须为 JSON 对象")
 
-    current = get_project(project_id)
-    if any(existing["id"] == asset.get("id") for existing in current["assets"]):
-        raise ProjectValidationError(f"素材 id 重复: {asset.get('id')!r}")
-
-    merged = copy.deepcopy(current)
-    merged["assets"].append(copy.deepcopy(asset))
-    merged["updated_at"] = _now_iso()
-    validate_project(merged)
-
     directory = project_dir(project_id)
     with _WRITE_LOCK:
+        current = _read_project(directory)
+        if current is None:
+            raise ProjectNotFound(f"工程不存在: {project_id}")
+        if any(existing["id"] == asset.get("id") for existing in current["assets"]):
+            raise ProjectValidationError(f"素材 id 重复: {asset.get('id')!r}")
+
+        merged = copy.deepcopy(current)
+        merged["assets"].append(copy.deepcopy(asset))
+        merged["updated_at"] = _now_iso()
+        merged["revision"] = _next_revision(revision_of(current))
+        validate_project(merged)
+
         _write_project(directory, merged)
-    logger.info("工程素材已登记: project=%s asset=%s path=%s", project_id, asset.get("id"), asset.get("path"))
+    logger.info(
+        "工程素材已登记: project=%s asset=%s path=%s revision=%s",
+        project_id,
+        asset.get("id"),
+        asset.get("path"),
+        merged["revision"],
+    )
     return merged["assets"][-1]
 
 

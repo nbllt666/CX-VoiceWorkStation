@@ -2,7 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { ApiError } from '@/api/http'
 import type { DuetTask } from '@/api/types'
-import { DuetPage } from '@/pages/DuetPage'
+import {
+  DUET_POLL_BASE_MS,
+  DUET_POLL_MAX_FAILURES,
+  DUET_POLL_MAX_MS,
+  DuetPage,
+  duetPollInterval,
+  isDuetTaskGone,
+} from '@/pages/DuetPage'
 import { useUiStore } from '@/stores/uiStore'
 import { makeAudioFile, renderWithQueryClient } from './testUtils'
 
@@ -139,5 +146,80 @@ describe('合唱页', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('分离引擎未就绪')
     })
     expect(screen.getByText('分离引擎未就绪')).toBeInTheDocument()
+  })
+
+  it('任务 404 视为终态：停止轮询 + 可读提示 + 重试入口（14#E-1）', async () => {
+    duetMocks.capability.mockResolvedValue({
+      status: 'success',
+      enabled: true,
+      separation_ready: true,
+    })
+    duetMocks.create.mockResolvedValue({ status: 'accepted', task_id: 'duet-task-gone' })
+    duetMocks.getTask.mockRejectedValue(
+      new ApiError({
+        status: 404,
+        code: 'NOT_FOUND',
+        message: '任务不存在: duet-task-gone',
+      }),
+    )
+
+    renderWithQueryClient(<DuetPage />)
+    await uploadSourceAudio()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: '提交合唱任务' })).toBeEnabled()
+    })
+    fireEvent.click(screen.getByRole('button', { name: '提交合唱任务' }))
+
+    // 可读提示 + 重试入口（原来只有 "任务信息不可得" 且背后仍在 2s 轮询）
+    expect(await screen.findByText(/任务不存在: duet-task-gone/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+
+    // 旧实现每 2s 续轮询：等待超过一个轮询周期后调用次数必须不再增长
+    const callsAfterNotFound = duetMocks.getTask.mock.calls.length
+    await new Promise((resolve) => setTimeout(resolve, DUET_POLL_BASE_MS + 400))
+    expect(duetMocks.getTask.mock.calls.length).toBe(callsAfterNotFound)
+  }, 12_000)
+})
+
+/**
+ * 14#E-1：轮询间隔决策是纯函数，逐分支锁定。
+ *
+ * 旧实现只看 `data`（`!data → 2000`），404 与连续失败都会无限续轮询。
+ */
+describe('duetPollInterval（14#E-1）', () => {
+  const notFound = new ApiError({ status: 404, code: 'NOT_FOUND', message: '任务不存在: t1' })
+
+  it('404 识别为终态并停止轮询', () => {
+    expect(isDuetTaskGone(notFound)).toBe(true)
+    expect(duetPollInterval({ hasData: false, error: notFound })).toBe(false)
+    // 即使上一轮仍有快照，404 也是终态
+    expect(duetPollInterval({ hasData: true, status: 'running', error: notFound })).toBe(false)
+  })
+
+  it('completed / failed 停止轮询', () => {
+    expect(duetPollInterval({ hasData: true, status: 'completed' })).toBe(false)
+    expect(duetPollInterval({ hasData: true, status: 'failed' })).toBe(false)
+  })
+
+  it('运行中维持基线 2s', () => {
+    expect(duetPollInterval({ hasData: true, status: 'running' })).toBe(DUET_POLL_BASE_MS)
+    expect(duetPollInterval({ hasData: true, status: 'pending' })).toBe(DUET_POLL_BASE_MS)
+  })
+
+  it('尚无快照时指数退避并封顶，连续失败达上限即停', () => {
+    expect(duetPollInterval({ hasData: false, failureCount: 0 })).toBe(DUET_POLL_BASE_MS)
+    expect(duetPollInterval({ hasData: false, failureCount: 1 })).toBe(4_000)
+    expect(duetPollInterval({ hasData: false, failureCount: 3 })).toBe(16_000)
+    expect(duetPollInterval({ hasData: false, failureCount: 4 })).toBe(DUET_POLL_MAX_MS)
+    expect(duetPollInterval({ hasData: false, failureCount: 5 })).toBe(DUET_POLL_MAX_MS)
+    expect(duetPollInterval({ hasData: false, failureCount: DUET_POLL_MAX_FAILURES })).toBe(false)
+    // 非 404 的普通错误不会被当作终态
+    expect(
+      duetPollInterval({
+        hasData: false,
+        error: new ApiError({ status: 500, code: 'SERVER_ERROR', message: 'boom' }),
+        failureCount: 1,
+      }),
+    ).toBe(4_000)
   })
 })

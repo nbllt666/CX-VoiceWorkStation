@@ -1,0 +1,20 @@
+{
+  "skill": "s0402-frontend-triple-gate",
+  "timestamp": "2026-11-29 12:43:00+08:00",
+  "status": "PASSED",
+  "state": "已闭合",
+  "evidence_path": ".trae/documents/test_reports/frontend_gate_20261129_124500/",
+  "summary": "P-5 后最终态三重闸：单测 45 文件 / 325 用例全绿；Playwright 24 passed + 5 skipped（skip 为 #55 真实后端冒烟，opt-in）；Mock 回归 14 条：13 PASS + 1 默认 skip（入口已建）。",
+  "tests": {
+    "test1_unit_vitest": { "status": "PASS", "files": 45, "cases": 325, "log": "test1_streamlit.log",
+      "note": "本仓无 Streamlit，Test1 语义映射为 vitest（文件名为 s0402 固定契约）。" },
+    "test2_e2e_playwright": { "status": "PASS", "cases": 24, "skipped": 5, "log": "test2_playwright.log",
+      "note": "5 skipped = real-contract.spec.ts（需 VW_REAL_E2E=1 + 运行中后端）。" },
+    "test3_mock_regression": { "status": "PASS", "checklist": "test3_mock_checklist.md", "items": 14, "passed": 13,
+      "not_covered": ["真实后端契约冒烟默认 skip（opt-in）"] }
+  },
+  "failed_cases": [],
+  "extra": { "typecheck": { "status": "PASS", "errors": 0 } },
+  "next_actions": ["重建 MANIFEST 并跑 verify_offline；主线程拉起 GN-004 交付前审查"],
+  "rerun_entry": "cd frontend; npx vitest run && npx playwright test"
+}

@@ -7,15 +7,16 @@
  * - 与五线谱共用同一组回调（onAddNote / onMoveNote / onEditLyric），不新增后端命令
  */
 import { useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { Score } from '@/api/types'
 import type { Selection } from '@/stores/composerStore'
 import { cn } from '@/lib/cn'
 import { useI18n } from '@/i18n'
 import { buildScoreRows, drumLabel } from './music/scoreLayout'
 import type { ScoreRow } from './music/scoreLayout'
-import { clamp, midiToPitch, parsePitch } from './music/pitch'
-import { groupTrackEvents } from './staffLayout'
+import { clamp, durationSpec, midiToPitch, parsePitch } from './music/pitch'
+import { isLastMelodyNote } from './music/scoreGuards'
+import { adjacentIndex, groupTrackEvents } from './staffLayout'
 import type { AddNoteInput, MoveNoteInput } from './StaffScore'
 
 /** 1 拍对应的像素宽度（zoom = 1 时） */
@@ -64,6 +65,10 @@ export interface JianpuScoreProps {
   onAddNote: (input: AddNoteInput) => void
   onMoveNote: (input: MoveNoteInput) => void
   onEditLyric: (noteIndex: number, lyric: string) => void
+  /** 键盘删除路径（与鼠标/工具栏共享同一 `isLastMelodyNote` 守卫） */
+  onDeleteNote?: (trackId: string, noteIndex: number) => void
+  /** Esc 取消选中 */
+  onClearSelection?: () => void
 }
 
 interface DragState {
@@ -74,14 +79,24 @@ interface DragState {
   moved: boolean
 }
 
-function keyRootOf(key: string | undefined): number {
+/**
+ * 调号 → 简谱主音（0–11）。
+ *
+ * 小调按**关系大调**取主音（`Am` → C、`Em` → G、`Dm` → F），否则 Am 谱整体错位一个三度；
+ * 无法识别小调标记时保持大调口径。
+ */
+export function keyRootOf(key: string | undefined): number {
   if (!key) return 0
-  const letter = key.trim().charAt(0).toUpperCase()
+  const raw = key.trim()
+  const letter = raw.charAt(0).toUpperCase()
   const base = KEY_SEMITONES[letter] ?? 0
-  const accidental = key.trim().charAt(1)
-  if (accidental === '#') return (base + 1) % 12
-  if (accidental === 'b') return (base + 11) % 12
-  return base
+  const second = raw.charAt(1)
+  const accidentalOffset = second === '#' ? 1 : second === 'b' ? -1 : 0
+  const root = (((base + accidentalOffset) % 12) + 12) % 12
+  const suffix = raw.slice(accidentalOffset ? 2 : 1).trim().toLowerCase()
+  // 'm' / 'min' / 'minor' / '小调' → 小调；'maj' / 'major' 不算
+  const isMinor = suffix.length > 0 && suffix.startsWith('m') && !suffix.startsWith('maj')
+  return isMinor ? (root + 3) % 12 : root
 }
 
 /** 音高 → 简谱级数、升降号与高低音点数量 */
@@ -103,13 +118,34 @@ export function jianpuToken(
   }
 }
 
-/** 拍数 → 简谱时值标记：整数拍用横线，半拍/四分之一拍用下划线 */
-export function durationMarks(beats: number): { dashes: number; underlines: number } {
-  if (beats >= 0.999) {
-    return { dashes: Math.max(0, Math.round(beats) - 1), underlines: 0 }
+/** 基础时值（拍）→ 简谱时值记号：1 拍以上用横线，半拍以下用下划线 */
+const BASE_BEATS_OF_DURATION: Record<string, number> = {
+  w: 4,
+  h: 2,
+  q: 1,
+  '8': 0.5,
+  '16': 0.25,
+  '32': 0.125,
+  '64': 0.0625,
+}
+
+/**
+ * 拍数 → 简谱时值标记：横线（每多一拍一条）、下划线（半拍 1 条 / 四分之一 2 条）与附点个数。
+ *
+ * 附点按 `durationSpec` 拆解（1.5 → 0 横线 + 1 附点、3 → 1 横线 + 1 附点），
+ * 不再把附点时值读成无附点的整数拍。
+ */
+export function durationMarks(beats: number): {
+  dashes: number
+  underlines: number
+  dots: number
+} {
+  const spec = durationSpec(beats)
+  const baseBeats = BASE_BEATS_OF_DURATION[spec.duration.replace(/d+$/, '')] ?? 1
+  if (baseBeats >= 1) {
+    return { dashes: Math.max(0, Math.round(baseBeats) - 1), underlines: 0, dots: spec.dots }
   }
-  if (beats >= 0.49) return { dashes: 0, underlines: 1 }
-  return { dashes: 0, underlines: 2 }
+  return { dashes: 0, underlines: baseBeats >= 0.49 ? 1 : 2, dots: spec.dots }
 }
 
 export function JianpuScore({
@@ -124,10 +160,13 @@ export function JianpuScore({
   onAddNote,
   onMoveNote,
   onEditLyric,
+  onDeleteNote,
+  onClearSelection,
 }: JianpuScoreProps) {
   const { t } = useI18n()
   const dragRef = useRef<DragState | null>(null)
   const [dragging, setDragging] = useState(false)
+  const [guardHint, setGuardHint] = useState<string | null>(null)
   const measureBeats = (() => {
     const [numerator] = (score.time_signature ?? '4/4').split('/')
     const value = Number(numerator)
@@ -136,6 +175,63 @@ export function JianpuScore({
   const rows = buildScoreRows(score, measureBeats)
   const keyRoot = keyRootOf(score.key)
   const beatWidth = JIANPU_BEAT_WIDTH * zoom
+  const deleteBlocked = isLastMelodyNote(score, selection.trackId, selection.noteIndex)
+
+  /** 整谱音符下标（键盘跨行导航用） */
+  const indexesOf = (trackId: string): number[] => {
+    if (trackId === 'melody') return (score.melody ?? []).map((_, index) => index)
+    const track = score.accompaniment_tracks?.find((item) => item.id === trackId)
+    return (track?.events ?? []).map((_, index) => index)
+  }
+
+  const handleRowKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing) return
+    const trackIds = ['melody', ...(score.accompaniment_tracks ?? []).map((item) => item.id)]
+    const currentTrack = trackIds.includes(selection.trackId) ? selection.trackId : 'melody'
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const next = adjacentIndex(
+        indexesOf(currentTrack),
+        selection.noteIndex,
+        event.key === 'ArrowRight' ? 1 : -1,
+      )
+      if (next === null) return
+      event.preventDefault()
+      setGuardHint(null)
+      onSelectNote(currentTrack, next)
+      return
+    }
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      const position = Math.max(0, trackIds.indexOf(currentTrack))
+      const nextPosition = Math.min(
+        trackIds.length - 1,
+        Math.max(0, position + (event.key === 'ArrowDown' ? 1 : -1)),
+      )
+      const nextTrack = trackIds[nextPosition]
+      const next = adjacentIndex(indexesOf(nextTrack), null, 1)
+      event.preventDefault()
+      if (next === null) return
+      setGuardHint(null)
+      onSelectNote(nextTrack, next)
+      return
+    }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      if (selection.noteIndex === null) return
+      event.preventDefault()
+      if (deleteBlocked) {
+        setGuardHint(t('compose.keepOneMelodyNote'))
+        return
+      }
+      setGuardHint(null)
+      onDeleteNote?.(currentTrack, selection.noteIndex)
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setGuardHint(null)
+      onClearSelection?.()
+    }
+    // Tab 不拦截：交给浏览器移动焦点
+  }
 
   const rowElementOf = (event: ReactPointerEvent<HTMLElement>): HTMLElement | null => {
     const target = event.currentTarget as HTMLElement
@@ -256,10 +352,14 @@ export function JianpuScore({
         return (
           <div
             key={`${row.index}-${row.start}`}
-            className="relative border-b border-border/60 last:border-b-0"
+            className="relative border-b border-border/60 last:border-b-0 focus:outline-none"
             style={{ width: rowWidth, minHeight: height }}
             data-testid={`jianpu-row-${row.index}`}
             data-jianpu-row={row.index}
+            role="group"
+            tabIndex={0}
+            aria-label={t('compose.jianpuScore')}
+            onKeyDown={handleRowKeyDown}
           >
             <span className="absolute left-1 top-0.5 font-mono text-[10px] text-muted/70">
               {row.index + 1}
@@ -347,6 +447,9 @@ export function JianpuScore({
                         )}
                       >
                         {token?.degree ?? '1'}
+                        {marks.dots > 0 ? (
+                          <span className="text-accent">{'·'.repeat(marks.dots)}</span>
+                        ) : null}
                         {Array.from({ length: marks.dashes }).map((_, dashIndex) => (
                           <span key={dashIndex} className="mx-0.5 text-muted">
                             –
@@ -468,6 +571,9 @@ export function JianpuScore({
                               )}
                             >
                               {token?.degree ?? '1'}
+                              {marks.dots > 0 ? (
+                                <span className="text-accent">{'·'.repeat(marks.dots)}</span>
+                              ) : null}
                             </span>
                           </span>
                         )}
@@ -484,6 +590,9 @@ export function JianpuScore({
           </div>
         )
       })}
+      <span className="sr-only" role="status" aria-live="polite" data-testid="jianpu-key-hint">
+        {guardHint ?? ''}
+      </span>
     </div>
   )
 }

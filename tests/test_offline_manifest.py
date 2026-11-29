@@ -26,6 +26,9 @@ REQUIRED_PREFIXES = (
     "deploy/",
     "desktop/lib/",
     "frontend/src/",
+    "frontend/e2e/",
+    "tests/",
+    "tools/",
 )
 
 
@@ -71,6 +74,37 @@ def test_manifest_file_covers_core_code() -> None:
         hits = [entry for entry in entries if entry.startswith(prefix)]
         assert hits, f"MANIFEST.sha256 未覆盖 {prefix}"
     assert not any("__pycache__" in entry or entry.endswith(".pyc") for entry in entries)
+
+
+def test_manifest_covers_desktop_shell_root_files() -> None:
+    """GN-004 F3：desktop 根文件（安全边界所在）必须进清单，不能只覆盖 lib/renderer/scripts。"""
+    for rel in (
+        "desktop/main.js",
+        "desktop/preload.js",
+        "desktop/package.json",
+        "desktop/electron-builder.yml",
+    ):
+        assert rel in bom.MANIFEST_FILES, f"{rel} 未纳入 MANIFEST_FILES"
+    manifest = ROOT / bom.MANIFEST_NAME
+    if not manifest.is_file():
+        pytest.skip("MANIFEST.sha256 尚未生成")
+    entries = {
+        line.split(None, 1)[1].strip()
+        for line in manifest.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    }
+    for rel in ("desktop/main.js", "desktop/preload.js"):
+        assert rel in entries, f"MANIFEST.sha256 未收录 {rel}"
+
+
+def test_check_mode_detects_stale_entries() -> None:
+    """`--check` 的差异计算：哈希变化、条目增删都应被识别。"""
+    base = "a" * 64 + "  workstation/config.py\n" + "b" * 64 + "  contracts/README.md\n"
+    assert bom._stale_paths(base, base) == []
+    changed = base.replace("a" * 64, "c" * 64)
+    assert bom._stale_paths(base, changed) == ["workstation/config.py"]
+    added = base + "d" * 64 + "  desktop/main.js\n"
+    assert bom._stale_paths(base, added) == ["desktop/main.js"]
 
 
 def test_manifest_collection_is_repeatable() -> None:

@@ -345,7 +345,7 @@ async def test_svc_tool_list_engines(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_svc_tool_infer_forwards_new_params(monkeypatch):
+async def test_svc_tool_infer_forwards_new_params(tmp_path, monkeypatch):
     captured: list = []
 
     async def fake_infer(request, *, settings=None):
@@ -358,14 +358,21 @@ async def test_svc_tool_infer_forwards_new_params(monkeypatch):
         )
 
     monkeypatch.setattr(registry, "infer", fake_infer)
+    # N-2 收口后工具面在入口校验白名单与存在性：白名单根 = input_dir 的父目录
+    input_dir = tmp_path / "input"
+    input_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(get_settings().audio_upload, "input_dir", str(input_dir))
+    audio = _make_wav(tmp_path / "input" / "a.wav")
+    reference = _make_wav(tmp_path / "voice_refs" / "vr_1" / "ref.wav")
+
     body = await tool_registry.call_tool(
         "svc",
         {
             "action": "infer",
             "engine": "seedvc",
-            "audio_path": "data/input/a.wav",
+            "audio_path": str(audio),
             "voice_ref_id": "vr_1",
-            "reference_audio_path": "data/voice_refs/vr_1/ref.wav",
+            "reference_audio_path": str(reference),
             "engine_params": {"diffusion_steps": 12},
             "transpose": 3,
         },
@@ -377,9 +384,37 @@ async def test_svc_tool_infer_forwards_new_params(monkeypatch):
     request = captured[-1]
     assert request.engine == "seedvc"
     assert request.voice_ref_id == "vr_1"
-    assert request.reference_audio_path == "data/voice_refs/vr_1/ref.wav"
+    # 入口回写 resolve 后的绝对路径（校验点与消费点同源）
+    assert request.audio_path == str(audio.resolve())
+    assert request.reference_audio_path == str(reference.resolve())
     assert request.engine_params == {"diffusion_steps": 12}
     assert request.transpose == 3
+    # N-2：必须携带白名单根（否则 sovits 适配器退回 data/input 单根）
+    assert request.allowed_audio_root == str(tmp_path)
+
+
+@pytest.mark.asyncio
+async def test_svc_tool_infer_rejects_audio_outside_whitelist(tmp_path, monkeypatch):
+    """N-2：工具面 audio_path 越界 → success=false + SVC_AUDIO_PATH_INVALID。"""
+    calls: list = []
+
+    async def fake_infer(request, *, settings=None):  # pragma: no cover - 不应被调用
+        calls.append(request)
+        raise AssertionError("越界请求不得进入 registry.infer")
+
+    monkeypatch.setattr(registry, "infer", fake_infer)
+    input_dir = tmp_path / "input"
+    input_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(get_settings().audio_upload, "input_dir", str(input_dir))
+    outside = Path(os.__file__).resolve()
+
+    body = await tool_registry.call_tool(
+        "svc", {"action": "infer", "engine": "seedvc", "audio_path": str(outside)}
+    )
+    assert body["success"] is False
+    assert body["error"]["code"] == "SVC_AUDIO_PATH_INVALID"
+    assert "白名单" in body["error"]["message"]
+    assert calls == []
 
 
 @pytest.mark.asyncio
@@ -403,7 +438,7 @@ def test_svc_tool_definition_and_total_tools(monkeypatch):
     )
 
 
-def test_module_level_svc_engines_and_infer(monkeypatch):
+def test_module_level_svc_engines_and_infer(tmp_path, monkeypatch):
     async def fake_list(*, settings=None):
         return _fake_readiness()
 
@@ -417,12 +452,16 @@ def test_module_level_svc_engines_and_infer(monkeypatch):
 
     monkeypatch.setattr(registry, "list_engines", fake_list)
     monkeypatch.setattr(registry, "infer", fake_infer)
+    input_dir = tmp_path / "input"
+    input_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(get_settings().audio_upload, "input_dir", str(input_dir))
+    audio = _make_wav(input_dir / "a.wav")
 
     engines = tool_registry.list_svc_engines()
     assert [item["id"] for item in engines] == ["sovits_svc", "seedvc", "yingmusic"]
 
     result = tool_registry.svc_infer(
-        {"engine": "seedvc", "audio_path": "data/input/a.wav", "voice_ref_id": "vr_1"}
+        {"engine": "seedvc", "audio_path": str(audio), "voice_ref_id": "vr_1"}
     )
     assert result["engine"] == "seedvc"
     assert result["output_filename"] == "out.wav"
@@ -449,3 +488,30 @@ def test_module_level_voice_ref_delegation(monkeypatch):
 
     with pytest.raises(ValueError):
         tool_registry.create_voice_ref({"name": "缺音频"})
+
+
+@pytest.mark.asyncio
+async def test_duet_submit_tool_rejects_audio_outside_whitelist(tmp_path, monkeypatch):
+    """N-4：工具面 duet_submit 必须与 REST 侧同源白名单（仅 data/input 上传产物）。
+
+    越界 → success=false，error.code == DUET_ARGS_INVALID，且不注册任何任务。
+    """
+    from workstation.api import cover as cover_api
+
+    monkeypatch.setattr(cover_api, "separation_ready", lambda: True)
+    input_dir = tmp_path / "input"
+    input_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(get_settings().audio_upload, "input_dir", str(input_dir))
+    monkeypatch.setattr(duet_mod, "_duet_tasks", {})
+    monkeypatch.setattr(duet_mod, "_duet_bg_tasks", {})
+    outside = Path(os.__file__).resolve()
+    assert outside.is_file()
+
+    body = await tool_registry.call_tool(
+        "cover", {"action": "duet_submit", "audio_path": str(outside)}
+    )
+    assert body["success"] is False
+    assert body["error"]["code"] == "DUET_ARGS_INVALID"
+    assert "白名单" in body["error"]["message"]
+    # 越界路径不得进入流水线（不注册任务）
+    assert duet_mod._duet_tasks == {}

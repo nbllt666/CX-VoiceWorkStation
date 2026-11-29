@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Users, Zap } from 'lucide-react'
 import { duetApi } from '@/api/duet'
+import { isApiError } from '@/api/http'
 import { useDuetCapabilityQuery, useSvcEnginesQuery, useSvcModelsQuery } from '@/api/queries'
 import type { AudioUploadResult, DuetTask, SvcEngine, SvcModel } from '@/api/types'
 import { Button, Empty, Input, Loading, Panel, Slider } from '@/components/ui'
@@ -17,6 +18,45 @@ import { PageShell } from './PageShell'
 import { cn } from '@/lib/cn'
 
 const DUET_TASK_KEY = 'vws-duet-task'
+
+/** 合唱任务轮询基线间隔（与原 2s 一致） */
+export const DUET_POLL_BASE_MS = 2_000
+/** 无任务快照时的退避上限 */
+export const DUET_POLL_MAX_MS = 20_000
+/** 连续失败上限：达到后停止轮询，交由面板「重试」恢复 */
+export const DUET_POLL_MAX_FAILURES = 6
+
+/**
+ * 404 视为终态：`duet_pipeline` 的任务只存内存（后端重启即丢），
+ * 继续 2s 轮询只会无限 404，没有任何恢复可能。
+ */
+export function isDuetTaskGone(error: unknown): boolean {
+  return isApiError(error) && error.status === 404
+}
+
+export interface DuetPollState {
+  status?: DuetTask['status']
+  hasData: boolean
+  error?: unknown
+  /** React Query 的连续抓取失败次数（成功一次即清零） */
+  failureCount?: number
+}
+
+/**
+ * 合唱任务轮询间隔决策（纯函数，便于单测）。
+ *
+ * - 404 / 已完成 / 已失败 → `false`（终态，停止轮询）；
+ * - 已有任务快照 → 基线 2s；
+ * - 尚无快照（首次抓取失败/后端未返回）→ 指数退避 2s→20s，连续失败达上限即停。
+ */
+export function duetPollInterval(state: DuetPollState): number | false {
+  if (isDuetTaskGone(state.error)) return false
+  if (state.status === 'completed' || state.status === 'failed') return false
+  if (state.hasData) return DUET_POLL_BASE_MS
+  const failures = Math.max(0, state.failureCount ?? 0)
+  if (failures >= DUET_POLL_MAX_FAILURES) return false
+  return Math.min(DUET_POLL_BASE_MS * 2 ** failures, DUET_POLL_MAX_MS)
+}
 
 interface VoiceRefChoiceState {
   voiceRefId: string
@@ -110,11 +150,15 @@ export function DuetPage() {
     queryKey: [DUET_TASK_KEY, taskId],
     queryFn: () => duetApi.getTask(taskId as string),
     enabled: Boolean(taskId),
-    refetchInterval: (query) => {
-      const data = query.state.data as DuetTask | undefined
-      if (!data) return 2_000
-      return data.status === 'completed' || data.status === 'failed' ? false : 2_000
-    },
+    // 404 是终态（任务已不在内存），不重试；其余错误最多 2 次
+    retry: (failureCount, error) => !isDuetTaskGone(error) && failureCount < 2,
+    refetchInterval: (query) =>
+      duetPollInterval({
+        status: (query.state.data as DuetTask | undefined)?.status,
+        hasData: Boolean(query.state.data),
+        error: query.state.error,
+        failureCount: query.state.fetchFailureCount,
+      }),
   })
 
   const submitDisabled =

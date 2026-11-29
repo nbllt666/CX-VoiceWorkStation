@@ -23,9 +23,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from workstation.config import get_settings
@@ -35,6 +35,52 @@ logger = logging.getLogger(__name__)
 # 进程实例标记：桌面壳通过 CXO_VWS_DESKTOP_INSTANCE_ID 注入，
 # 用于“复用自己拉起的后端”与“端口被其他服务占用”的区分。
 _INSTANCE_ID = os.environ.get("CXO_VWS_DESKTOP_INSTANCE_ID") or uuid.uuid4().hex
+
+# P0-4 残余：内置允许的 Host 名。`testserver` / `test` 是测试框架（Starlette
+# TestClient、httpx ASGITransport 的 base_url="http://test"）的默认主机名，不属
+# 可注册的公网域名，放行不影响 DNS 重绑定防护。
+_BUILTIN_ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1", "testserver", "test"}
+_WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+# 缺 token 的写请求按「方法+路径」去重记录，避免高频接口刷日志；上限满即清空重计
+_reported_missing_token: set[str] = set()
+_MISSING_TOKEN_LOG_CAP = 512
+
+
+def _host_name(raw: str) -> str:
+    """从 Host 头取主机名（去端口；兼容 ``[::1]:8200`` 形态）。"""
+    text = (raw or "").strip().lower()
+    if not text:
+        return ""
+    if text.startswith("["):
+        end = text.find("]")
+        return text[1:end] if end > 0 else text
+    name, _, port = text.rpartition(":")
+    return name if (port.isdigit() and name) else text
+
+
+def _origin_host(raw: str) -> str:
+    """从 Origin 头取主机名（``null`` / 非法形态返回空串）。"""
+    from urllib.parse import urlsplit
+
+    try:
+        return (urlsplit((raw or "").strip()).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _allowed_host_names(settings) -> set[str]:
+    """Host 白名单：回环 + 绑定地址 + CORS 来源主机名 + 环境变量显式放行。"""
+    names = set(_BUILTIN_ALLOWED_HOSTS)
+    bind = str(getattr(settings.server, "host", "") or "").strip().lower()
+    if bind and bind not in ("0.0.0.0", "::"):
+        names.add(bind)
+    for origin in getattr(settings.server, "cors_origins", None) or []:
+        host = _origin_host(origin)
+        if host:
+            names.add(host)
+    extra = os.environ.get("CXO_VWS_ALLOWED_HOSTS", "")
+    names.update(item.strip().lower() for item in extra.split(",") if item.strip())
+    return {name for name in names if name}
 
 
 @asynccontextmanager
@@ -96,7 +142,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # CORS 白名单从配置读取（默认前端管理界面来源 + file:// 源，可用
+    # CORS 白名单从配置读取（默认仅前端管理界面来源，可用
     # CXO_VWS_CORS_ORIGINS 覆盖）；不再放开 "*"——服务含文件/上传接口，
     # 任意源可读会造成跨站读取风险。
     app.add_middleware(
@@ -106,6 +152,56 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    allowed_hosts = _allowed_host_names(settings)
+    cors_origin_set = {str(origin).rstrip("/") for origin in settings.server.cors_origins or []}
+
+    @app.middleware("http")
+    async def local_only_guard(request: Request, call_next):
+        """P0-4 残余：Host/Origin 服务端二次校验 + 缺 token 仅记录（裁决 C）。
+
+        CORS 只约束浏览器能否读取响应，不阻止请求送达业务；DNS 重绑定场景下
+        攻击者域名解析到 127.0.0.1，`Host`/`Origin` 仍是攻击者域名，必须在这里
+        拒绝，否则「删除草稿」「启动安装」这类无 Body 副作用接口可被跨站触发。
+        """
+        host = _host_name(request.headers.get("host", ""))
+        if host not in allowed_hosts:
+            logger.warning(
+                "拒绝非白名单 Host 请求: %r（path=%s）", host or "<空>", request.url.path
+            )
+            return JSONResponse(
+                status_code=400,
+                content={"detail": "非法的 Host 头（仅允许本机/已配置来源）"},
+            )
+        origin = request.headers.get("origin")
+        if origin:
+            normalized = origin.rstrip("/")
+            if normalized not in cors_origin_set:
+                # 同源精确匹配：桌面壳 /ui 的 Origin == 本次请求的 http://<Host>。
+                # 只比主机名会放行本机任意端口的页面（本机其它 HTTP 服务可借此跨源
+                # 触发写副作用），故收紧为「同源或已在 CORS 白名单」。
+                request_origin = f"http://{request.headers.get('host', '')}"
+                if normalized != request_origin:
+                    logger.warning(
+                        "拒绝非白名单 Origin 请求: %r（path=%s）", origin, request.url.path
+                    )
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": "非法的 Origin（跨站请求已拒绝）"},
+                    )
+        if request.method in _WRITE_METHODS:
+            token = request.headers.get("x-cxo-token") or request.headers.get("authorization")
+            if not token:
+                key = f"{request.method} {request.url.path}"
+                if key not in _reported_missing_token:
+                    if len(_reported_missing_token) >= _MISSING_TOKEN_LOG_CAP:
+                        # 键含资源 id，长跑无上限会单调增长；满即清空后重新计数
+                        _reported_missing_token.clear()
+                    _reported_missing_token.add(key)
+                    logger.warning(
+                        "写接口未携带本地 token（按人类裁决 C 仅记录不阻断）: %s", key
+                    )
+        return await call_next(request)
 
     from workstation.api.sovits_svc import router as sovits_svc_router
     from workstation.api.svc import router as svc_router

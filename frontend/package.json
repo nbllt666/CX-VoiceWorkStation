@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
+    "e2e:real": "playwright test e2e/real-contract.spec.ts",
     "lint": "eslint .",
     "api:types": "openapi-typescript http://127.0.0.1:8200/openapi.json -o src/api/generated/schema.d.ts"
   },

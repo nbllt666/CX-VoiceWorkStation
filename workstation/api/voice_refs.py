@@ -152,7 +152,8 @@ async def import_voice_refs(file: UploadFile = File(...)):
     temporary = _temp_dir() / f"{uuid.uuid4().hex[:12]}{suffix}"
     try:
         await _spool_upload(file, temporary, max_bytes)
-        imported = store.import_archive(temporary, original_name)
+        # 解包 + 逐卡复制/归一化/音高分析（CPU + 磁盘重活）→ 线程池，避免阻塞事件循环
+        imported = await asyncio.to_thread(store.import_archive, temporary, original_name)
     except (store.VoiceRefError, HTTPException) as exc:
         if isinstance(exc, HTTPException):
             raise

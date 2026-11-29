@@ -47,6 +47,8 @@ export interface AudioProject {
   updated_at: string
   tracks: TimelineTrack[]
   assets: TimelineAsset[]
+  /** 乐观并发令牌（契约 1.1.0）；缺省视为 1（兼容旧工程） */
+  revision?: number
 }
 
 /** GET /api/projects 摘要项 */
@@ -74,6 +76,8 @@ export interface AssetUploadEnvelope {
   status?: string
   asset: TimelineAsset
   audio_url?: string
+  /** 写入后的工程 revision（#63）：服务端已 +1，客户端据此更新 If-Match */
+  revision?: number
 }
 
 /** POST /api/projects/{id}/mixdown 的 202 响应 */

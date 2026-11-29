@@ -28,8 +28,9 @@ if exist "%~dp0.venv\Scripts\python.exe" (
     set "PYTHON_EXE=python"
 )
 
-set PYTHONPATH=%CD%
+REM 12#P1-9：路径变量一律加引号（项目位于含空格/& 的目录时，未加引号会被按空格切分）
+set "PYTHONPATH=%CD%"
 
-%PYTHON_EXE% -m uvicorn workstation.main:app --host 127.0.0.1 --port 8200 --workers 1
+"%PYTHON_EXE%" -m uvicorn workstation.main:app --host 127.0.0.1 --port 8200 --workers 1
 
 pause

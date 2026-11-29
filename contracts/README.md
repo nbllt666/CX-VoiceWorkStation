@@ -144,3 +144,34 @@ Python 层异常约定（.pyi）：pitch_to_midi/resolve_drum_key/arrange_events
 - **变更原因**：作曲页提交合成时携带引擎与音色参数，旧 `args_submit_draft` + 注册表白名单会丢弃这些参数导致通道错配；`"null"` 是沙箱 iframe / `file://` 页面的 Origin，在无鉴权前提下等于向任意网页开放本机 API。
 - **影响范围**：`workstation/music/draft_registry.py`（`_SUBMIT_PARAM_MAP`）、`workstation/config.py`、`config.default.json`、`tests/test_draft_registry.py`、`tests/test_config_contract.py`；前端 `SynthesizeParams` 已含对应键，无需改调用形状。
 - **回滚锚点**：删除 4 个新增字段、`_SUBMIT_PARAM_MAP` 还原为 5 键白名单，版本回 1.3.0；`cors_origins` 三处默认值恢复 `"null"`，版本回 1.2.0。回滚后 P0-1/P0-4 重新开放。
+
+## 变更注记（2026-11-28，s0601，第二轮补登：1.3.0）
+
+> 该次变更当轮只写进了 `x-changelog`，未在 README 留四字段注记（复核项 #60）。此处按实际实现补登，内容不构成新的契约变更。
+
+- **版本**：`command-protocol.schema.json` 1.2.0 → **1.3.0**（MINOR，只增不改）。
+- **变更内容**：命令枚举新增第 22 条 `set_bpm`（`args={draft_id, bpm}`，`bpm` 为 `number`、`exclusiveMinimum=0`、`maximum=400`（UI 侧收敛在 30–300，契约上限 400 为硬边界），幂等：同值重复写入返回 `success=true`、`version` 不增），`x-notes` 幂等清单同步加入；既有 21 命令的签名与语义不变。
+- **变更原因**：走带 BPM 与草稿 BPM 曾各存一份，前端改走带速度不会落到 `score.bpm`，导出/合成仍用旧速度；需要单一真相源命令。
+- **影响范围**：`workstation/music/draft_registry.py`（`_cmd_set_bpm`）、`workstation/api/music.py`（命令分发无需改）、CXFC `music_edit_score` 工具描述（22 命令）、前端 `commands.ts` 命令类型与走带组件、`tests/test_draft_registry.py`。
+- **回滚锚点**：删除 `set_bpm` 枚举项 + `definitions.args_set_bpm` + `_cmd_set_bpm` 与 x-notes 条目，版本回 1.2.0；前端走带恢复「只改本地状态」旧行为。
+
+## 变更注记（2026-11-29，s0601，第三轮）
+
+- **版本**：`command-protocol.schema.json` 1.4.0 → **1.4.1**（PATCH，仅文本补登）。
+- **变更内容**：`x-error-codes` 补登 arrange_track 的两类复用错误码载荷——(1) 和弦解析失败复用 `SCORE_VALIDATION_FAILED`：`details.reason="CHORD_UNSUPPORTED"` + `details.chord`；(2) 拍数/生成事件数超限复用 `COMMAND_ARGS_INVALID`：`details.reason ∈ {arrange_beats_limit, arrange_events_limit}` + `total_beats`/`limit`（+`generated_events`）。`x-notes` 以「arrange_track 失败分流（四条路径）」统一描述和弦/节奏型/manual 轨/超限；不新增枚举成员、不改字段与形状。
+- **变更原因**：`draft_registry.py` 在 arrange_track 捕获 `ChordParseError` 后返回 `SCORE_VALIDATION_FAILED` + `reason=CHORD_UNSUPPORTED`（P1 #11 统一和弦解析器后的既定实现），超限时返回 `COMMAND_ARGS_INVALID` + `arrange_beats_limit`/`arrange_events_limit`，而契约文本只描述 `STYLE_UNKNOWN`/`args 校验`，调用方无法据此定位（复核项 N-9 + GN-004 F4）。原计划新增独立顶层错误码（MINOR），复核后否掉：实现从不产生顶层 `CHORD_UNSUPPORTED`，新增枚举会声明一个永不出现的码并迫使前端白名单/文案跟着改，故按描述修正记 PATCH。
+- **影响范围**：仅契约文本与本文档；`workstation/music/draft_registry.py:952-998`、`workstation/music/chord.py`、`workstation/music/arranger.py` 的运行时行为不变；前端 `commands.ts` 错误码白名单无需变更。
+- **回滚锚点**：`x-version` 回 1.4.0，删除 `SCORE_VALIDATION_FAILED` 条目内新增文本与 `x-notes` 末条、本节注记；无数据/接口影响。
+
+### `enginepack-lock.schema.json` 1.0.0 → 1.1.0（MINOR，校验收紧）- **变更内容**：`files[].path` 由 `minLength: 1` 收紧为 `^(payload/.+|pack\.meta\.json)$`，并以 `not.pattern` 拒绝任何 `..` 段；盘符与绝对路径因不匹配前缀正则被拒。安装器 `_payload_entries()` 同步改为「非 `payload/` 条目只放行 `pack.meta.json`，其余整包拒绝」（此前静默跳过）。
+- **变更原因**：契约层此前对包内路径零约束，越界拦截只存在于安装器单点实现；且 `lock.files` 里未知根级条目被静默跳过，与 `deletions.json` 的整包拒绝口径不对称（复核项 #15 残余）。
+- **影响范围**：`tools/install_svc_engine.py`、`tools/verify_enginepack.py`（经 schema 校验生效）、`tools/build_enginepack.py`（产出本就合规）、`tests/test_protocol_contract.py`、`tests/test_install_svc_engine.py`。合法包形状零变更（真实包 = `payload/*` + `pack.meta.json`）。
+- **回滚锚点**：`x-version` 回 1.0.0、删除 `path` 的 `pattern`/`not`；安装器恢复「非 `payload/` 一律跳过」；两处测试用例回退。
+
+## 变更注记（2026-11-29，s0601，第四轮）
+
+- **版本**：`audio-project.schema.json` 1.0.0 → **1.1.0**（MINOR，只增不改；`required` 不变）。
+- **变更内容**：新增可选属性 `revision`（`integer`、`minimum: 1`、`default: 1`）。服务端每次成功写入 `revision += 1`；`GET` 回 `ETag: "<revision>"`，`PUT` 带 `If-Match` 且不匹配时返回 **412**（body 含当前 `revision`/`updated_at`）；不带 `If-Match` 保持 1.0.0 的覆盖行为并记 warning。旧工程文件缺该字段时按 1 补齐。
+- **变更原因**：两个窗口/标签页同时编辑同一音频工程时，整体 PUT 会互相覆盖且本地脏标记被误清（P1 #63）；前端单飞只能防同窗口并发，必须有服务端版本令牌 + 条件请求。
+- **影响范围**：`workstation/projects/store.py`、`workstation/api/projects.py`、`tests/test_projects.py`；前端 `features/timeline/{useProjectStore.ts,api.ts}` 与对应测试。歌谱草稿链路不受影响（命令总线单时钟串行）。
+- **回滚锚点**：删除 `revision` 属性，`x-version` 回 1.0.0；后端去掉递增与 412 分支、前端去掉 `If-Match` 与冲突提示；回滚后多窗口覆盖问题重新开放。

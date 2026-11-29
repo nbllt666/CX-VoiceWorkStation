@@ -13,11 +13,13 @@ import {
 } from '@/features/compose/music/scoreLayout'
 import {
   durationFromBeats,
+  durationSpec,
   midiToPitch,
   parsePitch,
   pitchToFrequency,
   pitchToMidi,
   toVexKey,
+  transposeDiatonic,
 } from '@/features/compose/music/pitch'
 import { DRUM_KEYS, INSTRUMENT_GROUPS, stylesForProgram } from '@/features/compose/music/inventory'
 import {
@@ -88,13 +90,27 @@ describe('音高与时长转换', () => {
     expect(pitchToFrequency('A4')).toBeCloseTo(440)
   })
 
-  it('拍数映射到 VexFlow 时长', () => {
+  it('拍数映射到 VexFlow 时长（附点用 d 后缀，tick 自动按附点倍率）', () => {
     expect(durationFromBeats(4)).toBe('w')
     expect(durationFromBeats(2)).toBe('h')
     expect(durationFromBeats(1)).toBe('q')
     expect(durationFromBeats(0.5)).toBe('8')
-    expect(durationFromBeats(3)).toBe('h')
-    expect(durationFromBeats(0.1)).toBe('64')
+    expect(durationFromBeats(0.25)).toBe('16')
+    // 附点时值：3 = 附点二分、1.5 = 附点四分、0.75 = 附点八分（旧行为全部退化为基础时值）
+    expect(durationFromBeats(3)).toBe('hd')
+    expect(durationFromBeats(1.5)).toBe('qd')
+    expect(durationFromBeats(0.75)).toBe('8d')
+    expect(durationSpec(3)).toEqual({ duration: 'hd', dots: 1 })
+    expect(durationSpec(1)).toEqual({ duration: 'q', dots: 0 })
+    expect(durationFromBeats(0.1)).toBe('64d')
+  })
+
+  it('按音级增量移调保留升降号（五线谱纵向拖动用）', () => {
+    expect(transposeDiatonic('E4', -4)).toBe('A3')
+    expect(transposeDiatonic('Ab4', -3)).toBe('Eb4')
+    expect(transposeDiatonic('C#4', 7)).toBe('C#5')
+    expect(transposeDiatonic('Bb4', 0)).toBe('Bb4')
+    expect(transposeDiatonic('X4', 1)).toBeNull()
   })
 })
 

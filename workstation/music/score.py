@@ -504,7 +504,7 @@ def migrate_v1_to_v2(data: dict) -> dict:
 
 
 def validate_score(data: dict) -> tuple[bool, list[str], Optional[dict]]:
-    """
+    r"""
     校验歌谱并规范化（v1 输入自动迁移 → v2，填充默认值）。
 
     流程：migrate_v1_to_v2（幂等，v2 输入原样通过）→ 深拷贝 + default 填充的

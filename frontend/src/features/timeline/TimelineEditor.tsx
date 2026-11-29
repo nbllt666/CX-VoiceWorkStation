@@ -5,7 +5,7 @@
  * 拖动结束或参数提交时 PUT 工程。录音失败时显示上传降级提示。
  */
 import { useEffect, useRef, useState } from 'react'
-import { Mic, Pause, Play, Plus, Save, Scissors, Square, Trash2, Upload } from 'lucide-react'
+import { Mic, Pause, Play, Plus, Save, Scissors, Square, Trash2, Undo2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { WaveformPlayer } from '@/components/audio/WaveformPlayer'
 import { cn } from '@/lib/cn'
@@ -106,6 +106,8 @@ export function TimelineEditor({
   const setError = useProjectStore((state) => state.setError)
   const addTrack = useProjectStore((state) => state.addTrack)
   const saveProject = useProjectStore((state) => state.saveProject)
+  const undo = useProjectStore((state) => state.undo)
+  const undoStack = useProjectStore((state) => state.undoStack)
   const updateClip = useProjectStore((state) => state.updateClip)
   const splitSelected = useProjectStore((state) => state.splitSelected)
   const deleteSelected = useProjectStore((state) => state.deleteSelected)
@@ -157,15 +159,25 @@ export function TimelineEditor({
     if (recording) {
       setRecording(false)
       const session = sessionRef.current
-      sessionRef.current = null
       if (!session) return
-      const take = await session.stop()
-      if (isRecorderFallback(take)) {
-        setRecordingNotice(take.message)
-        return
+      // 会话句柄保留到 stop() 结算之后：停止挂起/失败时仍可取消或重试
+      try {
+        const take = await session.stop()
+        if (isRecorderFallback(take)) {
+          setRecordingNotice(take.message)
+          return
+        }
+        setRecordingNotice(null)
+        await importFile(take.file, undefined, api)
+      } catch (cause) {
+        setRecordingNotice(
+          cause instanceof Error && cause.message
+            ? `停止录音失败：${cause.message}（可重试或改用手动上传）`
+            : '停止录音失败，请重试或改用手动上传',
+        )
+      } finally {
+        if (sessionRef.current === session) sessionRef.current = null
       }
-      setRecordingNotice(null)
-      await importFile(take.file, undefined, api)
       return
     }
 
@@ -184,6 +196,15 @@ export function TimelineEditor({
       className={cn('flex min-h-0 flex-col gap-2 p-2', className)}
       aria-label="音频时间线编辑器"
       data-testid="timeline-editor"
+      tabIndex={0}
+      onKeyDown={(event) => {
+        // 撤销快捷键限定在编辑器内（不挂全局监听），避免抢走作曲侧草稿的 Ctrl+Z
+        const mod = event.ctrlKey || event.metaKey
+        if (!mod || event.key.toLowerCase() !== 'z' || event.shiftKey || event.altKey) return
+        if (undoStack.length === 0) return
+        event.preventDefault()
+        void undo(api)
+      }}
     >
       {/* 走带 / 缩放 / 保存 */}
       <div className="flex flex-wrap items-center gap-2">
@@ -254,6 +275,17 @@ export function TimelineEditor({
           onClick={() => void saveProject(api)}
         >
           保存
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!project || undoStack.length === 0}
+          iconLeft={<Undo2 className="h-3.5 w-3.5" aria-hidden="true" />}
+          onClick={() => void undo(api)}
+          title="撤销最近一次切割/删除（Ctrl+Z）"
+          aria-label="撤销时间线操作"
+        >
+          撤销
         </Button>
         {dirty ? <span className="text-[10px] text-warning">有未保存修改</span> : null}
         {uploading ? <span className="text-[10px] text-muted">素材处理中…</span> : null}

@@ -53,8 +53,11 @@ REQUIRED_MANIFEST_PREFIXES = (
     "workstation/",
     "contracts/",
     "deploy/",
-    "desktop/lib/",
+    "desktop/",
     "frontend/src/",
+    "frontend/e2e/",
+    "tests/",
+    "tools/",
 )
 
 # 运行时按 CDN 拉取资源的常见域名（命中即需登记豁免）

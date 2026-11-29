@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { buildScoreRows } from '@/features/compose/music/scoreLayout'
 import {
+  adjacentIndex,
   beatToX,
   clefForPitches,
   computeRowLayout,
   ghostBeatsPlan,
   groupTrackEvents,
   mergeTicksByBeat,
+  noteAtPoint,
   pitchForY,
   xToBeat,
   yForPitch,
@@ -139,5 +141,61 @@ describe('staffLayout', () => {
     expect(xToBeat(200, geo, row)).toBe(2)
     expect(xToBeat(250, geo, row)).toBe(3)
     expect(xToBeat(100, geo, row)).toBe(0)
+  })
+
+  it('第 2 行起锚点为全局绝对拍位：x↔beat 只在行区间内夹取', () => {
+    const longScore: Score = {
+      ...LOW_PIANO,
+      melody: [
+        { pitch: 'C5', beats: 8, lyric: '' },
+        { pitch: 'D5', beats: 8, lyric: '' },
+      ],
+      accompaniment_tracks: [],
+    }
+    const row1 = buildScoreRows(longScore, 8)[1]
+    const geo: StaffGeometry = {
+      ticks: [
+        { beat: 8, x: 100 },
+        { beat: 16, x: 300 },
+      ],
+      trackTicks: {},
+      melodyNotes: [],
+      trackNotes: {},
+      area: { left: 100, width: 200 },
+    }
+    expect(beatToX(12, geo, row1)).toBeCloseTo(200)
+    expect(xToBeat(200, geo, row1)).toBe(12)
+    // 行区间外仍被夹到行首/行尾（不会回到 0）
+    expect(xToBeat(90, geo, row1)).toBe(8)
+    expect(xToBeat(400, geo, row1)).toBe(16)
+  })
+
+  it('音符命中带纵向容差：同 x 不同音高按二维距离取最近', () => {
+    const notes = [
+      { index: 0, beat: 0, x: 100, y: 40 },
+      { index: 1, beat: 0, x: 102, y: 80 },
+    ]
+    expect(noteAtPoint(notes, 100, 42)?.index).toBe(0)
+    expect(noteAtPoint(notes, 100, 78)?.index).toBe(1)
+    // 纵向超出容差 → 视为空白
+    expect(noteAtPoint(notes, 100, 120)).toBeNull()
+    // 不传 y 时保持旧口径（只比 x）
+    expect(noteAtPoint(notes, 101)?.index).toBe(0)
+  })
+
+  it('键盘导航：同轨相邻下标，无选中时取首/末', () => {
+    expect(adjacentIndex([0, 1, 2], 1, 1)).toBe(2)
+    expect(adjacentIndex([0, 1, 2], 1, -1)).toBe(0)
+    expect(adjacentIndex([0, 1, 2], null, 1)).toBe(0)
+    expect(adjacentIndex([0, 1, 2], null, -1)).toBe(2)
+    expect(adjacentIndex([0, 1, 2], 2, 1)).toBe(2)
+    expect(adjacentIndex([], null, 1)).toBeNull()
+  })
+
+  it('幽灵补白含附点值，保证补白总拍数精确', () => {
+    expect(ghostBeatsPlan(3)).toEqual([3])
+    expect(ghostBeatsPlan(1.5)).toEqual([1.5])
+    expect(ghostBeatsPlan(0.75)).toEqual([0.75])
+    expect(ghostBeatsPlan(3.0).reduce((sum, value) => sum + value, 0)).toBeCloseTo(3)
   })
 })

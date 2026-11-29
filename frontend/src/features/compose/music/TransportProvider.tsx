@@ -13,7 +13,7 @@ import { apiUrl, isMockEnabled } from '@/api/http'
 import { useAuditionStore } from '@/stores/auditionStore'
 import { useComposerStore } from '@/stores/composerStore'
 import { useTaskStore } from '@/stores/taskStore'
-import { useTransport } from './playback'
+import { useTransport, useTransportBeat } from './playback'
 import type { MasterAudition, TransportState } from './playback'
 
 const TransportContext = createContext<TransportState | null>(null)
@@ -63,4 +63,15 @@ export function useSharedTransport(): TransportState {
 /** 可脱离作曲工作区独立渲染的组件（如时间线面板单测）使用：缺失时返回 null。 */
 export function useSharedTransportOptional(): TransportState | null {
   return useContext(TransportContext)
+}
+
+/**
+ * 订阅共享走带拍位（播放期间约 10 Hz）。
+ *
+ * 只有必须跟随播放的部件才用：谱面跟随高亮、时间线播放头。
+ * 其它组件从 `useSharedTransport()` 拿到的 `beat` 是渲染期快照，不随 tick 重渲染。
+ */
+export function useSharedTransportBeat(): number {
+  const transport = useContext(TransportContext)
+  return useTransportBeat(transport)
 }

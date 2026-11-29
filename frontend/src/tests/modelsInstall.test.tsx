@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { ModelsPage } from '@/pages/ModelsPage'
 import type { SvcInstallTask } from '@/api/types'
 import { useUiStore } from '@/stores/uiStore'
@@ -135,7 +135,7 @@ beforeEach(() => {
 })
 
 describe('模型页在线安装', () => {
-  it('零样本引擎显示安装按钮，点击触发安装；内置引擎不显示', async () => {
+  it('零样本引擎显示安装按钮，点击只出二次确认；确认后才触发安装；内置引擎不显示', async () => {
     svcMocks.installEngine.mockResolvedValue(runningTask('seedvc'))
     svcMocks.getInstallStatus.mockImplementation((engineId: string) =>
       Promise.resolve(engineId === 'seedvc' ? runningTask(engineId) : idleTask(engineId)),
@@ -148,6 +148,17 @@ describe('模型页在线安装', () => {
 
     fireEvent.click(installButton)
 
+    // 09#P1-2：首次点击只进入确认态，不得直接联网安装
+    const dialog = await screen.findByTestId('install-confirm-seedvc')
+    expect(within(dialog).getByTestId('install-confirm-text-seedvc')).toHaveTextContent(
+      '联网下载依赖与权重',
+    )
+    expect(dialog).toHaveTextContent('下载权重')
+    expect(dialog).toHaveTextContent('安装依赖')
+    expect(svcMocks.installEngine).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId('install-confirm-button-seedvc'))
+
     await waitFor(() => {
       expect(svcMocks.installEngine).toHaveBeenCalledWith('seedvc', undefined)
     })
@@ -156,6 +167,25 @@ describe('模型页在线安装', () => {
     })
     expect(screen.getByTestId('install-button-seedvc')).toHaveTextContent('安装中…')
     expect(screen.getByTestId('install-steps-seedvc')).toHaveTextContent('创建虚拟环境')
+  })
+
+  it('确认框可取消：取消后不发起安装（09#P1-2）', async () => {
+    renderWithQueryClient(<ModelsPage />)
+
+    const installButton = await screen.findByTestId('install-button-yingmusic')
+    fireEvent.click(installButton)
+
+    const dialog = await screen.findByTestId('install-confirm-yingmusic')
+    expect(within(dialog).getByTestId('install-confirm-text-yingmusic')).toHaveTextContent(
+      '联网下载依赖与权重',
+    )
+
+    fireEvent.click(within(dialog).getByText('取消'))
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('install-confirm-yingmusic')).toBeNull()
+    })
+    expect(svcMocks.installEngine).not.toHaveBeenCalled()
   })
 
   it('running 状态 1s 轮询，成功后刷新 engines/models 查询', async () => {
@@ -171,6 +201,7 @@ describe('模型页在线安装', () => {
 
     const installButton = await screen.findByTestId('install-button-seedvc')
     fireEvent.click(installButton)
+    fireEvent.click(await screen.findByTestId('install-confirm-button-seedvc'))
 
     await waitFor(
       () => {
@@ -182,7 +213,7 @@ describe('模型页在线安装', () => {
     expect(svcMocks.engineModels.mock.calls.length).toBeGreaterThanOrEqual(2)
   })
 
-  it('失败显示可读原因与退出码，可重试再次 POST', async () => {
+  it('失败显示可读原因与退出码，重试同样需要确认', async () => {
     svcMocks.getInstallStatus.mockImplementation((engineId: string) =>
       Promise.resolve(engineId === 'yingmusic' ? failedTask(engineId) : idleTask(engineId)),
     )
@@ -195,6 +226,8 @@ describe('模型页在线安装', () => {
     expect(errorBox).toHaveTextContent('退出码 2')
 
     fireEvent.click(screen.getByTestId('install-button-yingmusic'))
+    expect(svcMocks.installEngine).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByTestId('install-confirm-button-yingmusic'))
 
     await waitFor(() => {
       expect(svcMocks.installEngine).toHaveBeenCalledWith('yingmusic', undefined)
@@ -220,5 +253,6 @@ describe('模型页在线安装', () => {
     fireEvent.click(installButton)
 
     expect(svcMocks.installEngine).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('install-confirm-seedvc')).toBeNull()
   })
 })

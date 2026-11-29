@@ -239,12 +239,25 @@ _SAMPLE_PROJECT = {
 
 
 def test_audio_project_schema_accepts_sample():
-    """合法工程对象通过校验；版本标注为 1.0.0。"""
+    """合法工程对象通过校验；版本标注为 1.1.0（#63 新增 revision）。"""
     schema = _load_json("audio-project.schema.json")
     Draft7Validator.check_schema(schema)
-    assert schema["x-version"] == "1.0.0"
+    assert schema["x-version"] == "1.1.0"
+    assert "revision" not in schema["required"], "revision 必须是可选项（兼容 1.0.0 旧工程文件）"
     errors = sorted(Draft7Validator(schema).iter_errors(_SAMPLE_PROJECT), key=lambda e: list(e.path))
     assert errors == [], [f"{list(e.path)}: {e.message}" for e in errors]
+
+
+def test_audio_project_schema_accepts_revision_and_rejects_zero():
+    """revision 为 integer ≥1；缺省合法，0 非法。"""
+    schema = _load_json("audio-project.schema.json")
+    validator = Draft7Validator(schema)
+    with_revision = json.loads(json.dumps(_SAMPLE_PROJECT))
+    with_revision["revision"] = 7
+    assert list(validator.iter_errors(with_revision)) == []
+    invalid = json.loads(json.dumps(_SAMPLE_PROJECT))
+    invalid["revision"] = 0
+    assert list(validator.iter_errors(invalid))
 
 
 def test_audio_project_schema_rejects_unknown_fields():
@@ -337,7 +350,7 @@ def test_voice_ref_schema_required_fields_and_enum():
 
 
 # ---------------------------------------------------------------------------
-# enginepack-lock.schema.json（1.0.0）
+# enginepack-lock.schema.json（1.1.0）
 # ---------------------------------------------------------------------------
 
 _SAMPLE_ENGINEPACK_LOCK = {
@@ -349,7 +362,8 @@ _SAMPLE_ENGINEPACK_LOCK = {
     "repo_commit": "abc1234",
     "hf_revision": "main",
     "files": [
-        {"path": "engine/inference.py", "sha256": "a" * 64, "size": 1234}
+        {"path": "payload/engine/inference.py", "sha256": "a" * 64, "size": 1234},
+        {"path": "pack.meta.json", "sha256": "b" * 64, "size": 42},
     ],
     "pip": {"torch": "2.5.1", "numpy": "2.1.0"},
     "created_at": "2026-11-07T00:00:00+00:00",
@@ -359,12 +373,23 @@ _SAMPLE_ENGINEPACK_LOCK = {
 def test_enginepack_lock_schema_accepts_sample():
     schema = _load_json("enginepack-lock.schema.json")
     Draft7Validator.check_schema(schema)
-    assert schema["x-version"] == "1.0.0"
+    assert schema["x-version"] == "1.1.0"
     errors = sorted(
         Draft7Validator(schema).iter_errors(_SAMPLE_ENGINEPACK_LOCK),
         key=lambda e: list(e.path),
     )
     assert errors == [], [f"{list(e.path)}: {e.message}" for e in errors]
+
+
+def test_enginepack_lock_schema_rejects_bad_paths():
+    """path 只允许 payload/* 与 pack.meta.json；.. / 盘符 / 绝对路径一律非法。"""
+    schema = _load_json("enginepack-lock.schema.json")
+    validator = Draft7Validator(schema)
+
+    for bad_path in ("evil.py", "../evil.py", "C:\\Windows\\x", "/etc/passwd", "payload/../../evil.py"):
+        lock = json.loads(json.dumps(_SAMPLE_ENGINEPACK_LOCK))
+        lock["files"] = [{"path": bad_path, "sha256": "a" * 64, "size": 1}]
+        assert list(validator.iter_errors(lock)), f"应拒绝越界/未知路径: {bad_path}"
 
 
 def test_enginepack_lock_schema_rejects_bad_hash_and_missing_files():

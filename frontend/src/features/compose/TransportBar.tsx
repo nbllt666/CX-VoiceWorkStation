@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { Eye, EyeOff, Pause, Play, Repeat, SkipBack, SkipForward, Square } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/cn'
+import { useTransportBeat } from './music/playback'
 import type { TransportState } from './music/playback'
 
 export interface TransportBarProps {
@@ -19,6 +20,8 @@ export interface TransportBarProps {
 
 export function TransportBar({ transport, disabled = false, onBpmCommit }: TransportBarProps) {
   const { t } = useI18n()
+  // 位置显示是本组件唯一的高频依赖：订阅拍位，避免整棵 Provider 子树跟着 10 Hz 重渲染
+  const beat = useTransportBeat(transport)
   const [bpmDraft, setBpmDraft] = useState(String(transport.bpm))
   useEffect(() => {
     setBpmDraft(String(transport.bpm))
@@ -40,7 +43,7 @@ export function TransportBar({ transport, disabled = false, onBpmCommit }: Trans
     transport.setBpm(next)
     onBpmCommit?.(next)
   }
-  const beatLabel = `${Math.round(transport.beat * 4) / 4}`
+  const beatLabel = `${Math.round(beat * 4) / 4}`
   const totalLabel = `${Math.max(1, Math.round(transport.totalBeats * 4) / 4)}`
   const maxBeat = Math.max(1, transport.totalBeats)
 

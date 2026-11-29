@@ -142,6 +142,33 @@ async def test_post_duet_400_when_audio_outside_whitelist(client, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_post_duet_passes_resolved_absolute_path_downstream(client, monkeypatch):
+    """#19 残余：白名单校验结果必须写回下传参数（下游不得再见到未归一路径）。
+
+    原始 audio_path 含 `..` 段：校验点解析为白名单内绝对路径，
+    下游 create_duet_task 必须收到同一个绝对路径，而不是原始字符串。
+    """
+    captured: dict = {}
+
+    async def fake_create(params):
+        captured.update(params)
+        return "captured-task-id"
+
+    monkeypatch.setattr(duet_mod, "create_duet_task", fake_create)
+    input_dir = Path(get_settings().audio_upload.input_dir)
+    audio = _make_wav(input_dir / "normalize.wav")
+    raw = str(input_dir / "sub" / ".." / "normalize.wav")
+    assert raw != str(audio.resolve())
+
+    resp = await client.post("/api/cover/duet", json={"audio_path": raw})
+    assert resp.status_code == 202
+    assert resp.json()["task_id"] == "captured-task-id"
+    assert captured["audio_path"] == str(audio.resolve())
+    assert Path(captured["audio_path"]).is_absolute()
+    assert Path(captured["audio_path"]).is_relative_to(input_dir.resolve())
+
+
+@pytest.mark.asyncio
 async def test_post_duet_400_when_audio_missing(client):
     """白名单内但文件不存在 → 400 可读错误，任务不注册"""
     input_dir = Path(get_settings().audio_upload.input_dir)

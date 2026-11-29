@@ -24,8 +24,11 @@ import logging
 import os
 import tempfile
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
+
+import jsonschema
 
 from workstation.config import get_settings
 from workstation.contracts import contract_path
@@ -237,6 +240,10 @@ _CORE_TOOL_DEFINITIONS: list[dict] = [
 # ---------------------------------------------------------------------------
 
 _AUDIO_CATEGORY_ENUM = ["songs", "svc-results", "duet", "projects"]
+# 13#5：类别白名单的唯一权威顺序（与 api/protocol_status 口径一致，由 tests 的 parity 用例守护）
+_AUDIO_CATEGORIES = tuple(_AUDIO_CATEGORY_ENUM)
+# 单次列表上限（与 api/protocol_status 同值；防止超大目录一次性扫描/序列化拖垮一次 /call）
+_MAX_LISTED_AUDIO_FILES = 500
 
 _EXTENDED_TOOL_DEFINITIONS: list[dict] = [
     {
@@ -688,22 +695,157 @@ def _error(code: str, message: str, details: Optional[dict] = None) -> dict:
     return error
 
 
+# ---------------------------------------------------------------------------
+# 分发期参数校验（#23：call_tool 按 inputSchema 做最小校验）
+# ---------------------------------------------------------------------------
+
+_TOOL_ARG_VALIDATORS: dict[str, Any] = {}
+
+
+def _shallow_arg_schema(parameters: dict) -> dict:
+    """把工具 parameters 收敛为「顶层 required/type/enum」浅层 schema。
+
+    为什么不做递归校验：`music_validate_score` / `music_sing` 的 `score` 属性内嵌整份
+    score-v2 schema，该工具的职责就是接收**非法歌谱**并返回 `{valid:false, errors}`；
+    递归校验会在入口把非法歌谱拦成 TOOL_ARGS_INVALID，摧毁其语义。命令级深校验仍由
+    `draft_registry.execute_command` 承担（COMMAND_ARGS_INVALID）。
+    """
+    properties: dict[str, dict] = {}
+    for key, spec in (parameters.get("properties") or {}).items():
+        shallow: dict[str, Any] = {}
+        if isinstance(spec, dict):
+            if "type" in spec:
+                shallow["type"] = spec["type"]
+            if "enum" in spec:
+                shallow["enum"] = spec["enum"]
+        properties[key] = shallow
+    schema: dict[str, Any] = {"type": "object", "properties": properties}
+    required = parameters.get("required")
+    if required:
+        schema["required"] = list(required)
+    return schema
+
+
+def _tool_arg_validator(name: str) -> Optional[Any]:
+    """取目标工具的浅层 JSON Schema 校验器（按工具名缓存）；未知工具返回 None。"""
+    if name in _TOOL_ARG_VALIDATORS:
+        return _TOOL_ARG_VALIDATORS[name]
+    definition = next((tool for tool in _FULL_TOOL_DEFINITIONS if tool["name"] == name), None)
+    if definition is None:
+        return None
+    validator = jsonschema.Draft7Validator(_shallow_arg_schema(definition.get("parameters") or {}))
+    _TOOL_ARG_VALIDATORS[name] = validator
+    return validator
+
+
+def _validate_tool_arguments(name: str, args: dict) -> Optional[dict]:
+    """按工具 inputSchema 做最小校验；通过返回 None，失败返回结构化错误 dict。"""
+    validator = _tool_arg_validator(name)
+    if validator is None:
+        return None
+    errors = sorted(validator.iter_errors(args), key=lambda exc: [str(part) for part in exc.absolute_path])
+    if not errors:
+        return None
+    detail_items = []
+    for exc in errors:
+        path = ".".join(str(part) for part in exc.absolute_path) or "(顶层)"
+        detail_items.append({"path": path, "message": exc.message, "validator": exc.validator})
+    first = detail_items[0]
+    return _error(
+        "TOOL_ARGS_INVALID",
+        f"工具 {name} 参数不符合 inputSchema：{first['path']} {first['message']}",
+        {"errors": detail_items, "tool": name},
+    )
+
+
 def _song_pipeline():
     """定位歌曲流水线单例。
 
-    经 api/cxfc_plugin 的 get_song_pipeline 间接获取，保持既有测试/运行期的
-    monkeypatch 接缝（避免注册表与 API 层各自持有不同单例）。
+    13#5：协议层不得反向依赖 api 层（api/cxfc_plugin.py 自述为本注册表的 HTTP 消费层），
+    故直接取 services.song_pipeline 的模块级单例——api/cxfc_plugin 的 get_song_pipeline
+    只是同一函数的转发别名，两者指向同一对象，行为不变。
     """
-    from workstation.api import cxfc_plugin
+    from workstation.services.song_pipeline import get_song_pipeline
 
-    return cxfc_plugin.get_song_pipeline()
+    return get_song_pipeline()
 
 
-def _audio_directory_helpers():
-    """延迟导入协议状态模块的受控目录逻辑（避免模块级循环导入）。"""
-    from workstation.api import protocol_status
+def _audio_category_dirs() -> dict[str, Path]:
+    """受控音频类别 → 目录（13#5：协议层自持映射，不再导入 api.protocol_status）。
 
-    return protocol_status
+    取值来源全部位于 config/services 层：`music.songs_dir`、`sovits_svc.infer_output_dir`、
+    `services.duet_pipeline.DUET_DIR`、`projects.data_dir`。与
+    `api/protocol_status.audio_category_dirs()` 的口径由 `tests/test_tool_registry.py`
+    的 parity 用例逐类别断言，避免两处白名单漂移。
+    """
+    from workstation.services.duet_pipeline import DUET_DIR
+
+    settings = get_settings()
+    return {
+        "songs": Path(settings.music.songs_dir),
+        "svc-results": Path(settings.sovits_svc.infer_output_dir),
+        "duet": Path(DUET_DIR),
+        "projects": Path(settings.projects.data_dir),
+    }
+
+
+def _list_audio_files_in(category: str, base_dir: Path) -> list[dict]:
+    """扫描单个类别目录下的可解码音频（13#5：与 api.protocol_status 同规则实现）。
+
+    URL/相对路径/大小/mtime 全部服务端生成；越界条目丢弃（防路径穿越兜底）。
+    """
+    from workstation.services.uploads import DECODABLE_AUDIO_SUFFIXES
+
+    if not base_dir.exists():
+        return []
+    base_resolved = base_dir.resolve()
+    files: list[dict] = []
+    try:
+        candidates = sorted(base_resolved.rglob("*"))
+    except OSError as exc:
+        logger.warning("音频目录扫描失败: %s (%s)", base_resolved, exc)
+        return []
+    for path in candidates:
+        if len(files) >= _MAX_LISTED_AUDIO_FILES:
+            break
+        if not path.is_file() or path.suffix.lower() not in DECODABLE_AUDIO_SUFFIXES:
+            continue
+        try:
+            relative = path.relative_to(base_resolved).as_posix()
+        except ValueError:
+            continue
+        if not path.resolve().is_relative_to(base_resolved):
+            continue
+        stat = path.stat()
+        files.append(
+            {
+                "category": category,
+                "name": relative,
+                "size": stat.st_size,
+                "mtime": datetime.fromtimestamp(stat.st_mtime)
+                .astimezone()
+                .isoformat(timespec="seconds"),
+                "url": f"/api/audio-files/{category}/{relative}",
+            }
+        )
+    return files
+
+
+def _list_audio_files(category: Optional[str] = None) -> list[dict]:
+    """列出受控音频文件（category 缺省时聚合全部类别）。
+
+    Raises:
+        ValueError: category 不在白名单内。
+    """
+    dirs = _audio_category_dirs()
+    if category is None:
+        results: list[dict] = []
+        for name in _AUDIO_CATEGORIES:
+            results.extend(_list_audio_files_in(name, dirs[name]))
+        return results
+    if category not in dirs:
+        raise ValueError(f"未知音频类别: {category}（可用: {', '.join(_AUDIO_CATEGORIES)}）")
+    return _list_audio_files_in(category, dirs[category])
 
 
 def _string_arg(args: dict, key: str) -> Optional[str]:
@@ -720,7 +862,16 @@ def _string_arg(args: dict, key: str) -> Optional[str]:
 
 
 async def _handle_edit_score(args: dict) -> dict:
-    """music_edit_score：命令门面 → CommandResult（draft_id 仅 create_draft 可缺省）。"""
+    """music_edit_score：命令门面 → CommandResult（draft_id 仅 create_draft 可缺省）。
+
+    draft_id 位置口径（**以 inputSchema 声明为准 = 顶层**）：
+    - `parameters.properties.draft_id`（顶层）为声明权威，`/tools` 发现面看到的就是它；
+    - 冻结契约 `command-protocol.schema.json` 的 `args_<command>.required` 仍要求
+      `args.draft_id`，故接受 `args.draft_id` 作为**契约兼容回退**；
+    - 两处同时出现且值不一致 → `COMMAND_ARGS_INVALID`（显式报错，不静默择一）；
+    - 归一化后把 `draft_id` 注入命令 args 的**浅拷贝**以满足契约校验；`create_draft`
+      则剔除该键（`args_create_draft` 为 additionalProperties=false 且无此字段，命令本身忽略传入 id）。
+    """
     command = args.get("command")
     if not isinstance(command, str) or not command:
         return {
@@ -733,21 +884,45 @@ async def _handle_edit_score(args: dict) -> dict:
             "success": False,
             "error": _error("COMMAND_ARGS_INVALID", "参数 args 缺失或不是 JSON 对象", {"missing": "args"}),
         }
-    draft_id = command_args.get("draft_id")
+    normalized_args = dict(command_args)
+    top_level_draft_id = args.get("draft_id")
+    nested_draft_id = command_args.get("draft_id")
+    top_place = top_level_draft_id if isinstance(top_level_draft_id, str) and top_level_draft_id else None
+    nested_place = nested_draft_id if isinstance(nested_draft_id, str) and nested_draft_id else None
+    if top_place is not None and nested_place is not None and top_place != nested_place:
+        return {
+            "success": False,
+            "error": _error(
+                "COMMAND_ARGS_INVALID",
+                (
+                    "draft_id 位置冲突：顶层 draft_id 与 args.draft_id 不一致"
+                    f"（顶层={top_place!r}，args={nested_place!r}）；"
+                    "draft_id 以顶层（inputSchema 声明）为准，两处同时给出时必须一致"
+                ),
+                {
+                    "conflict": {"top_level": top_place, "args": nested_place},
+                    "schema_location": "draft_id（顶层，inputSchema 声明）",
+                },
+            ),
+        }
+    effective_draft_id = top_place or nested_place or ""
     if command == "create_draft":
-        effective_draft_id = draft_id if isinstance(draft_id, str) and draft_id else ""
+        normalized_args.pop("draft_id", None)  # args_create_draft 无该字段且 additionalProperties=false
     else:
-        if not (isinstance(draft_id, str) and draft_id):
+        if not effective_draft_id:
             return {
                 "success": False,
                 "error": _error(
                     "COMMAND_ARGS_INVALID",
-                    f"命令 {command!r} 需要 draft_id（仅 create_draft 可缺省）",
-                    {"missing": "draft_id"},
+                    (
+                        f"命令 {command!r} 需要 draft_id（仅 create_draft 可缺省）；"
+                        "按 inputSchema 声明放在顶层 draft_id（args.draft_id 仅为契约兼容）"
+                    ),
+                    {"missing": "draft_id", "schema_location": "draft_id（顶层，inputSchema 声明）"},
                 ),
             }
-        effective_draft_id = draft_id
-    result = draft_registry.execute_command(effective_draft_id, command, command_args)
+        normalized_args["draft_id"] = effective_draft_id
+    result = draft_registry.execute_command(effective_draft_id, command, normalized_args)
     if result.get("success"):
         return {"success": True, "result": result}
     return {
@@ -1060,9 +1235,8 @@ async def _handle_export(args: dict) -> dict:
 
 
 def _collect_audio_files(category: Optional[str]) -> list[dict]:
-    """调用协议状态模块的受控目录扫描（复用同一套 category 白名单逻辑）。"""
-    helpers = _audio_directory_helpers()
-    return helpers.list_audio_files(category)
+    """协议层自持的受控目录扫描（13#5：不再经 api 层转发）。"""
+    return _list_audio_files(category)
 
 
 async def _handle_list_audio_files(args: dict) -> dict:
@@ -1089,8 +1263,7 @@ async def _handle_waveform(args: dict) -> dict:
     if filename is None:
         return {"success": False, "error": "参数 filename 缺失或不是非空字符串"}
 
-    helpers = _audio_directory_helpers()
-    directory = helpers.audio_category_dirs().get(category)
+    directory = _audio_category_dirs().get(category)
     if directory is None:
         return {"success": False, "error": _error("AUDIO_CATEGORY_UNKNOWN", f"未知音频类别: {category}")}
     resolved = _resolve_within(directory, filename)
@@ -1241,7 +1414,20 @@ async def _handle_cover(args: dict) -> dict:
             "accompaniment_gain",
         )
         params = {key: args[key] for key in allowed_keys if key in args}
-        params["audio_path"] = audio_path
+        # N-4 收口：与 REST 侧 api/duet.py 同源白名单（仅 data/input 上传产物），
+        # 工具面不得把任意本地路径直接交给 create_duet_task（service 层只兜底 is_file）。
+        from workstation.services.security_utils import (
+            UploadPathError,
+            resolve_input_audio_path,
+        )
+
+        try:
+            resolved_audio = resolve_input_audio_path(
+                audio_path, get_settings().audio_upload.input_dir
+            )
+        except UploadPathError as exc:
+            return {"success": False, "error": _error("DUET_ARGS_INVALID", str(exc))}
+        params["audio_path"] = str(resolved_audio)
         try:
             task_id = await duet_pipeline.create_duet_task(params)
         except ValueError as exc:
@@ -1264,8 +1450,18 @@ _SVC_ACTIONS = ("list_engines", "list_models", "infer")
 
 
 def _svc_request_from(payload: dict) -> Any:
-    """把工具/薄委托入参转为 ``SvcRequest``；缺 audio_path 抛 ValueError。"""
-    from workstation.services.svc.base import SvcRequest
+    """把工具/薄委托入参转为 ``SvcRequest``；缺 audio_path 抛 ValueError。
+
+    N-2 收口：与 ``api/svc.py`` 同源（``services/svc/base`` 的公开 helper），
+    入口校验 audio_path / reference_audio_path 落在 ``data/`` 白名单根内且文件存在，
+    并把 resolve 后的绝对路径与白名单根注入请求；越界抛 ``SvcError``
+    （``SVC_AUDIO_PATH_INVALID``，400），由 ``_handle_svc`` 转 success=false。
+    """
+    from workstation.services.svc.base import (
+        SvcRequest,
+        allowed_audio_root,
+        resolve_allowed_audio_path,
+    )
 
     if not isinstance(payload, dict):
         raise ValueError("SVC 请求必须是 JSON 对象")
@@ -1277,23 +1473,29 @@ def _svc_request_from(payload: dict) -> Any:
         engine_params = {}
     if payload.get("cluster_model_path") and "cluster_model_path" not in engine_params:
         engine_params["cluster_model_path"] = payload["cluster_model_path"]
+
+    root = allowed_audio_root()
+    resolved_audio = resolve_allowed_audio_path(audio_path, root=root)
+    raw_reference = payload.get("reference_audio_path")
+    resolved_reference = (
+        resolve_allowed_audio_path(raw_reference, root=root, field="reference_audio_path")
+        if isinstance(raw_reference, str) and raw_reference.strip()
+        else None
+    )
     return SvcRequest(
         engine=str(payload.get("engine") or "").strip(),
-        audio_path=audio_path.strip(),
+        audio_path=str(resolved_audio),
         model_path=(
             str(payload["model_path"]).strip() if payload.get("model_path") else None
         ),
         speaker_id=int(payload.get("speaker_id") or 0),
         transpose=int(payload.get("transpose") or 0),
-        reference_audio_path=(
-            str(payload["reference_audio_path"]).strip()
-            if payload.get("reference_audio_path")
-            else None
-        ),
+        reference_audio_path=str(resolved_reference) if resolved_reference else None,
         voice_ref_id=(
             str(payload["voice_ref_id"]).strip() if payload.get("voice_ref_id") else None
         ),
         engine_params=dict(engine_params),
+        allowed_audio_root=root,
     )
 
 
@@ -1335,6 +1537,9 @@ async def _handle_svc(args: dict) -> dict:
         request = _svc_request_from(args)
     except (TypeError, ValueError) as exc:
         return {"success": False, "error": _error("SVC_ARGS_INVALID", str(exc))}
+    except SvcError as exc:
+        # 入口白名单校验失败（SVC_AUDIO_PATH_INVALID 等）：工具面统一 success=false
+        return {"success": False, "error": _error(exc.code, exc.message, exc.details)}
     try:
         result = await registry.infer(request)
     except SvcError as exc:
@@ -1600,6 +1805,10 @@ def create_voice_ref(payload: dict[str, Any]) -> dict[str, Any]:
 async def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
     """统一工具分发入口（全量，不受 tool_scope 影响）。
 
+    分发前按目标工具 `inputSchema` 做最小校验（顶层 required/type/enum），不通过即返回
+    `error.code = "TOOL_ARGS_INVALID"` 且**不执行** handler；未知工具维持 `success=false`
+    （不升级为 HTTP 500）。
+
     Args:
         name: 工具名
         arguments: 工具参数
@@ -1619,6 +1828,16 @@ async def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[
         available = ", ".join(_TOOL_NAMES)
         logger.info("协议注册表拒绝未知工具: %r", name)
         return {"success": False, "error": f"未知工具: {name}（可用工具: {available}）"}
+
+    arg_error = _validate_tool_arguments(name, args)
+    if arg_error is not None:
+        logger.info(
+            "协议注册表拒绝非法参数: tool=%s errors=%s",
+            name,
+            [item["path"] for item in arg_error["details"]["errors"]],
+        )
+        return {"success": False, "error": arg_error}
+
     try:
         return await handler(args)
     except Exception as exc:

@@ -56,6 +56,12 @@ class MusicConfig:
     diffsinger_python: str = ""
     voice_bank: str = "0211_opencpop_ds1000_keyshift"
     default_svc_model: str = ""
+    # 以下 5 字段对应 contracts/music-config.schema.json 1.1.0 新增项（默认值逐字对齐契约）
+    drafts_dir: str = str(_BASE_DIR / "data" / "music" / "drafts")
+    draft_ttl_days: int = 7  # 0=不清扫
+    undo_stack_limit: int = 100
+    default_vocal_gain: float = 1.0
+    default_accompaniment_gain: float = 0.8
 
 
 @dataclass
@@ -276,6 +282,7 @@ _PATH_FIELD_NAMES = {
     "so_vits_svc_dir",
     "input_dir",
     "songs_dir",
+    "drafts_dir",
     "soundfont_path",
     "diffsinger_dir",
     "demucs_engine_dir",

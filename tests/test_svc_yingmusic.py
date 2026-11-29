@@ -121,7 +121,7 @@ def _install_fake_subprocess(monkeypatch, *, on_infer=None) -> list[dict]:
     """替换子进程执行；``--help`` 预检直接成功，推理交给回调。"""
     calls: list[dict] = []
 
-    async def fake(args, *, cwd, timeout):
+    async def fake(args, *, cwd, timeout, env=None):
         calls.append({"args": list(args), "cwd": cwd, "timeout": timeout})
         if "--help" in args:
             return b"help", b""
@@ -263,7 +263,7 @@ def test_infer_rejects_audio_outside_whitelist(tmp_path, monkeypatch):
 def test_infer_timeout_maps_to_504(tmp_path, monkeypatch):
     settings, _ = _write_engine(tmp_path)
 
-    async def fake(args, *, cwd, timeout):
+    async def fake(args, *, cwd, timeout, env=None):
         if "--help" in args:
             return b"help", b""
         raise asyncio.TimeoutError()
@@ -532,7 +532,7 @@ def test_infer_serializes_fixed_output_dir_runs(tmp_path, monkeypatch):
     max_active = 0
     counter = [0]
 
-    async def fake(args, *, cwd, timeout):
+    async def fake(args, *, cwd, timeout, env=None):
         nonlocal active, max_active
         if "--help" in args:
             return b"help", b""
@@ -649,3 +649,218 @@ def test_install_json_events_emits_step_events(capsys):
     assert steps, "--json-events 必须输出 step 事件"
     assert all(step["status"] == "planned" for step in steps)
     assert events[-1] == {"event": "exit_code", "code": 0}
+
+
+# 真实 my_inference.py 的 argparse：--checkpoint/--config/--expname/--cuda/--fp16
+# 均无默认值，缺任一项启动即崩，故模板必须显式携带引擎级占位符。
+_REAL_CLI_TEMPLATE = [
+    "--source",
+    "{audio}",
+    "--target",
+    "{reference}",
+    "--checkpoint",
+    "{checkpoint}",
+    "--config",
+    "{config}",
+    "--expname",
+    ".",
+    "--cuda",
+    "{cuda}",
+    "--fp16",
+    "{fp16}",
+]
+
+
+def _write_config(engine_dir: Path) -> Path:
+    """写出上游真实配置路径 ``configs/YingMusic-SVC.yml``（probe 会校验它存在）。"""
+    config = engine_dir / "configs" / "YingMusic-SVC.yml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("model_params: {}\n", encoding="utf-8")
+    return config
+
+
+def test_infer_renders_engine_level_placeholders(tmp_path, monkeypatch):
+    """{checkpoint}/{config}/{cuda}/{fp16} 由清单与配置渲染，不再依赖 {output}。"""
+    settings, engine_dir = _write_engine(tmp_path, args_template=_REAL_CLI_TEMPLATE)
+    config = _write_config(engine_dir)
+    calls: list[list[str]] = []
+
+    def on_infer(args: list[str]) -> None:
+        calls.append(list(args))
+        outputs = engine_dir / "outputs"
+        outputs.mkdir(parents=True, exist_ok=True)
+        (outputs / "ref_song_2.1.wav").write_bytes(b"wav")
+
+    _install_fake_subprocess(monkeypatch, on_infer=on_infer)
+    audio = tmp_path / "data" / "input" / "song.wav"
+    audio.write_bytes(b"audio")
+    reference = tmp_path / "data" / "voice_refs" / "vr1" / "ref.wav"
+    reference.parent.mkdir(parents=True, exist_ok=True)
+    reference.write_bytes(b"ref")
+
+    result = asyncio.run(
+        yingmusic.YingMusicEngine(settings).infer(
+            SvcRequest(engine="yingmusic", audio_path=str(audio), voice_ref_id="vr1")
+        )
+    )
+
+    assert result.status == "success"
+    infer_args = calls[-1]
+    assert infer_args[infer_args.index("--checkpoint") + 1] == str(
+        engine_dir / "checkpoints" / "yingmusic_svc.pth"
+    )
+    assert infer_args[infer_args.index("--config") + 1] == str(config)
+    assert infer_args[infer_args.index("--expname") + 1] == "."
+    assert infer_args[infer_args.index("--cuda") + 1] == "0"
+    assert infer_args[infer_args.index("--fp16") + 1] == "true"
+    assert "{" not in "".join(infer_args), "渲染后不得残留占位符"
+
+
+def test_cuda_index_and_fp16_follow_device_setting(tmp_path):
+    settings, _ = _write_engine(tmp_path)
+    engine = yingmusic.YingMusicEngine(settings)
+
+    settings.svc.engines["yingmusic"]["device"] = "cuda:1"
+    assert engine._cuda_index() == "1"
+    assert engine._fp16_flag() == "true"
+
+    settings.svc.engines["yingmusic"]["device"] = "cpu"
+    assert engine._cuda_index() == "0"
+    assert engine._fp16_flag() == "false"
+
+
+def test_probe_reports_missing_config_when_template_references_it(tmp_path, monkeypatch):
+    settings, engine_dir = _write_engine(tmp_path, args_template=_REAL_CLI_TEMPLATE)
+    calls = _install_fake_subprocess(monkeypatch)
+
+    readiness = asyncio.run(yingmusic.YingMusicEngine(settings).probe())
+
+    assert readiness.ready is False
+    assert any("模型配置缺失" in reason for reason in readiness.reasons)
+    assert calls == [], "配置缺失时不得执行 --help 预检"
+
+    _write_config(engine_dir)
+    yingmusic.invalidate_precheck()
+    assert asyncio.run(yingmusic.YingMusicEngine(settings).probe()).ready is True
+
+
+def test_subprocess_env_forces_hf_offline_when_aux_cache_present(tmp_path, monkeypatch):
+    """辅助模型齐备时必须离线，否则 HF HEAD 校验在无网环境挂起（实测 7 分钟无产物）。"""
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    monkeypatch.delenv("TRANSFORMERS_OFFLINE", raising=False)
+    monkeypatch.delenv("HF_HUB_DISABLE_XET", raising=False)
+    settings, engine_dir = _write_engine(tmp_path)
+    engine = yingmusic.YingMusicEngine(settings)
+    checkpoints = engine_dir / "checkpoints"
+
+    assert "HF_HUB_OFFLINE" not in engine._subprocess_env(), "缓存未就绪时不得强制离线"
+
+    # 只备 rmvpe：其余三类辅助模型缺失时仍不得强制离线（否则把缺模型伪装成离线错误）
+    (checkpoints / "models--lj1995--VoiceConversionWebUI").mkdir(parents=True)
+    assert "HF_HUB_OFFLINE" not in engine._subprocess_env()
+
+    for relative in (
+        "models--funasr--campplus",
+        "hf_cache/models--nvidia--bigvgan_v2_44khz_128band_512x",
+        "hf_cache/models--openai--whisper-small",
+    ):
+        (checkpoints / relative).mkdir(parents=True, exist_ok=True)
+    env = engine._subprocess_env()
+
+    assert env["HF_HUB_OFFLINE"] == "1"
+    assert env["TRANSFORMERS_OFFLINE"] == "1"
+    assert env["HF_HUB_DISABLE_XET"] == "1"
+
+
+def test_plugin_template_pins_required_cli_args():
+    """钉住本次修复：插件模板必须自带五个必填参数与四个引擎级占位符。"""
+    from tools.svc_engines.yingmusic import YINGMUSIC_ARGS_TEMPLATE
+
+    template = list(YINGMUSIC_ARGS_TEMPLATE)
+    for flag in ("--checkpoint", "--config", "--expname", "--cuda", "--fp16"):
+        assert flag in template, f"模板缺少上游必填参数 {flag}"
+    rendered = " ".join(template)
+    for placeholder in ("{checkpoint}", "{config}", "{cuda}", "{fp16}"):
+        assert placeholder in rendered, f"模板缺少引擎级占位符 {placeholder}"
+    assert "{output}" not in rendered, "上游 CLI 无 --output"
+    assert yingmusic._unknown_placeholders(template) == []
+    assert yingmusic._missing_required_placeholders(template) == []
+
+
+def test_probe_rejects_cpu_device(tmp_path, monkeypatch):
+    """上游固定 torch.device('cuda:N')，device=cpu 必须提前判不可用而非等到推理崩。"""
+    settings, engine_dir = _write_engine(tmp_path, args_template=_REAL_CLI_TEMPLATE)
+    _write_config(engine_dir)
+    settings.svc.engines["yingmusic"]["device"] = "cpu"
+    calls = _install_fake_subprocess(monkeypatch)
+
+    readiness = asyncio.run(yingmusic.YingMusicEngine(settings).probe())
+
+    assert readiness.ready is False
+    assert any("仅支持 CUDA" in reason for reason in readiness.reasons)
+    assert calls == []
+
+
+def test_move_failure_maps_to_svc_error(tmp_path, monkeypatch):
+    """产物归一失败（OSError）必须映射 SVC_INFER_FAILED/502，不得击穿成 500。"""
+    settings, engine_dir = _write_engine(
+        tmp_path,
+        args_template=["--source", "{audio}", "--target", "{reference}"],
+    )
+    outputs = engine_dir / "outputs"
+
+    def on_infer(args: list[str]) -> None:
+        outputs.mkdir(parents=True, exist_ok=True)
+        (outputs / "singer_009.wav").write_bytes(b"wav")
+
+    def boom(source: Path, target: Path) -> None:
+        raise OSError("device busy")
+
+    monkeypatch.setattr(yingmusic, "_move_or_convert", boom)
+    _install_fake_subprocess(monkeypatch, on_infer=on_infer)
+    audio = tmp_path / "data" / "input" / "song.wav"
+    audio.write_bytes(b"audio")
+    reference = tmp_path / "data" / "voice_refs" / "vr1" / "ref.wav"
+    reference.parent.mkdir(parents=True, exist_ok=True)
+    reference.write_bytes(b"ref")
+
+    with pytest.raises(SvcError) as excinfo:
+        asyncio.run(
+            yingmusic.YingMusicEngine(settings).infer(
+                SvcRequest(engine="yingmusic", audio_path=str(audio), voice_ref_id="vr1")
+            )
+        )
+
+    assert excinfo.value.code == "SVC_INFER_FAILED"
+    assert excinfo.value.status_code == 502
+    assert "归一失败" in excinfo.value.message
+
+
+def test_engine_dir_falls_back_to_engine_root_when_manifest_elsewhere(tmp_path, monkeypatch):
+    """配置目录（项目相对默认值）无清单时回退 engine_root/<dir_name>，避免安装后读不到。"""
+    settings, _ = _write_engine(tmp_path)
+    fallback_dir = Path(settings.svc.engines["yingmusic"]["dir"])
+    moved_dir = tmp_path / "engines-root" / "yingmusic-svc"
+    moved_dir.parent.mkdir(parents=True, exist_ok=True)
+    import shutil as _shutil
+
+    _shutil.move(str(fallback_dir), str(moved_dir))
+    settings.svc.engine_root = str(tmp_path / "engines-root")
+    monkeypatch.setattr(yingmusic, "_dir_fallback_warned", set())
+    # 迁移后清单里的绝对路径需同步指向新目录，否则就绪检测会报 venv/权重缺失
+    manifest_path = moved_dir / "engine.json"
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    data["runtime"]["venv"] = str(moved_dir / ".venv")
+    data["runtime"]["entry"] = str(moved_dir / "infer.py")
+    data["weights"][0]["path"] = str(moved_dir / "checkpoints" / "yingmusic_svc.pth")
+    manifest_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    engine = yingmusic.YingMusicEngine(settings)
+    calls = _install_fake_subprocess(monkeypatch)
+
+    assert engine._engine_dir() == moved_dir
+    readiness = asyncio.run(engine.probe())
+    assert readiness.ready is True
+    assert calls and calls[0]["cwd"] == moved_dir
+
+

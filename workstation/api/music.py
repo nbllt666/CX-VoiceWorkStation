@@ -6,6 +6,7 @@
 - POST /score/validate     歌谱校验，返回 {valid, errors, score?}（HTTP 200，非法歌谱不走 4xx）
 - POST /import-musicxml    multipart 上传 MusicXML，返回转换后的歌谱 JSON；非法文件 400
 - POST /synthesize         提交歌曲合成任务，202 Accepted 返回 {song_id, status}
+- GET  /tasks              最近任务列表（created_at 倒序，上限 limit，默认 50）
 - GET  /tasks/{song_id}    任务状态查询（status/stage/progress/error/audio_url/steps）
 - GET  /songs              歌曲历史列表（metadata 摘要 + audio_url）
 - GET  /songs/{song_id}    单曲详情（完整 metadata）；不存在 404
@@ -35,7 +36,7 @@ import shutil
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Header, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -159,6 +160,42 @@ async def synthesize(request: SynthesizeRequest):
         raise HTTPException(status_code=400, detail=str(exc))
     logger.info("歌曲合成任务已受理: song_id=%s", song_id)
     return {"song_id": song_id, "status": "pending"}
+
+
+# 任务列表默认/最大条数（前端任务中心首屏历史；更早的记录仍可经 /songs 与单任务详情查到）
+_DEFAULT_TASK_LIMIT = 50
+_MAX_TASK_LIMIT = 200
+
+
+@router.get("/tasks")
+async def list_tasks(limit: int = Query(_DEFAULT_TASK_LIMIT, ge=1, le=_MAX_TASK_LIMIT)):
+    """
+    最近任务列表（按 created_at 倒序，最多 limit 条，默认 50）。
+
+    数据源与 `GET /tasks/{song_id}` 同源（流水线内存注册表 + 磁盘 metadata，
+    由 `SongPipelineService.list_songs()` 统一聚合，含 stale 读时归一）；
+    返回字段为详情的**子集**（同名字段同形状），去掉体积大的 score/params/files。
+    存储层无 `updated_at`，此处以 `finished_at or created_at` 派生，不写盘。
+    """
+    songs = get_song_pipeline().list_songs()
+    items = [
+        {
+            "version": s.get("version"),
+            "song_id": s.get("song_id"),
+            "title": s.get("title"),
+            "status": s.get("status"),
+            "stage": s.get("stage"),
+            "progress": s.get("progress"),
+            "error": s.get("error"),
+            "created_at": s.get("created_at"),
+            "finished_at": s.get("finished_at"),
+            "updated_at": s.get("finished_at") or s.get("created_at"),
+            "steps": s.get("steps") or [],
+            "audio_url": s.get("audio_url"),
+        }
+        for s in songs[:limit]
+    ]
+    return {"tasks": items}
 
 
 @router.get("/tasks/{song_id}")

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Score } from '@/api/types'
-import { JianpuScore, JIANPU_BEAT_WIDTH, JIANPU_CONTENT_PAD, durationMarks, jianpuToken } from '@/features/compose/JianpuScore'
+import { JianpuScore, JIANPU_BEAT_WIDTH, JIANPU_CONTENT_PAD, durationMarks, jianpuToken, keyRootOf } from '@/features/compose/JianpuScore'
 import { useUiStore } from '@/stores/uiStore'
 
 const SCORE: Score = {
@@ -53,17 +53,20 @@ function callsOf<T>(fn: unknown): T[] {
   return (fn as { mock: { calls: T[][] } }).mock.calls.map((args) => args[0])
 }
 
-function renderJianpu(overrides: Partial<Parameters<typeof JianpuScore>[0]> = {}) {
-  const props = {
-    score: SCORE,
+function baseProps(score: Score) {
+  return {
+    score,
     selection: { trackId: 'melody', noteIndex: null, chordIndex: null },
     onSelectNote: vi.fn(),
     onSelectChord: vi.fn(),
     onAddNote: vi.fn(),
     onMoveNote: vi.fn(),
     onEditLyric: vi.fn(),
-    ...overrides,
   }
+}
+
+function renderJianpu(overrides: Partial<Parameters<typeof JianpuScore>[0]> = {}) {
+  const props = { ...baseProps(SCORE), ...overrides }
   const view = render(<JianpuScore {...props} />)
   return { props, view }
 }
@@ -91,12 +94,30 @@ describe('jianpuToken / durationMarks', () => {
     expect(jianpuToken('G5', 7)?.dotsAbove).toBe(1)
   })
 
-  it('拍数映射为横线/下划线', () => {
-    expect(durationMarks(4)).toEqual({ dashes: 3, underlines: 0 })
-    expect(durationMarks(2)).toEqual({ dashes: 1, underlines: 0 })
-    expect(durationMarks(1)).toEqual({ dashes: 0, underlines: 0 })
-    expect(durationMarks(0.5)).toEqual({ dashes: 0, underlines: 1 })
-    expect(durationMarks(0.25)).toEqual({ dashes: 0, underlines: 2 })
+  it('拍数映射为横线/下划线（附点单独给出附点个数）', () => {
+    expect(durationMarks(4)).toEqual({ dashes: 3, underlines: 0, dots: 0 })
+    expect(durationMarks(2)).toEqual({ dashes: 1, underlines: 0, dots: 0 })
+    expect(durationMarks(1)).toEqual({ dashes: 0, underlines: 0, dots: 0 })
+    expect(durationMarks(0.5)).toEqual({ dashes: 0, underlines: 1, dots: 0 })
+    expect(durationMarks(0.25)).toEqual({ dashes: 0, underlines: 2, dots: 0 })
+    // 附点时值不再被读成整数拍：3 = 附点二分、1.5 = 附点四分、0.75 = 附点八分
+    expect(durationMarks(3)).toEqual({ dashes: 1, underlines: 0, dots: 1 })
+    expect(durationMarks(1.5)).toEqual({ dashes: 0, underlines: 0, dots: 1 })
+    expect(durationMarks(0.75)).toEqual({ dashes: 0, underlines: 1, dots: 1 })
+  })
+
+  it('小调调号走关系大调（Am → C、Em → G、Dm → F）', () => {
+    expect(keyRootOf('Am')).toBe(0)
+    expect(keyRootOf('Em')).toBe(7)
+    expect(keyRootOf('Dm')).toBe(5)
+    expect(keyRootOf('A minor')).toBe(0)
+    expect(keyRootOf('A')).toBe(9)
+    expect(keyRootOf('Amaj')).toBe(9)
+    expect(keyRootOf(undefined)).toBe(0)
+    // Am 谱：A4 是 6 级、C4 是 1 级（旧实现按 A 大调 => A4 是 1 级）
+    expect(jianpuToken('A4', keyRootOf('Am'))?.degree).toBe('6')
+    expect(jianpuToken('C4', keyRootOf('Am'))?.degree).toBe('1')
+    // 注：级数表按音高类（C 大调口径）映射，同音异名（G#/Ab）仍统一显示为 b6，属既有口径
   })
 })
 
@@ -223,5 +244,72 @@ describe('JianpuScore', () => {
     expect(props.onAddNote).not.toHaveBeenCalled()
     firePointer(screen.getByTestId('jianpu-note-1'), 'pointerdown', JIANPU_CONTENT_PAD + JIANPU_BEAT_WIDTH, 40)
     expect(props.onSelectNote).toHaveBeenCalledWith('melody', 1)
+  })
+
+  it('附点时值渲染附点（1.5 拍显示"1·"）', () => {
+    const dottedScore: Score = {
+      ...SCORE,
+      melody: [
+        { pitch: 'C4', beats: 1.5, lyric: '' },
+        { pitch: 'E4', beats: 2.5, lyric: '' },
+      ],
+      chords: [],
+      accompaniment_tracks: [],
+    }
+    render(<JianpuScore {...baseProps(dottedScore)} />)
+    expect(screen.getByTestId('jianpu-note-0')).toHaveTextContent('1·')
+  })
+
+  it('小调谱面级数按关系大调显示（key=Am 时 A4 显示 6）', () => {
+    const minorScore: Score = { ...SCORE, key: 'Am', melody: [{ pitch: 'A4', beats: 4, lyric: '' }], chords: [], accompaniment_tracks: [] }
+    render(<JianpuScore {...baseProps(minorScore)} />)
+    expect(screen.getByTestId('jianpu-note-0')).toHaveTextContent('6')
+  })
+})
+
+describe('JianpuScore 键盘路径', () => {
+  it('方向键移动选中、Delete 删除、Esc 取消选中', () => {
+    const onDeleteNote = vi.fn()
+    const onClearSelection = vi.fn()
+    const props = baseProps(SCORE)
+    const onSelectNote = vi.fn()
+    render(
+      <JianpuScore
+        {...props}
+        onSelectNote={onSelectNote}
+        onDeleteNote={onDeleteNote}
+        onClearSelection={onClearSelection}
+        selection={{ trackId: 'melody', noteIndex: 1, chordIndex: null }}
+      />,
+    )
+    const row = screen.getByTestId('jianpu-row-0')
+    fireEvent.keyDown(row, { key: 'ArrowRight' })
+    expect(onSelectNote).toHaveBeenCalledWith('melody', 2)
+    fireEvent.keyDown(row, { key: 'ArrowLeft' })
+    expect(onSelectNote).toHaveBeenCalledWith('melody', 0)
+    fireEvent.keyDown(row, { key: 'Delete' })
+    expect(onDeleteNote).toHaveBeenCalledWith('melody', 1)
+    fireEvent.keyDown(row, { key: 'Escape' })
+    expect(onClearSelection).toHaveBeenCalled()
+  })
+
+  it('键盘 Delete 与鼠标路径共用末音符守卫', () => {
+    const onDeleteNote = vi.fn()
+    const singleNoteScore: Score = {
+      ...SCORE,
+      melody: [{ pitch: 'C4', beats: 4, lyric: '' }],
+      chords: [],
+      accompaniment_tracks: [],
+    }
+    render(
+      <JianpuScore
+        {...baseProps(singleNoteScore)}
+        onDeleteNote={onDeleteNote}
+        selection={{ trackId: 'melody', noteIndex: 0, chordIndex: null }}
+      />,
+    )
+    fireEvent.keyDown(screen.getByTestId('jianpu-row-0'), { key: 'Delete' })
+    expect(onDeleteNote).not.toHaveBeenCalled()
+    expect(screen.getByTestId('jianpu-key-hint')).toHaveTextContent('主旋律至少保留一个音符')
   })
 })

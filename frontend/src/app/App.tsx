@@ -4,15 +4,18 @@ import { createQueryClient } from '@/api/queries'
 import { isMockEnabled } from '@/api/http'
 import { ToastViewport } from '@/components/ui'
 import { useI18n } from '@/i18n'
+import type { TranslationKey } from '@/i18n'
 import { useIsCompact } from '@/hooks/useMediaQuery'
 import { useToastStore } from '@/stores/toastStore'
 import { useUiStore } from '@/stores/uiStore'
 import { CommandPalette } from './CommandPalette'
+import { ErrorBoundary } from './ErrorBoundary'
 import { TabNav } from './TabNav'
 import { TopBar } from './TopBar'
 import { Workspace } from './layout/Workspace'
 import { TransportProvider } from '@/features/compose/music/TransportProvider'
 import { useRestoreLastDraft } from '@/features/compose/useRestoreLastDraft'
+import { useProjectStore } from '@/features/timeline/useProjectStore'
 import { navigateToPage, pageHash, readPageFromLocation } from './routing'
 import type { PageId } from './routing'
 import { useGlobalShortcuts } from './shortcuts/useGlobalShortcuts'
@@ -74,6 +77,19 @@ function AppShell() {
   useEffect(() => {
     document.documentElement.lang = language
   }, [language])
+
+  // GN-004 F14：关页保护提升到壳层——时间线面板被 dockview 关闭时，
+  // 面板内的 beforeunload 会随卸载失效，未保存的工程修改将静默丢失。
+  const projectDirty = useProjectStore((state) => state.dirty)
+  useEffect(() => {
+    if (!projectDirty) return
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [projectDirty])
 
   const handleNavigate = useCallback((next: PageId) => {
     setPage(next)
@@ -152,13 +168,16 @@ function AppShell() {
         tabIndex={-1}
         className="min-h-0 flex-1 overflow-hidden focus:outline-none"
       >
-        {page === 'compose' ? (
-          <TransportProvider>
-            {compact ? <ComposePage /> : <Workspace />}
-          </TransportProvider>
-        ) : (
-          <div className="h-full overflow-auto p-3 sm:p-5">{PageComponent ? <PageComponent /> : null}</div>
-        )}
+        {/* 页面区兜底：任一页面/面板渲染抛错时显示可读错误，而不是整页白屏 */}
+        <ErrorBoundary resetKey={page} scope={t(`tabs.${page}` as TranslationKey)}>
+          {page === 'compose' ? (
+            <TransportProvider>
+              {compact ? <ComposePage /> : <Workspace />}
+            </TransportProvider>
+          ) : (
+            <div className="h-full overflow-auto p-3 sm:p-5">{PageComponent ? <PageComponent /> : null}</div>
+          )}
+        </ErrorBoundary>
       </main>
 
       <ToastViewport />

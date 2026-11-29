@@ -283,3 +283,24 @@ input[type="text"] {
   color: var(--muted);
   font-size: 12px;
 }
+
+/* 结果行（A / N-11）：更新与目录操作的可见反馈，失败必须比普通说明更醒目。 */
+.status-line {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  word-break: break-all;
+  font-family: Consolas, "Courier New", monospace;
+}
+
+.status-line.error-text {
+  color: var(--err);
+  background: rgba(248, 81, 73, 0.08);
+  border: 1px solid rgba(248, 81, 73, 0.35);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.status-line.ok-text {
+  color: var(--ok);
+}

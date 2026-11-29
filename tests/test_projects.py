@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 import os
 import subprocess
 import sys
@@ -30,6 +32,7 @@ if _PROJECT_DIR not in sys.path:
 import workstation.api.projects as projects_api  # noqa: E402
 from workstation.config import get_settings  # noqa: E402
 from workstation.main import create_app  # noqa: E402
+from workstation.projects import store as project_store  # noqa: E402
 
 FFMPEG = str(Path(_PROJECT_DIR) / "tools" / "ffmpeg" / "bin" / "ffmpeg.exe")
 
@@ -252,6 +255,152 @@ async def test_project_update_rejects_unknown_and_invalid(client):
     resp = await client.put(f"/api/projects/{project_id}", json={"title": "局部标题"})
     assert resp.status_code == 200
     assert resp.json()["project"]["title"] == "局部标题"
+
+
+# ---------------------------------------------------------------------------
+# P1 #63 乐观并发（revision / ETag / If-Match 412）
+# ---------------------------------------------------------------------------
+
+
+def _read_disk_project(tmp_path: Path, project_id: str) -> dict:
+    path = tmp_path / "projects" / project_id / "project.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.asyncio
+async def test_project_get_returns_revision_and_etag(client):
+    """GET 详情带 revision 与 ETag；列表摘要同样带 revision。"""
+    project = await _create_project(client, title="并发工程")
+    project_id = project["id"]
+    assert project["revision"] == 1
+
+    resp = await client.get(f"/api/projects/{project_id}")
+    assert resp.status_code == 200
+    assert resp.json()["project"]["revision"] == 1
+    assert resp.headers["etag"] == '"1"'
+
+    resp = await client.get("/api/projects")
+    assert resp.json()["projects"][0]["revision"] == 1
+
+
+@pytest.mark.asyncio
+async def test_project_put_with_matching_if_match_bumps_revision(client, tmp_path):
+    """If-Match 匹配 → 保存成功，revision +1 并回新 ETag（落盘同步）。"""
+    project = await _create_project(client)
+    project_id = project["id"]
+
+    resp = await client.put(
+        f"/api/projects/{project_id}",
+        json={"title": "窗口A"},
+        headers={"If-Match": '"1"'},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["project"]["revision"] == 2
+    assert resp.headers["etag"] == '"2"'
+
+    # 不带引号的数字形式同样接受
+    resp = await client.put(
+        f"/api/projects/{project_id}",
+        json={"title": "窗口A2"},
+        headers={"If-Match": "2"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["project"]["revision"] == 3
+
+    on_disk = _read_disk_project(tmp_path, project_id)
+    assert on_disk["revision"] == 3
+    assert on_disk["title"] == "窗口A2"
+
+
+@pytest.mark.asyncio
+async def test_project_put_stale_if_match_412_and_disk_unchanged(client, tmp_path):
+    """If-Match 落后 → 412 PROJECT_CONFLICT，磁盘内容与 revision 均不变。"""
+    project = await _create_project(client, title="原始")
+    project_id = project["id"]
+    resp = await client.put(
+        f"/api/projects/{project_id}",
+        json={"title": "窗口A"},
+        headers={"If-Match": '"1"'},
+    )
+    assert resp.status_code == 200, resp.text
+
+    resp = await client.put(
+        f"/api/projects/{project_id}",
+        json={"title": "窗口B"},
+        headers={"If-Match": '"1"'},
+    )
+    assert resp.status_code == 412, resp.text
+    detail = resp.json()["detail"]
+    assert detail["code"] == "PROJECT_CONFLICT"
+    assert detail["current_revision"] == 2
+    assert detail["updated_at"]
+    assert resp.headers.get("etag") is None
+
+    on_disk = _read_disk_project(tmp_path, project_id)
+    assert on_disk["title"] == "窗口A"
+    assert on_disk["revision"] == 2
+
+
+@pytest.mark.asyncio
+async def test_project_put_without_if_match_keeps_overwrite_and_warns_once(client, caplog):
+    """缺 If-Match：保持旧覆盖行为（revision 仍递增），同一工程只 warning 一次。"""
+    project = await _create_project(client)
+    project_id = project["id"]
+    projects_api._IF_MATCH_MISSING_WARNED.clear()
+
+    with caplog.at_level(logging.WARNING, logger="workstation.api.projects"):
+        resp = await client.put(f"/api/projects/{project_id}", json={"title": "无头1"})
+        assert resp.status_code == 200, resp.text
+        resp = await client.put(f"/api/projects/{project_id}", json={"title": "无头2"})
+        assert resp.status_code == 200, resp.text
+
+    assert resp.json()["project"]["revision"] == 3
+    warnings = [record for record in caplog.records if "If-Match" in record.getMessage()]
+    assert len(warnings) == 1
+
+
+@pytest.mark.asyncio
+async def test_project_put_invalid_if_match_400(client, tmp_path):
+    """If-Match 非数字 → 400 可读错误，不落盘。"""
+    project = await _create_project(client, title="原始")
+    project_id = project["id"]
+
+    resp = await client.put(
+        f"/api/projects/{project_id}",
+        json={"title": "坏头"},
+        headers={"If-Match": "abc"},
+    )
+    assert resp.status_code == 400, resp.text
+    assert "If-Match" in resp.json()["detail"]
+
+    on_disk = _read_disk_project(tmp_path, project_id)
+    assert on_disk["title"] == "原始"
+    assert on_disk["revision"] == 1
+
+
+def test_legacy_project_file_without_revision_reads_as_one(tmp_path, monkeypatch):
+    """1.0.0 旧文件缺 revision → 读盘按 1 补齐，但不写回磁盘。"""
+    monkeypatch.setattr(get_settings().projects, "data_dir", str(tmp_path / "projects"))
+    project_id = "legacy-1"
+    directory = tmp_path / "projects" / project_id
+    directory.mkdir(parents=True)
+    legacy = {
+        "id": project_id,
+        "title": "旧工程",
+        "sample_rate": 44100,
+        "created_at": "2026-11-01T00:00:00+08:00",
+        "updated_at": "2026-11-01T00:00:00+08:00",
+        "tracks": [],
+        "assets": [],
+    }
+    (directory / "project.json").write_text(
+        json.dumps(legacy, ensure_ascii=False), encoding="utf-8"
+    )
+
+    project = project_store.get_project(project_id)
+    assert project["revision"] == 1
+    assert [item["revision"] for item in project_store.list_projects()] == [1]
+    assert "revision" not in _read_disk_project(tmp_path, project_id)
 
 
 # ---------------------------------------------------------------------------

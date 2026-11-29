@@ -225,3 +225,16 @@ binding_rules:
 - **临时缓存口径**：`vendor/engine-cache/`（本轮下载缓存 ≈3.9GB）按 ASK-20261128-06 人类裁决**保留并忽略**，已加入 `.gitignore`；不得把它当交付物。安装器自身仍只支持 `git clone`，本机会重现 F21。
 - **待观察风险（GN-004 登记）**：`SeedVCEngine.probe()` 不校验 checkpoint 同目录的 config 文件是否存在，缺 config 时仍可能 `ready=true`，直到推理才以 `open(None)` 崩溃（映射 502）；产物归一失败时 `shutil.move` 的 `OSError` 被吞，只报「未生成产物」。
 - **证据**：`.trae/documents/20261128_模块2_SeedVC引擎安装与配置参数.md` 第五章（安装资产表 + 推理结果 + 未实跑项）。
+
+## 十五、变更注记（2026-11-29，YingMusic-SVC 真实安装与推理打通）
+
+> 本节记录 YingMusic-SVC 从「未就绪」到「GPU 真实推理通过」的边界；契约零变更（仅适配器实现、安装插件模板与本地安装）。
+
+- **安装事实**：引擎根为 `%APPDATA%\CX-VoiceWorkStation\engines\yingmusic-svc\`；源码为 commit `4974a80c6044c4557059548409379f6365129f88` 的 gh-proxy tarball（无 `.git`）；venv 必须 **Python 3.12**，torch **2.4.0+cu124**（复用本机已缓存 wheel）；主权重 `checkpoints/YingMusic-SVC-full.pt`（731,683,240 B，sha256 `8e4b83e1…7c6054`）；辅助模型 rmvpe/campplus/BigVGAN/whisper-small 复用 Seed-VC 已验证缓存（`checkpoints/models--*` + `checkpoints/hf_cache/`），不重复下载。
+- **依赖收窄口径**：只装推理路径 16 个第三方包（torch/torchaudio/dac/einops/huggingface_hub/librosa/matplotlib/munch/numpy/onnxruntime/pyworld/scipy/soundfile/tqdm/transformers/yaml）；`accom_separation/`（beartype/bitsandbytes/hyper_connections/sageattention）仅 `--accompany` 需要，本服务不传，不装。
+- **适配器修正**（`workstation/services/svc/yingmusic.py` + `tools/svc_engines/yingmusic.py`）：①`args_template` 必须显式携带 `--checkpoint/--config/--expname/--cuda/--fp16`（上游 argparse 全无默认值，缺一项启动即崩）；②新增 `{checkpoint}/{config}/{cuda}/{fp16}` 引擎级占位符，分别取 `weights[0].path`、`<engine_dir>/configs/YingMusic-SVC.yml`、`device` 推导的 GPU 序号与 fp16 开关；③`probe()` 在模板引用 `{config}` 时校验配置文件存在；④`--expname .` 让产物落 `outputs/` 顶层，复用既有基线快照收集；⑤辅助模型缓存存在时子进程置 `HF_HUB_OFFLINE/TRANSFORMERS_OFFLINE/HF_HUB_DISABLE_XET`，否则 `hf_hub_download` 对 `huggingface.co` 发 HEAD 会挂死（实测 7 分钟无产物）。
+- **引擎目录解析口径（重要）**：安装器 `write_manifest` 按 `svc.engine_root`（AppData）落盘，而 `yingmusic` 适配器 `_engine_dir` 优先 `resolve_engine_dir`（`svc.engines.<id>.dir`，契约默认值为项目相对 `engines/yingmusic-svc`）；`engine_root` 指向项目外时两者分叉，表现为「清单已装但读不到」。现由适配器**回退**兜底：首选目录无 `engine.json` 时改用 `engine_root/<dir_name>` 并打一次 warning（`seedvc` 直接走 `engine_root_dir`，无此问题）。新增引擎时必须确认这两条解析路径最终指向同一目录。
+- **验证口径**：`GET /api/svc/engines` yingmusic `ready=true`；`POST /api/svc/infer`（engine=yingmusic）返回 `success`，产物 `svc-results/yingmusic_<8hex>.wav` 可经 `/api/audio-files/svc-results/...` 200 下载；定向单测 `tests/test_svc_yingmusic.py` 31 例（含模板必填参数钉死、CPU 拒绝、离线判据、归一错误映射、目录回退）。
+- **仍属未实跑**：`--accompany` 伴奏混合、`timbre_shifter`（死配置，全仓无代码读取）、fp16 响度/削顶主观核验、`sovits_svc`（外部引擎目录不存在）。
+- **GN-004 登记的可观察项（未修）**：成功推理不写 `logs/svc/*.log`（`seedvc` 有、`yingmusic` 无，事后无法回查命令/RTF/GPU）；`_config_path` 硬编码 `configs/YingMusic-SVC.yml` 未走配置；产物为 32-bit float wav（同 seedvc）；`outputs/` 失败残留无 TTL 清理。
+- **证据**：`.trae/documents/20261129_模块2_YingMusic引擎安装与验证.md`（§2.3 源码实读表、§2.4 依赖收窄、§2.5 适配器实修、第五章结果）。

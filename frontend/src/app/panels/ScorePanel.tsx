@@ -7,11 +7,12 @@ import { useCreateDraft } from '@/hooks/useCreateDraft'
 import { DraftLibraryPanel } from '@/features/compose/DraftLibrary'
 import { StaffScore } from '@/features/compose/StaffScore'
 import { useComposerCommands } from '@/features/compose/useComposerCommands'
-import { useSharedTransport } from '@/features/compose/music/TransportProvider'
+import { useSharedTransport, useSharedTransportBeat } from '@/features/compose/music/TransportProvider'
 import {
   buildAddMelodyNoteCommands,
   isPlaceholderMelody,
   buildAddEventCommand,
+  buildDeleteNoteCommand,
   buildMelodyDragCommand,
   buildMoveNoteCommand,
   buildSetLyricCommand,
@@ -32,9 +33,12 @@ export function ScorePanel() {
   const selection = useComposerStore((state) => state.selection)
   const selectNote = useComposerStore((state) => state.selectNote)
   const selectChord = useComposerStore((state) => state.selectChord)
+  const clearSelection = useComposerStore((state) => state.clearSelection)
   const createDraft = useCreateDraft()
   const commands = useComposerCommands()
   const transport = useSharedTransport()
+  // 谱面跟随高亮需要实时拍位：显式订阅（这是本面板唯一的高频依赖）
+  const beat = useSharedTransportBeat()
 
   const [libraryOpen, setLibraryOpen] = useState(false)
 
@@ -81,6 +85,13 @@ export function ScorePanel() {
     void commands.run([
       buildUpdateNoteCommand(input.trackId, input.noteIndex, { beats: input.beats }),
     ])
+  }
+
+  /** 键盘删除路径（谱面 Delete/Backspace）：与鼠标/工具栏同一命令与同一守卫 */
+  const handleDeleteNote = (trackId: string, noteIndex: number) => {
+    if (transport.playing) return
+    void commands.run([buildDeleteNoteCommand(trackId, noteIndex)])
+    clearSelection()
   }
 
   return (
@@ -147,7 +158,7 @@ export function ScorePanel() {
           <StaffScore
             score={score}
             selection={selection}
-            beat={transport.beat}
+            beat={beat}
             follow={transport.follow}
             disabled={transport.playing}
             onSeek={transport.seek}
@@ -156,6 +167,8 @@ export function ScorePanel() {
             onAddNote={handleAddNote}
             onMoveNote={handleMoveNote}
             onSetDuration={handleSetDuration}
+            onDeleteNote={handleDeleteNote}
+            onClearSelection={clearSelection}
             onEditLyric={(noteIndex, lyric) =>
               void commands.run([buildSetLyricCommand(noteIndex, lyric)])
             }

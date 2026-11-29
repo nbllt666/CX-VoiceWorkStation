@@ -1,0 +1,46 @@
+# 首轮 E2E 失败摘录（2026-11-29 11:45–11:47）
+
+> 说明：首轮 `npx playwright test` 输出未整段落盘，本文件是失败现场的**逐字摘录**（GN-004 F9 要求补齐证据链）。全绿复跑原文见同目录 `test2_playwright.log`。
+
+## 汇总
+
+```
+2 failed
+  [chromium] › e2e\compose-editing.spec.ts:10:1 › 谱面编辑闭环：选中→时值→歌词→撤销→重做→删除
+  [chromium] › e2e\perf.spec.ts:257:3 › R22 性能预算（浏览器实测） › 500 音符 / 8 轨：首屏 ≤800ms、滚动 ≥45fps、拖拽 ≥55fps
+1 did not run
+21 passed (1.6m)
+```
+
+## 失败 1：compose-editing（选择器歧义，非功能回归）
+
+```
+Error: locator.click: Error: strict mode violation: getByRole('button', { name: '撤销' }) resolved to 2 elements:
+    1) <button title="撤销" type="button" aria-label="撤销" ...>…</button> aka getByTestId('compose-toolbar').getByRole('button', { name: '撤销' })
+    2) <button disabled type="button" aria-label="撤销时间线操作" title="撤销最近一次切割/删除（Ctrl+Z）" ...>…</button> aka getByRole('button', { name: '撤销时间线操作' })
+
+      > 47 |   await page.getByRole('button', { name: '撤销' }).click()
+```
+
+根因：P-3 为时间线新增了第二个「撤销」按钮（accessible name 含子串「撤销」）。修法：定位限定到 `data-testid=compose-toolbar`；语义断言（歌词回「星」、时值保留 0.5）未改动。
+
+## 失败 2：perf 500x8 拖拽（二维命中的必然适配）
+
+```
+Error: expect(received).toBeGreaterThan(expected)
+Expected: > 0
+Received:   0
+
+      190 |   expect(snapshot.noteEvents).toBe(fixture === '500x8' ? 500 : 2000)
+      191 |   expect(snapshot.rows).toBeGreaterThan(0)
+    > 192 |   expect(interaction.moveCalls).toBeGreaterThan(0)
+```
+
+根因：测试用固定 `box.y + 40` 作为拖拽起点，而 #28 起命中判定改为二维（`noteAtPoint` 约束 dx/dy），固定 y 未落在音符锚点上 → pointerdown 未选中音符 → `onMoveNote` 从未触发。修法：改用 `data-melody-anchors` 的真实 `y`；断言强度未降低。
+
+## 复跑结果
+
+```
+5 passed (20.8s)   # 仅两文件
+24 passed (58.2s)  # 全量
+```

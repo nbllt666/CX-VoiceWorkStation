@@ -204,6 +204,36 @@ async def test_sse_realtime_task_updated(live_server, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_sse_disconnect_reclaims_subscriber_and_ring(live_server, monkeypatch):
+    """#57：客户端断开 → 订阅者被移除、环形缓冲不泄漏（不累积）。"""
+    monkeypatch.setattr(get_settings().events, "ring_size", 5)
+    reset_event_bus()
+    bus = get_event_bus()
+
+    async with httpx.AsyncClient(base_url=live_server, timeout=10, trust_env=False) as client:
+        async with client.stream("GET", "/api/events") as resp:
+            assert resp.status_code == 200
+            # 读到首帧注释后确认订阅已建立（sse.py 在生成器启动时 subscribe）
+            await asyncio.wait_for(_line_iterator(resp).__anext__(), 5)
+            deadline = time.monotonic() + 5
+            while bus.subscriber_count != 1 and time.monotonic() < deadline:
+                await asyncio.sleep(0.05)
+            assert bus.subscriber_count == 1
+
+    # 退出 stream 上下文 = 客户端断开 → 生成器 finally 退订
+    deadline = time.monotonic() + 6
+    while bus.subscriber_count != 0 and time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
+    assert bus.subscriber_count == 0, "客户端断开后订阅者未被移除"
+
+    # 环形缓冲按 ring_size 截断，不随发布次数增长
+    for index in range(5 * 2 + 3):
+        bus.publish("task.updated", {"n": index})
+    assert len(bus) == 5
+    assert bus.subscriber_count == 0
+
+
+@pytest.mark.asyncio
 async def test_sse_heartbeat(live_server):
     async with httpx.AsyncClient(base_url=live_server, timeout=10, trust_env=False) as client:
         async with client.stream("GET", "/api/events") as resp:

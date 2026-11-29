@@ -8,7 +8,7 @@ contracts/workstation-config.schema.json（@version 1.0.0）。
                               MCP 配置（enabled/endpoint/protocol_version/tools_count）
 - GET /api/settings/status  ：服务器监听参数（单 worker、CORS）+ 外部路径可达布尔 +
                               能力开关（singing_engine / separation / cxfc / mcp），不含任何密钥
-- GET /api/audio-files/{category}：受控音频目录列表（songs/svc-results/duet/projects），
+- GET /api/audio-files/{category}：受控音频目录列表（songs/svc-results/duet/projects/voice_refs），
                               返回 name/size/mtime/url；未知类别 404，路径均服务端生成（防穿越）
 
 本模块同时向工具注册表（workstation/protocols/tool_registry.py）提供
@@ -32,7 +32,9 @@ router = APIRouter()
 
 # 受控音频类别 → 目录；与 api/audio_files.py 的类别口径保持一致（duet 目录锚点由
 # duet_pipeline 模块常量提供，config 禁改）。
-_AUDIO_CATEGORIES = ("songs", "svc-results", "duet", "projects")
+# `voice_refs` 为**播放侧附加类别**：仅用于 /api/audio-files 提供音色库 A/B 产物
+# （data/voice_refs/ab/<job>/{A,B}.wav）的可播放 URL，不进协议层 13#5 目录清单。
+_AUDIO_CATEGORIES = ("songs", "svc-results", "duet", "projects", "voice_refs")
 # 可播放/可解码扩展名（唯一真相源：services/uploads.DECODABLE_AUDIO_SUFFIXES，
 # 与 api/audio_files.py 的媒体类型表同源，避免"列表有 URL、请求必 404"的死链）
 _AUDIO_EXTENSIONS = DECODABLE_AUDIO_SUFFIXES
@@ -41,7 +43,12 @@ _MAX_LISTED_FILES = 500
 
 
 def audio_category_dirs() -> dict[str, Path]:
-    """受控音频类别 → 目录（每次取最新配置）。"""
+    """受控音频类别 → 目录（每次取最新配置）。
+
+    13#5 口径：与 ``workstation/protocols/tool_registry._audio_category_dirs()``
+    逐类别一致，由 ``tests/test_tool_registry.py`` 的 parity 用例守护；
+    **不得**在此加入仅在文件服务侧生效的类别（见 ``media_category_dirs()``）。
+    """
     settings = get_settings()
     return {
         "songs": Path(settings.music.songs_dir),
@@ -49,6 +56,21 @@ def audio_category_dirs() -> dict[str, Path]:
         "duet": DUET_DIR,
         "projects": Path(settings.projects.data_dir),
     }
+
+
+def media_category_dirs() -> dict[str, Path]:
+    """文件服务白名单：受控音频类别 + 播放侧附加类别（`voice_refs`）。
+
+    `voice_refs` 指向音色库数据根 ``settings.voice_library.data_dir``
+    （默认 ``data/voice_refs``，与 ``services.voice_refs.store.ab_dir()`` 同根），
+    使 A/B 试听产物 ``ab/<job>/{A,B}.wav`` 可经 ``/api/audio-files`` 播放。
+    路径安全仍由 ``api/audio_files.py`` 的 ``resolve() + is_relative_to()`` 校验，
+    本函数只决定「白名单根的集合」，不放开任意路径。
+    """
+    settings = get_settings()
+    dirs = dict(audio_category_dirs())
+    dirs["voice_refs"] = Path(settings.voice_library.data_dir)
+    return dirs
 
 
 def _iso_mtime(stat_result) -> str:
@@ -93,15 +115,19 @@ def _list_one_category(category: str, base_dir: Path) -> list[dict]:
 
 
 def list_audio_files(category: Optional[str] = None) -> list[dict]:
-    """列出受控音频文件（category 缺省时聚合全部类别）。
+    """列出受控音频文件（category 缺省时聚合「可写入」类别）。
+
+    默认聚合只遍历 ``audio_category_dirs()``（songs / svc-results / duet /
+    projects）；``voice_refs`` 是**播放侧附加类别**（A/B 产物读取），不进默认
+    聚合——否则协议层 `_list_audio_files()` 的 parity 会因多出一类而漂移（GN-004 B2）。
 
     Raises:
         ValueError: category 不在白名单内。
     """
-    dirs = audio_category_dirs()
+    dirs = media_category_dirs()
     if category is None:
         results: list[dict] = []
-        for name in _AUDIO_CATEGORIES:
+        for name in audio_category_dirs():
             results.extend(_list_one_category(name, dirs[name]))
         return results
     if category not in dirs:

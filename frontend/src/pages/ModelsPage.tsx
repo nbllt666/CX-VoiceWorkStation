@@ -35,10 +35,23 @@ import {
   isInstallableEngine,
 } from '@/features/svc/install'
 import { useI18n } from '@/i18n'
+import type { Language } from '@/stores/uiStore'
 import { cn } from '@/lib/cn'
 import { PageShell } from './PageShell'
 
 const ENGINE_ORDER = ['sovits_svc', 'seedvc', 'yingmusic'] as const
+
+/**
+ * 在线安装的确认句（必须写明会联网下载依赖与权重）。
+ *
+ * 说明：本批次禁改 `frontend/src/i18n/*`，故按语言就地提供该句，
+ * 语义与 i18n 键等价；i18n 文件解锁后应迁回键 `models.installConfirmDesc`。
+ */
+const INSTALL_CONFIRM_SENTENCE: Record<Language, string> = {
+  'zh-CN': '确认后会联网下载依赖与权重，耗时较长并占用磁盘空间。',
+  'en-US':
+    'Confirming downloads dependencies and weights over the network; it takes a while and uses disk space.',
+}
 
 function modelLabel(model: SvcEngineModel): string {
   return model.name || model.path || model.id || '—'
@@ -124,7 +137,7 @@ function stepIcon(status: string) {
 }
 
 function InstallControls({ engine }: { engine: SvcEngine }) {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const queryClient = useQueryClient()
   const statusQuery = useEngineInstallStatusQuery(engine.id)
   const installMutation = useInstallEngineMutation(engine.id)
@@ -133,6 +146,8 @@ function InstallControls({ engine }: { engine: SvcEngine }) {
   const running = status === 'running'
   const steps = extractInstallSteps(task)
   const handledTaskRef = useRef<string | null>(null)
+  // 在线安装是不可逆的耗时网络副作用（clone + pip + 下载权重），必须先经人类确认
+  const [confirming, setConfirming] = useState(false)
 
   // 成功后刷新 engines / 当前引擎模型 / 旧版模型列表（按 task_id 去重，避免重复失效）。
   useEffect(() => {
@@ -160,11 +175,11 @@ function InstallControls({ engine }: { engine: SvcEngine }) {
           variant={engine.ready ? 'secondary' : 'primary'}
           className="h-7 px-2 text-[11px]"
           loading={installMutation.isPending || running}
-          disabled={running}
+          disabled={running || confirming}
           iconLeft={<Download className="h-3 w-3" aria-hidden="true" />}
           aria-label={t('models.installAria', { name: engine.name })}
           data-testid={`install-button-${engine.id}`}
-          onClick={() => installMutation.mutate(undefined)}
+          onClick={() => setConfirming(true)}
         >
           {label}
         </Button>
@@ -183,6 +198,48 @@ function InstallControls({ engine }: { engine: SvcEngine }) {
           </span>
         ) : null}
       </div>
+
+      {confirming ? (
+        <div
+          role="alertdialog"
+          aria-label={t('models.installAria', { name: engine.name })}
+          data-testid={`install-confirm-${engine.id}`}
+          className="rounded border border-warning/40 bg-warning/10 px-2 py-1.5"
+        >
+          <p
+            className="break-words text-[10px] leading-4 text-warning"
+            data-testid={`install-confirm-text-${engine.id}`}
+          >
+            {t('models.installAria', { name: engine.name })}？{INSTALL_CONFIRM_SENTENCE[language]}
+          </p>
+          <p className="mt-0.5 break-words text-[10px] leading-4 text-muted">
+            {t('models.installStep.clone')} · {t('models.installStep.pip')} ·{' '}
+            {t('models.installStep.weights')}
+          </p>
+          <div className="mt-1 flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-6 px-1.5 text-[10px]"
+              onClick={() => setConfirming(false)}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="h-6 px-1.5 text-[10px]"
+              data-testid={`install-confirm-button-${engine.id}`}
+              onClick={() => {
+                setConfirming(false)
+                installMutation.mutate(undefined)
+              }}
+            >
+              {t('common.confirm')}
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {installMutation.isError ? (
         <p role="alert" className="text-[11px] text-danger">

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
@@ -20,6 +21,7 @@ _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PROJECT_DIR not in sys.path:
     sys.path.insert(0, _PROJECT_DIR)
 
+from workstation.config import get_settings  # noqa: E402
 from workstation.main import create_app  # noqa: E402
 from workstation.services.svc import registry  # noqa: E402
 from workstation.services.svc.base import (  # noqa: E402
@@ -89,6 +91,28 @@ def _clear_diagnostics():
     registry.clear_diagnostics()
     yield
     registry.clear_diagnostics()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_audio_root(tmp_path, monkeypatch):
+    """输入白名单根隔离到 tmp（data 根 = tmp_path/input 的父目录）。
+
+    N-2 收口后 `/api/svc/infer` 在入口做 fail-closed 校验（文件必须存在），
+    因此测试不得再传「不存在的 data/input/a.wav」字样路径。
+    """
+    input_dir = tmp_path / "input"
+    input_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(get_settings().audio_upload, "input_dir", str(input_dir))
+    return input_dir
+
+
+def _audio_file(name: str = "a.wav") -> str:
+    """在当前白名单根内写一个真实音频文件，返回其路径。"""
+    input_dir = Path(get_settings().audio_upload.input_dir)
+    input_dir.mkdir(parents=True, exist_ok=True)
+    target = input_dir / name
+    target.write_bytes(b"RIFFfake")
+    return str(target)
 
 
 @pytest_asyncio.fixture
@@ -168,7 +192,7 @@ async def test_engine_models_success_and_unknown_engine_400(client, monkeypatch)
 async def test_infer_uses_default_and_selected_engine(client, monkeypatch):
     _patch_resolve(monkeypatch)
 
-    resp = await client.post("/api/svc/infer", json={"audio_path": "data/input/a.wav"})
+    resp = await client.post("/api/svc/infer", json={"audio_path": _audio_file()})
     assert resp.status_code == 200
     body = resp.json()
     assert body == {
@@ -182,7 +206,7 @@ async def test_infer_uses_default_and_selected_engine(client, monkeypatch):
         "/api/svc/infer",
         json={
             "engine": "seedvc",
-            "audio_path": "data/input/a.wav",
+            "audio_path": _audio_file(),
             "voice_ref_id": "vr_1",
             "engine_params": {"diffusion_steps": 10},
         },
@@ -192,9 +216,50 @@ async def test_infer_uses_default_and_selected_engine(client, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_infer_rejects_audio_path_outside_whitelist(client, monkeypatch):
+    """N-2：白名单外 audio_path → 400 + SVC_AUDIO_PATH_INVALID（不进入引擎）。"""
+    _patch_resolve(monkeypatch)
+    # 白名单根 = input_dir 的父目录（fixture 下即 tmp_path）；用标准库文件构造确定越界
+    outside = Path(os.__file__).resolve()
+    assert outside.is_file()
+
+    resp = await client.post("/api/svc/infer", json={"audio_path": str(outside)})
+    assert resp.status_code == 400
+    detail = resp.json()["detail"]
+    assert detail["code"] == "SVC_AUDIO_PATH_INVALID"
+    assert "白名单" in detail["message"]
+
+
+@pytest.mark.asyncio
+async def test_infer_injects_allowed_audio_root_and_absolute_path(client, monkeypatch):
+    """N-2：合法请求必须携带 allowed_audio_root（data 根）与 resolve 后的绝对路径。"""
+    captured: list = []
+
+    class _CapturingEngine(_FakeEngine):
+        async def infer(self, request):
+            captured.append(request)
+            return await super().infer(request)
+
+    def fake_resolve(engine_id=None, *, settings=None):
+        return _CapturingEngine((engine_id or "").strip() or "sovits_svc")
+
+    monkeypatch.setattr(registry, "resolve_engine", fake_resolve)
+
+    audio = _audio_file("inject.wav")
+    resp = await client.post("/api/svc/infer", json={"audio_path": audio})
+    assert resp.status_code == 200
+
+    request = captured[-1]
+    expected_root = Path(get_settings().audio_upload.input_dir).resolve().parent
+    assert request.allowed_audio_root == str(expected_root)
+    assert request.audio_path == str(Path(audio).resolve())
+    assert Path(request.audio_path).is_relative_to(expected_root)
+
+
+@pytest.mark.asyncio
 async def test_infer_unknown_engine_400(client):
     resp = await client.post(
-        "/api/svc/infer", json={"engine": "nope", "audio_path": "data/input/a.wav"}
+        "/api/svc/infer", json={"engine": "nope", "audio_path": _audio_file()}
     )
     assert resp.status_code == 400
     assert resp.json()["detail"]["code"] == "SVC_ENGINE_UNKNOWN"
@@ -211,13 +276,13 @@ async def test_infer_error_status_mapping(client, monkeypatch):
     )
 
     resp = await client.post(
-        "/api/svc/infer", json={"engine": "seedvc", "audio_path": "data/input/a.wav"}
+        "/api/svc/infer", json={"engine": "seedvc", "audio_path": _audio_file()}
     )
     assert resp.status_code == 503
     assert resp.json()["detail"]["code"] == "SVC_ENGINE_NOT_READY"
 
     resp = await client.post(
-        "/api/svc/infer", json={"engine": "yingmusic", "audio_path": "data/input/a.wav"}
+        "/api/svc/infer", json={"engine": "yingmusic", "audio_path": _audio_file()}
     )
     assert resp.status_code == 504
     assert resp.json()["detail"]["code"] == "SVC_INFER_TIMEOUT"
@@ -231,7 +296,7 @@ async def test_infer_error_status_mapping(client, monkeypatch):
         return _BoomEngine("sovits_svc")
 
     monkeypatch.setattr(registry, "resolve_engine", fake_resolve)
-    resp = await client.post("/api/svc/infer", json={"audio_path": "data/input/a.wav"})
+    resp = await client.post("/api/svc/infer", json={"audio_path": _audio_file()})
     assert resp.status_code == 502
     assert resp.json()["detail"]["code"] == "SVC_INFER_FAILED"
 
@@ -243,7 +308,7 @@ async def test_diagnostics_ring_buffer_capacity_and_fields(client, monkeypatch):
     for index in range(25):
         resp = await client.post(
             "/api/svc/infer",
-            json={"audio_path": f"data/input/{index}.wav"},
+            json={"audio_path": _audio_file(f"{index}.wav")},
         )
         assert resp.status_code == 200
 
@@ -278,7 +343,7 @@ async def test_diagnostics_records_failure_code(client, monkeypatch):
         errors={"seedvc": SvcError("SVC_ENGINE_NOT_READY", "未就绪", details={"engine": "seedvc"})},
     )
     resp = await client.post(
-        "/api/svc/infer", json={"engine": "seedvc", "audio_path": "data/input/a.wav"}
+        "/api/svc/infer", json={"engine": "seedvc", "audio_path": _audio_file()}
     )
     assert resp.status_code == 503
 

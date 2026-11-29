@@ -92,12 +92,16 @@ export interface StaffGeometry {
   area: NoteArea
 }
 
+/** 拖动判定：超过该位移才视为「拖动」（横向）；纵向超过该值才视为「改音高」 */
+export const DRAG_MOVE_THRESHOLD = 8
+export const DRAG_PITCH_THRESHOLD = 12
+
 /**
- * 把待补齐的拍数拆成可用时值（4/2/1/0.5/0.25 拍），用于在声部里插入幽灵音符，
- * 让「音符位置」与「拍位」一致（否则 VexFlow 会把短声部拉伸到整行宽度）。
+ * 把待补齐的拍数拆成可用时值（4/3/2/1.5/1/0.75/0.5/0.25 拍，含附点值），
+ * 用于在声部里插入幽灵音符，让「音符位置」与「拍位」一致（否则 VexFlow 会把短声部拉伸到整行宽度）。
  */
 export function ghostBeatsPlan(beats: number): number[] {
-  const presets = [4, 2, 1, 0.5, 0.25]
+  const presets = [4, 3, 2, 1.5, 1, 0.75, 0.5, 0.25]
   const plan: number[] = []
   let remaining = Math.max(0, beats)
   while (remaining > 1e-6 && plan.length < 64) {
@@ -402,23 +406,53 @@ export function xToBeat(x: number, geo: StaffGeometry | null, row: ScoreRow, ste
   return xToBeatWithTicks(x, geo?.ticks, geo?.area ?? defaultNoteArea(0), row, step)
 }
 
-/** 点击点附近的音符（按真实排版 x 判定，容差默认 16px） */
+/**
+ * 点击点附近的音符：`y` 给出时按二维距离判定（同一 x 上有多个音高时不再永远命中第一个）。
+ *
+ * - `tolerance`：横向容差（默认 16px）
+ * - `yTolerance`：纵向容差（默认 12px ≈ 一个音级 + 半个间距），未给 `y` 时跳过纵向判定
+ */
 export function noteAtPoint(
   notes: NoteAnchor[] | null | undefined,
   x: number,
+  y?: number,
   tolerance = 16,
+  yTolerance = 12,
 ): NoteAnchor | null {
   if (!notes || notes.length === 0) return null
+  const hasY = typeof y === 'number' && Number.isFinite(y)
   let best: NoteAnchor | null = null
   let bestDistance = Number.POSITIVE_INFINITY
   notes.forEach((note) => {
-    const distance = Math.abs(note.x - x)
-    if (distance <= tolerance && distance < bestDistance) {
+    const dx = Math.abs(note.x - x)
+    if (dx > tolerance) return
+    const dy = hasY ? Math.abs(note.y - y) : 0
+    if (hasY && dy > yTolerance) return
+    const distance = dx + dy
+    if (distance < bestDistance) {
       best = note
       bestDistance = distance
     }
   })
   return best
+}
+
+/**
+ * 键盘导航：在同一轨的音符下标序列里取相邻项（无当前选中时取首/末）。
+ *
+ * `indexes` 必须升序（调用方按轨道事件顺序生成）；返回 `null` 表示该轨没有音符。
+ */
+export function adjacentIndex(
+  indexes: number[],
+  current: number | null,
+  dir: 1 | -1,
+): number | null {
+  if (indexes.length === 0) return null
+  if (current === null) return dir > 0 ? indexes[0] : indexes[indexes.length - 1]
+  const position = indexes.indexOf(current)
+  if (position < 0) return dir > 0 ? indexes[0] : indexes[indexes.length - 1]
+  const next = Math.min(indexes.length - 1, Math.max(0, position + dir))
+  return indexes[next]
 }
 
 /** 该 y 落在哪个谱表（用于区分主旋律/各伴奏轨） */

@@ -4,7 +4,7 @@
  * 本地预览仅用于快速试听；提交合成且任务完成后，由 TransportProvider 注入成品音源，
  * 同一走带切换为播放 `audio_url`（拍位↔秒沿用同一 BPM）。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Score } from '@/api/types'
 import { clamp, drumPitchToPitchName, pitchToFrequency } from './pitch'
 import { scoreTotalBeats } from './scoreLayout'
@@ -61,6 +61,13 @@ export interface TransportState {
   source: 'preview' | 'master'
   playing: boolean
   loop: boolean
+  /**
+   * 当前拍位——**渲染期快照**，不订阅 tick。
+   *
+   * 走带位置以 10 Hz 变化，若放进 context value 会让整个工作区每帧重渲染，
+   * 因此这里只保留「读取时值」，需要跟随播放的组件请用 `subscribeBeat` / `getBeat`
+   * （或 `useTransportBeat` / `useSharedTransportBeat`）。
+   */
   beat: number
   totalBeats: number
   loopStart: number
@@ -69,6 +76,10 @@ export interface TransportState {
   bpm: number
   follow: boolean
   error: string | null
+  /** 读取最新拍位（不触发重渲染） */
+  getBeat: () => number
+  /** 订阅拍位变化（播放期间约 10 Hz）；返回取消订阅 */
+  subscribeBeat: (listener: () => void) => () => void
   play: () => void
   pause: () => void
   stop: () => void
@@ -105,13 +116,29 @@ export function useTransport(
   const totalBeats = useMemo(() => Math.max(0, scoreTotalBeats(score)), [score])
   const [playing, setPlaying] = useState(false)
   const [loop, setLoop] = useState(false)
-  const [beat, setBeat] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [follow, setFollow] = useState(true)
   const [bpmOverride, setBpmOverride] = useState<number | null>(null)
   const [loopRange, setLoopRangeState] = useState<LoopRange | null>(null)
   const masterRef = useRef<MasterAudition | null>(master ?? null)
   masterRef.current = master ?? null
+
+  // 走带位置不进 useState：10 Hz 的 setState 会让整个 Provider 子树每帧重渲染。
+  // 改为 ref + 订阅器，只有显式订阅的组件（TransportBar 位置、谱面跟随、时间线播放头）随 tick 更新。
+  const beatRef = useRef(0)
+  const beatListenersRef = useRef<Set<() => void>>(new Set())
+  const commitBeat = useCallback((next: number) => {
+    if (beatRef.current === next) return
+    beatRef.current = next
+    beatListenersRef.current.forEach((listener) => listener())
+  }, [])
+  const getBeat = useCallback(() => beatRef.current, [])
+  const subscribeBeat = useCallback((listener: () => void) => {
+    beatListenersRef.current.add(listener)
+    return () => {
+      beatListenersRef.current.delete(listener)
+    }
+  }, [])
 
   const masterBpm = master && master.bpm > 0 ? master.bpm : scoreBpm
   const bpm = masterUrl ? masterBpm : bpmOverride ?? scoreBpm
@@ -187,16 +214,16 @@ export function useTransport(
         if (loopRef.current) {
           if (current >= loopEndRef.current - 1e-6) {
             element.currentTime = (loopStartRef.current * 60) / rate
-            setBeat(loopStartRef.current)
+            commitBeat(loopStartRef.current)
             return
           }
         } else if (element.ended || current >= totalRef.current - 1e-6) {
           clearRuntime()
           setPlaying(false)
-          setBeat(totalRef.current)
+          commitBeat(totalRef.current)
           return
         }
-        setBeat(current)
+        commitBeat(current)
       }, 100)
     },
     [clearRuntime],
@@ -209,7 +236,7 @@ export function useTransport(
       const endLimit = loopRef.current ? loopEndRef.current : total
       if (total <= 0 || endLimit <= fromBeat) {
         setPlaying(false)
-        if (total <= 0) setBeat(0)
+        if (total <= 0) commitBeat(0)
         return
       }
       if (masterRef.current) {
@@ -256,11 +283,11 @@ export function useTransport(
             } else {
               clearRuntime()
               setPlaying(false)
-              setBeat(totalRef.current)
+              commitBeat(totalRef.current)
             }
             return
           }
-          setBeat(current)
+          commitBeat(current)
         }, 100)
       } catch (cause) {
         clearRuntime()
@@ -275,7 +302,7 @@ export function useTransport(
     clearRuntime()
     setPlaying(false)
     const target = loopRef.current ? loopStartRef.current : 0
-    setBeat(target)
+    commitBeat(target)
     const audio = audioRef.current
     if (audio) {
       try {
@@ -294,7 +321,7 @@ export function useTransport(
   const play = useCallback(() => {
     const total = totalRef.current
     if (total <= 0) return
-    let from = beat
+    let from = beatRef.current
     if (loopRef.current) {
       if (from < loopStartRef.current - 1e-6 || from >= loopEndRef.current - 1e-6) {
         from = loopStartRef.current
@@ -303,12 +330,12 @@ export function useTransport(
       from = 0
     }
     void begin(from)
-  }, [begin, beat])
+  }, [begin])
 
   const seek = useCallback(
     (nextBeat: number) => {
       const target = clamp(nextBeat, 0, totalBeats)
-      setBeat(target)
+      commitBeat(target)
       if (playing) {
         const insideLoop =
           !loopRef.current ||
@@ -330,9 +357,9 @@ export function useTransport(
 
   const jumpBeats = useCallback(
     (delta: number) => {
-      seek(beat + delta)
+      seek(beatRef.current + delta)
     },
-    [beat, seek],
+    [seek],
   )
 
   const toggleLoop = useCallback(() => setLoop((value) => !value), [])
@@ -377,7 +404,7 @@ export function useTransport(
   useEffect(() => {
     clearRuntime()
     setPlaying(false)
-    setBeat(0)
+    commitBeat(0)
     setError(null)
     audioUrlRef.current = null
     audioRef.current = null
@@ -388,26 +415,77 @@ export function useTransport(
     // 新草稿（标题变化）时回到起点；BPM 变化由 setBpm/scoreBpm 覆盖值处理
   }, [score?.title, stop])
 
-  return {
-    source,
-    playing,
-    loop,
-    beat,
-    totalBeats,
-    loopStart,
-    loopEnd,
-    bpm,
-    follow,
-    error,
-    play,
-    pause,
-    stop,
-    toggleLoop,
-    setLoopRange,
-    seek,
-    jumpBeats,
-    setBpm,
-    toggleFollow,
-    exitMaster,
-  }
+  // 控制面冻结：只有离散状态（播放/循环/BPM/跟随/错误/音源/区间）变化才换引用，
+  // 10 Hz 的拍位变化由 getBeat/subscribeBeat 单独传递，不再扇出到整棵 Provider 子树。
+  return useMemo<TransportState>(
+    () => ({
+      source,
+      playing,
+      loop,
+      get beat() {
+        return beatRef.current
+      },
+      totalBeats,
+      loopStart,
+      loopEnd,
+      bpm,
+      follow,
+      error,
+      getBeat,
+      subscribeBeat,
+      play,
+      pause,
+      stop,
+      toggleLoop,
+      setLoopRange,
+      seek,
+      jumpBeats,
+      setBpm,
+      toggleFollow,
+      exitMaster,
+    }),
+    [
+      source,
+      playing,
+      loop,
+      totalBeats,
+      loopStart,
+      loopEnd,
+      bpm,
+      follow,
+      error,
+      getBeat,
+      subscribeBeat,
+      play,
+      pause,
+      stop,
+      toggleLoop,
+      setLoopRange,
+      seek,
+      jumpBeats,
+      setBpm,
+      toggleFollow,
+      exitMaster,
+    ],
+  )
+}
+
+/**
+ * 订阅走带拍位（10 Hz）。
+ *
+ * 只有真正需要跟随播放的部件（走带条位置、谱面跟随、时间线播放头）才应使用；
+ * 其它消费者从 context 拿到的 `beat` 是渲染期快照，不会随 tick 变化。
+ * 对测试/自定义 `TransportState` 缺字段的情况做降级：退化为读取 `beat` 的静态值。
+ */
+export function useTransportBeat(transport: TransportState | null): number {
+  const subscribe = useCallback(
+    (onChange: () => void) =>
+      transport?.subscribeBeat ? transport.subscribeBeat(onChange) : () => undefined,
+    [transport],
+  )
+  const getSnapshot = useCallback(
+    () => (transport?.getBeat ? transport.getBeat() : transport?.beat ?? 0),
+    [transport],
+  )
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }

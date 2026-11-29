@@ -44,6 +44,77 @@ import type { MockDraftRecord } from './data'
 
 const MOCK_DEVICE_PATH = 'data/input/mock_audio.wav'
 
+/**
+ * 草稿导出的二进制响应（与真实后端同形）。
+ *
+ * 导出端点是附件流，不能走 `handleMockRequest` 的 JSON 分支；`api/exports.ts` 在
+ * Mock 模式下改为调用 `handleMockBinaryRequest`，复用同一条 blob → `<a download>` 链路。
+ */
+export interface MockBinaryFile {
+  blob: Blob
+  filename: string
+  contentType: string
+}
+
+/** 草稿可直接导出的格式 → Content-Type（与后端口径一致） */
+const MOCK_EXPORT_CONTENT_TYPE: Record<string, string> = {
+  midi: 'audio/midi',
+  musicxml: 'application/vnd.recordare.musicxml+xml',
+}
+
+const MOCK_EXPORT_SUFFIX: Record<string, string> = {
+  midi: '.mid',
+  musicxml: '.musicxml',
+}
+
+/** 最小合法 SMF：MThd（format 0，1 轨，96 tick/四分）+ 空 MTrk（End of Track） */
+const MOCK_MIDI_BYTES = [
+  0x4d, 0x54, 0x68, 0x64, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x01, 0x00, 0x60,
+  0x4d, 0x54, 0x72, 0x6b, 0x00, 0x00, 0x00, 0x04, 0x00, 0xff, 0x2f, 0x00,
+]
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+/** 最小 `score-partwise`：标题 + 调号 + 拍号 + 主旋律音高序列 */
+function buildMockMusicXml(score: Score): string {
+  const steps: Record<string, string> = { C: 'C', D: 'D', E: 'E', F: 'F', G: 'G', A: 'A', B: 'B' }
+  const notes = (score.melody ?? [])
+    .map((note) => {
+      const match = /^([A-Ga-g])([#b]?)(-?\d+)$/.exec(note.pitch.trim())
+      if (!match) return ''
+      const step = steps[match[1].toUpperCase()] ?? 'C'
+      const alter = match[2] === '#' ? '<alter>1</alter>' : match[2] === 'b' ? '<alter>-1</alter>' : ''
+      const octave = Number(match[3]) + 1
+      return `      <note><pitch><step>${step}</step>${alter}<octave>${octave}</octave></pitch><duration>${Math.max(1, Math.round(note.beats * 4))}</duration></note>`
+    })
+    .filter(Boolean)
+    .join('\n')
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">',
+    '<score-partwise version="4.0">',
+    `  <work><work-title>${escapeXml(score.title ?? '未命名')}</work-title></work>`,
+    '  <part-list><score-part id="P1"><part-name>Melody</part-name></score-part></part-list>',
+    '  <part id="P1">',
+    `    <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>`,
+    notes,
+    '  </part>',
+    '</score-partwise>',
+  ]
+    .filter((line) => line !== '')
+    .join('\n')
+}
+
+function buildMockMidiBlob(): Blob {
+  return new Blob([new Uint8Array(MOCK_MIDI_BYTES)], { type: MOCK_EXPORT_CONTENT_TYPE.midi })
+}
+
 const AUDIO_CATEGORY_NAMES = ['songs', 'svc-results', 'duet', 'projects'] as const
 
 const MOCK_EXTRA_AUDIO: Record<string, Array<{ name: string; size: number }>> = {
@@ -311,13 +382,25 @@ function applyEdit(record: MockDraftRecord, command: string, args: Record<string
   }
 }
 
+/** 只读命令（契约 x-notes）：version 不增、changed_paths=[] */
+const READ_COMMANDS = new Set(['get_draft', 'validate_draft'])
+
+/** 提交参数中必须为 ≥0 有限数值的增益（与 SongPipelineService.submit 的 ValueError 判据一致） */
+const SUBMIT_GAIN_KEYS = ['vocal_gain', 'accompaniment_gain'] as const
+
+function mockSubmitFailure(draftId: string, message: string): CommandResult {
+  return {
+    success: false,
+    draft_id: draftId,
+    error: { code: 'SUBMIT_FAILED', message },
+  }
+}
+
 function mockCommandResult(draftId: string, command: string, args: Record<string, unknown>): CommandResult {
   const record = mockDrafts[draftId]
   if (!record) {
     throw new MockHttpError(404, `Mock 草稿不存在: ${draftId}`)
   }
-  const isRead =
-    command === 'get_draft' || command === 'validate_draft' || command === 'undo' || command === 'redo'
 
   // rename_track 的幂等/错误语义与后端对齐：不存在=TRACK_NOT_FOUND、空名=COMMAND_ARGS_INVALID、
   // 同名=空操作成功（version 不增、changed_paths=[]）
@@ -377,24 +460,113 @@ function mockCommandResult(draftId: string, command: string, args: Record<string
     }
   }
 
-  if (command === 'undo') {
-    const previous = record.undoStack.pop()
-    if (previous) {
+  // undo / redo 与后端 _cmd_undo/_cmd_redo + 契约 x-notes 逐条对齐：
+  //   空栈 = success=true + 快照不变 + version 不增 + changed_paths=[]（连续撤销不产生错误风暴）
+  //   命中栈 = 快照互换 + version+1 + changed_paths=['$']
+  if (command === 'undo' || command === 'redo') {
+    const stack = command === 'undo' ? record.undoStack : record.redoStack
+    if (stack.length === 0) {
+      return {
+        success: true,
+        draft_id: draftId,
+        version: record.summary.version,
+        snapshot: clone(record.score),
+        changed_paths: [],
+      }
+    }
+    if (command === 'undo') {
+      const previous = record.undoStack.pop() as Score
       record.redoStack.push(clone(record.score))
       record.score = previous
-    }
-  } else if (command === 'redo') {
-    const next = record.redoStack.pop()
-    if (next) {
+    } else {
+      const next = record.redoStack.pop() as Score
       record.undoStack.push(clone(record.score))
       record.score = next
     }
-  } else if (!noop && EDIT_COMMANDS.has(command)) {
+    record.summary.version += 1
+    record.summary.updated_at = NOW
+    return {
+      success: true,
+      draft_id: draftId,
+      version: record.summary.version,
+      snapshot: clone(record.score),
+      changed_paths: ['$'],
+    }
+  }
+
+  // submit_draft：非编辑类命令 → version 不增（后端 submit_draft 文档口径），
+  // result.status 固定 "pending"（受理即返回，流水线后台执行）；
+  // 流水线参数非法（负增益/非有限值）→ SUBMIT_FAILED（submit() 抛 ValueError 后收敛）
+  if (command === 'submit_draft') {
+    for (const key of SUBMIT_GAIN_KEYS) {
+      const raw = args[key]
+      if (raw === undefined || raw === null || raw === '') continue
+      const gain = Number(raw)
+      if (!Number.isFinite(gain) || gain < 0) {
+        return mockSubmitFailure(
+          draftId,
+          `流水线提交失败: ${key} 非法: ${String(raw)}（必须为 ≥0 的有限数值）`,
+        )
+      }
+    }
+    const songId = `mock-song-${mockSongs.length + 1}`
+    seedTask(songId, record.score.title, 'pending')
+    mockSongs.unshift({
+      song_id: songId,
+      title: record.score.title,
+      status: 'pending',
+      stage: 'validate',
+      progress: 0.2,
+      error: null,
+      created_at: NOW,
+      finished_at: null,
+      audio_url: null,
+    })
+    return {
+      success: true,
+      draft_id: draftId,
+      version: record.summary.version,
+      snapshot: clone(record.score),
+      changed_paths: ['$'],
+      result: { task_id: songId, song_id: songId, status: 'pending' },
+    }
+  }
+
+  // 只读命令：version 不增、changed_paths=[]
+  if (READ_COMMANDS.has(command)) {
+    const readResult: CommandResult = {
+      success: true,
+      draft_id: draftId,
+      version: record.summary.version,
+      snapshot: clone(record.score),
+      changed_paths: [],
+    }
+    if (command === 'validate_draft') {
+      readResult.result = { valid: true, errors: [] }
+    }
+    return readResult
+  }
+
+  // 未知命令按契约报 COMMAND_UNKNOWN，禁止 Mock 静默成功
+  if (!EDIT_COMMANDS.has(command)) {
+    return {
+      success: false,
+      draft_id: draftId,
+      error: {
+        code: 'COMMAND_UNKNOWN',
+        message: `未知命令: ${command}`,
+        details: {
+          available: [...EDIT_COMMANDS, ...READ_COMMANDS, 'undo', 'redo', 'submit_draft'],
+        },
+      },
+    }
+  }
+
+  // 编辑类命令：任何新编辑都清空 redo 栈（契约 x-notes），version+1
+  if (!noop) {
     record.undoStack.push(clone(record.score))
     record.redoStack = []
     applyEdit(record, command, args)
-  }
-  if (!isRead && !noop) {
     record.summary.version += 1
     record.summary.updated_at = NOW
   }
@@ -403,26 +575,7 @@ function mockCommandResult(draftId: string, command: string, args: Record<string
     draft_id: draftId,
     version: record.summary.version,
     snapshot: clone(record.score),
-    changed_paths: isRead || noop ? [] : ['$'],
-  }
-  if (command === 'validate_draft') {
-    result.result = { valid: true, errors: [] }
-  }
-  if (command === 'submit_draft') {
-    const songId = `mock-song-${mockSongs.length + 1}`
-    seedTask(songId, record.score.title, 'running')
-    mockSongs.unshift({
-      song_id: songId,
-      title: record.score.title,
-      status: 'running',
-      stage: 'validate',
-      progress: 0.2,
-      error: null,
-      created_at: NOW,
-      finished_at: null,
-      audio_url: null,
-    })
-    result.result = { task_id: songId, song_id: songId, status: 'running' }
+    changed_paths: noop ? [] : ['$'],
   }
   if (command === 'add_track') {
     const tracks = record.score.accompaniment_tracks ?? []
@@ -918,6 +1071,14 @@ async function routePost(pathname: string, body: unknown): Promise<unknown> {
     throw new MockHttpError(404, `Mock 未覆盖的 MCP 方法: ${method}`)
   }
 
+  // 导出的响应是二进制附件流：走 JSON 通道拿不到文件，这里给出可读指引（真分支见 handleMockBinaryRequest）
+  if (/^\/api\/music\/drafts\/[^/]+\/export$/.test(pathname)) {
+    throw new MockHttpError(
+      400,
+      '导出响应为二进制附件流，请经 api/exports.ts 的 downloadAttachment 获取',
+    )
+  }
+
   throw new MockHttpError(404, `Mock 未覆盖的端点: POST ${pathname}`)
 }
 
@@ -968,6 +1129,51 @@ export async function handleMockRequest<T>(
     throw new MockHttpError(404, `Mock 未覆盖的端点: ${verb} ${pathname}`)
   }
   throw new MockHttpError(405, `Mock 不支持的方法: ${verb}`)
+}
+
+/**
+ * 二进制端点（附件流）的 Mock 分支。
+ *
+ * 与 `handleMockRequest` 分开：后者的调用方（`api/http.ts`）按 JSON 反序列化，
+ * 二进制响应必须由 `api/exports.ts` 的 `downloadAttachment` 直接消费 Blob。
+ *
+ * @throws MockHttpError 草稿不存在（404）、格式不可导出（400）、端点未覆盖（404）
+ */
+export async function handleMockBinaryRequest(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<MockBinaryFile> {
+  await delay()
+  const { pathname } = splitPath(path)
+  const verb = method.toUpperCase()
+
+  const draftExportMatch = pathname.match(/^\/api\/music\/drafts\/([^/]+)\/export$/)
+  if (draftExportMatch && verb === 'POST') {
+    const draftId = decodeURIComponent(draftExportMatch[1])
+    const record = mockDrafts[draftId]
+    if (!record) throw new MockHttpError(404, `草稿不存在: ${draftId}`)
+    const format = String((body as Record<string, unknown> | undefined)?.format ?? '')
+    const contentType = MOCK_EXPORT_CONTENT_TYPE[format]
+    if (!contentType) {
+      // 与后端一致：草稿不含音频，wav/mp3 需要已完成的合成任务
+      throw new MockHttpError(
+        400,
+        '草稿不含音频，请先在任务中心完成合成后导出音频（需要提供合成任务 song_id）',
+      )
+    }
+    const blob =
+      format === 'midi'
+        ? buildMockMidiBlob()
+        : new Blob([buildMockMusicXml(record.score)], { type: contentType })
+    return {
+      blob,
+      filename: `draft-${draftId}${MOCK_EXPORT_SUFFIX[format] ?? ''}`,
+      contentType,
+    }
+  }
+
+  throw new MockHttpError(404, `Mock 未覆盖的二进制端点: ${verb} ${pathname}`)
 }
 
 export { MockHttpError }

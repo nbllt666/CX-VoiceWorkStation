@@ -1,10 +1,11 @@
 """音频工程 REST API（Task 10）。
 
 最终挂载（由 main.py 完成，prefix="/api/projects"）：
-- GET    /api/projects                         工程列表（摘要，id 升序）
+- GET    /api/projects                         工程列表（摘要，id 升序，含 revision）
 - POST   /api/projects                         创建工程（201，返回完整工程对象）
-- GET    /api/projects/{id}                    工程详情（不存在 404）
-- PUT    /api/projects/{id}                    更新工程（局部补丁或完整对象）
+- GET    /api/projects/{id}                    工程详情（不存在 404；响应头 ETag: "<revision>"）
+- PUT    /api/projects/{id}                    更新工程（局部补丁或完整对象；
+                                               带 If-Match 且不匹配 → 412 PROJECT_CONFLICT）
 - DELETE /api/projects/{id}                    删除工程（含 assets/ 与 mixdowns/）
 - POST   /api/projects/{id}/assets             素材上传（multipart 字段 file；
                                                可选 song_id 直接登记已合成歌曲 final.wav）
@@ -12,7 +13,12 @@
 - GET    /api/projects/{id}/mixdown/{task_id}  混音任务状态（status/stage/progress/error/audio_url）
 
 约束：
-- 工程对象严格按 contracts/audio-project.schema.json 校验（store 层）；
+- 工程对象严格按 contracts/audio-project.schema.json 1.1.0 校验（store 层）；
+- 乐观并发：GET 回 ``ETag: "<revision>"``；PUT 带 ``If-Match``（``"3"`` 或 ``3``）时
+  与磁盘当前 revision 不符返回 **412**，body 为
+  ``{"detail": {"code": "PROJECT_CONFLICT", "current_revision": n, "updated_at": "..."}}``；
+  PUT 不带 ``If-Match`` 保持 1.0.0 覆盖语义（按 path 记一次 warning），便于渐进升级；
+  ``If-Match`` 非数字 → 400 可读错误；
 - 上传扩展名白名单 + 大小上限（settings.audio_edit.max_upload_mb）；
 - webm/opus/m4a 经 tools/ffmpeg 转 wav（失败可读 400）；
 - 混音导出落盘 <project>/mixdowns/<task_id>.wav，经
@@ -34,7 +40,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from workstation.audio import timeline_mixer
@@ -196,6 +202,51 @@ def _to_http(exc: store.ProjectError) -> HTTPException:
     return HTTPException(status_code=exc.status_code, detail=str(exc))
 
 
+# PUT 缺少 If-Match 时的 warning 去重集合（按 project_id；避免每次保存都刷屏）
+_IF_MATCH_MISSING_WARNED: set[str] = set()
+
+
+def _etag(project: dict) -> str:
+    """工程 ETag（强校验器：``"<revision>"``）。"""
+    return f'"{store.revision_of(project)}"'
+
+
+def _parse_if_match(raw: str) -> int:
+    """解析 If-Match 为 revision（接受 ``"3"`` / ``3`` / ``W/"3"``）。
+
+    Raises:
+        HTTPException: 400（非数字或 <1，可读错误，不静默降级为覆盖）
+    """
+    token = (raw or "").strip()
+    if token[:2].upper() == "W/":
+        token = token[2:].strip()
+    if len(token) >= 2 and token.startswith('"') and token.endswith('"'):
+        token = token[1:-1].strip()
+    if not token.isdigit():
+        raise HTTPException(
+            status_code=400,
+            detail=f"If-Match 头格式非法: {raw!r}（应为 \"<revision>\"，如 \"3\"）",
+        )
+    revision = int(token)
+    if revision < 1:
+        raise HTTPException(
+            status_code=400,
+            detail=f"If-Match 头格式非法: {raw!r}（revision 必须 ≥1）",
+        )
+    return revision
+
+
+def _warn_missing_if_match(project_id: str) -> None:
+    """PUT 未带 If-Match：保持覆盖兼容，但每个工程只警告一次。"""
+    if project_id in _IF_MATCH_MISSING_WARNED:
+        return
+    _IF_MATCH_MISSING_WARNED.add(project_id)
+    logger.warning(
+        "工程 PUT 未带 If-Match 头（覆盖写入，无并发保护）: project=%s —— 后续同一工程不再重复提示",
+        project_id,
+    )
+
+
 def _asset_url(project_id: str, asset_path: str) -> str:
     return f"/api/audio-files/projects/{project_id}/{asset_path}"
 
@@ -231,22 +282,46 @@ async def create_project(request: ProjectCreateRequest):
 
 
 @router.get("/{project_id}")
-async def get_project(project_id: str):
-    """读取工程详情。"""
+async def get_project(project_id: str, response: Response):
+    """读取工程详情（响应头带 ``ETag: "<revision>"``）。"""
     try:
         project = store.get_project(project_id)
     except store.ProjectError as exc:
         raise _to_http(exc)
+    response.headers["ETag"] = _etag(project)
     return {"status": "success", "project": project}
 
 
 @router.put("/{project_id}")
-async def update_project(project_id: str, payload: dict):
-    """更新工程（局部补丁或完整工程对象；未知字段 400）。"""
+async def update_project(project_id: str, payload: dict, request: Request, response: Response):
+    """更新工程（局部补丁或完整工程对象；未知字段 400）。
+
+    ``If-Match`` 与当前 ``revision`` 不符 → 412（body 带当前 revision/updated_at）；
+    不带 ``If-Match`` → 保持覆盖语义（记一次 warning）；非法格式 → 400。
+    """
+    raw_if_match = request.headers.get("if-match")
+    expected_revision: Optional[int] = None
+    if raw_if_match is None:
+        _warn_missing_if_match(project_id)
+    else:
+        expected_revision = _parse_if_match(raw_if_match)
+
     try:
-        project = store.update_project(project_id, payload)
+        project = store.update_project(
+            project_id, payload, expected_revision=expected_revision
+        )
+    except store.ProjectRevisionConflict as exc:
+        raise HTTPException(
+            status_code=412,
+            detail={
+                "code": exc.code,
+                "current_revision": exc.current_revision,
+                "updated_at": exc.updated_at,
+            },
+        )
     except store.ProjectError as exc:
         raise _to_http(exc)
+    response.headers["ETag"] = _etag(project)
     return {"status": "success", "project": project}
 
 
@@ -349,10 +424,14 @@ async def upload_project_asset(
             asset = store.import_song_asset(project_id, song_id)
         except store.ProjectError as exc:
             raise _to_http(exc)
+        # #63/B1：写入已使 revision +1，必须回传，否则客户端下一次 PUT 的
+        # If-Match 必然过期 → 每次导入都弹伪冲突。
+        current = store.get_project(project_id)
         return {
             "status": "success",
             "asset": asset,
             "audio_url": _asset_url(project_id, asset["path"]),
+            "revision": store.revision_of(current),
         }
 
     settings = get_settings()
@@ -424,6 +503,8 @@ async def upload_project_asset(
             "status": "success",
             "asset": stored,
             "audio_url": _asset_url(project_id, stored["path"]),
+            # #63/B1：同 import_song_asset，写入后 revision 已 +1
+            "revision": store.revision_of(store.get_project(project_id)),
         }
     except (store.ProjectError, HTTPException):
         final_path.unlink(missing_ok=True)

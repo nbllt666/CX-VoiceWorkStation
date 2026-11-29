@@ -12,9 +12,12 @@
 
 注意：``my_inference.py`` 的真实 CLI 为
 ``--source/--target/--diffusion-steps/--checkpoint/--expname/--cuda/--fp16``，
-产物目录固定为 ``./outputs``，没有 ``--output`` 参数。因此参数模板只使用
-``{audio}/{reference}``（外加可选的 ``engine_params.*``），产物由适配器从
-``runtime.output_dir``（缺省 ``outputs``）收集并归一为 wav。
+产物目录固定为 ``./outputs``（``--expname`` 与它拼成 ``outputs/<expname>``），
+没有 ``--output`` 参数。``--checkpoint``/``--config``/``--expname``/``--cuda``/
+``--fp16`` 在 argparse 中**均无默认值**，缺任一项都会在启动阶段崩溃，因此模板
+必须显式传入；``{checkpoint}``/``{config}``/``{cuda}``/``{fp16}`` 由适配器按
+清单与配置渲染（见 ``workstation/services/svc/yingmusic.py``）。
+``--expname .`` 让产物落在 ``outputs/`` 顶层，适配器据此做基线快照收集并归一为 wav。
 
 实际联网动作由 ``tools/svc_engines/base.py`` 的通用执行器完成；本模块只声明
 元数据，``install()`` 直接复用基类实现。
@@ -41,12 +44,24 @@ YINGMUSIC_CHECKPOINT_SHA256 = "8e4b83e18669b046be79e7c6a979ad33f162d2a75c40213d9
 # 默认入口：仓库实际推理入口（不存在 infer.py / inference.py）。
 YINGMUSIC_ENTRY_HINT = "my_inference.py"
 
-# 默认参数模板：真实 CLI 无 --output/--transpose；产物由 runtime.output_dir 收集。
+# 默认参数模板：真实 CLI 无 --output/--transpose。--checkpoint/--config/--expname/
+# --cuda/--fp16 在 argparse 中无默认值（缺一项即崩），必须显式给出；其中
+# {checkpoint}/{config}/{cuda}/{fp16} 由适配器渲染，--expname . 使产物落在 outputs/ 顶层。
 YINGMUSIC_ARGS_TEMPLATE: list[str] = [
     "--source",
     "{audio}",
     "--target",
     "{reference}",
+    "--checkpoint",
+    "{checkpoint}",
+    "--config",
+    "{config}",
+    "--expname",
+    ".",
+    "--cuda",
+    "{cuda}",
+    "--fp16",
+    "{fp16}",
 ]
 
 # 权重声明：路径为安装后落盘位置。
@@ -88,8 +103,8 @@ class YingMusicPlugin(EnginePlugin):
             f"{YINGMUSIC_CHECKPOINT_FILENAME}（sha256 已固定）"
         )
         plan["notes"].append(
-            "真实 CLI 无 --output/--transpose；适配器从 runtime.output_dir（缺省 outputs）"
-            "收集产物并归一为 wav"
+            "真实 CLI 无 --output/--transpose；模板显式传 --checkpoint/--config/"
+            "--expname . /--cuda/--fp16（argparse 无默认值），适配器从 outputs 收集产物并归一为 wav"
         )
         return plan
 

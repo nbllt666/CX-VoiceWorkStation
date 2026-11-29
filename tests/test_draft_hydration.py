@@ -32,6 +32,12 @@ _SEED_SCORE = {
     "chords": [],
 }
 
+# 读路径 draft_id 白名单为 ^[0-9a-f]{32}$（与 create_draft 的 uuid4().hex 同口径），
+# 合成夹具必须用该形状，否则会被读路径直接判定为"草稿不存在"。
+_EXTERNAL_ID = "e" * 32
+_GOOD_ID = "9" * 32
+_BROKEN_ID = "b" * 32
+
 
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
@@ -89,17 +95,17 @@ def test_hydrate_restores_version_semantics(tmp_path):
 def test_get_and_list_disk_fallback(tmp_path):
     """未水合时 `get_draft` / `list_drafts` 直接读磁盘（重启后立即可见）。"""
     root = tmp_path / "drafts"
-    _write_foreign_draft(root, "external-1", _SEED_SCORE, version=3)
+    _write_foreign_draft(root, _EXTERNAL_ID, _SEED_SCORE, version=3)
     assert dr._REGISTRY == {}
 
-    got = dr.get_draft("external-1")
+    got = dr.get_draft(_EXTERNAL_ID)
     assert got["success"] is True
     assert got["version"] == 3
     assert got["snapshot"]["title"] == "水合测试歌"
 
     dr._REGISTRY.clear()
     listed = dr.list_drafts()
-    assert any(item["draft_id"] == "external-1" and item["version"] == 3 for item in listed)
+    assert any(item["draft_id"] == _EXTERNAL_ID and item["version"] == 3 for item in listed)
 
 
 def test_sweep_expired_from_config(tmp_path, monkeypatch):
@@ -124,15 +130,15 @@ def test_sweep_expired_from_config(tmp_path, monkeypatch):
 def test_hydrate_skips_corrupted_files(tmp_path):
     """损坏的 draft.json 被跳过，合法草稿照常水合。"""
     root = tmp_path / "drafts"
-    broken_dir = root / "broken-1"
+    broken_dir = root / _BROKEN_ID
     broken_dir.mkdir(parents=True)
     (broken_dir / "draft.json").write_text("{not json", encoding="utf-8")
-    _write_foreign_draft(root, "good-1", _SEED_SCORE)
+    _write_foreign_draft(root, _GOOD_ID, _SEED_SCORE)
 
     loaded = dr.hydrate_drafts()
     assert loaded == 1
-    assert "good-1" in dr._REGISTRY
-    assert "broken-1" not in dr._REGISTRY
-    missing = dr.get_draft("broken-1")
+    assert _GOOD_ID in dr._REGISTRY
+    assert _BROKEN_ID not in dr._REGISTRY
+    missing = dr.get_draft(_BROKEN_ID)
     assert missing["success"] is False
     assert missing["error"]["code"] == "DRAFT_NOT_FOUND"

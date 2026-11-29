@@ -503,3 +503,26 @@ class TestFailureAndValidation:
         assert get_duet_task("nonexistent") is None
         assert get_duet_task("../traversal") is None
         assert get_duet_task("") is None
+
+    @pytest.mark.asyncio
+    async def test_relative_audio_path_anchored_to_project_root(
+        self, duet_env, tmp_path, monkeypatch
+    ):
+        """#19 残余：相对 audio_path 锚**项目根**解析（不依赖进程 CWD）并回写绝对路径。
+
+        CWD 指向 tmp_path：若实现仍用 `Path(audio_path).is_file()`（锚 CWD），
+        此路径必然不存在 → ValueError；锚项目根则通过，且 params 中为绝对路径。
+        """
+        monkeypatch.setattr(duet_mod, "VocalSeparator", _make_stub_separator(tmp_path, []))
+        _patch_analysis(monkeypatch, {"part_a": 60.0, "part_b": 60.0}, [])
+        monkeypatch.chdir(tmp_path)
+        relative = str(Path("workstation") / "config.py")  # 项目根下真实存在的文件
+        expected = (duet_mod._VWS_ROOT / relative).resolve()  # noqa: SLF001
+        assert expected.is_file()
+
+        task_id = await create_duet_task({"audio_path": relative})
+        info = get_duet_task(task_id)
+        assert info is not None
+        assert info["params"]["audio_path"] == str(expected)
+        done = await _wait_done(task_id)
+        assert done["status"] == "completed"

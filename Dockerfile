@@ -27,7 +27,12 @@
 # 备注：requirements.txt 含测试依赖（pytest），此处按清单全量安装以保证与 CI 解释器一致，
 #       镜像体积与攻击面属已知项。
 
-FROM python:3.11-slim
+# 基础镜像：精确到 patch 的 bookworm 变体（与项目 venv CPython 3.13.9 一致），
+# 避免 `python:3.11-slim` 这类浮动 tag 让同一 commit 在不同日期构建出不同运行时（审查报告 #61）。
+# TODO(digest)：更严格的做法是 `python:3.13.9-slim-bookworm@sha256:<digest>`；
+# 本轮离线环境无法查询 registry digest，故先锁定精确 patch tag，
+# digest 锁定待联网后校准（校准命令：docker manifest inspect python:3.13.9-slim-bookworm）。
+FROM python:3.13.9-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -62,11 +67,24 @@ COPY frontend/dist /app/frontend/dist
 #   engines/            外部挂载（引擎与权重不随镜像分发，需挂载 /app/engines）
 #   data/voice_refs     音色库（data/ 由 compose 卷覆盖）
 #   dist/enginepacks    enginepack 离线包产物
+#   logs/               服务日志（service.out/err、诊断与 SVC 子进程日志）
 RUN mkdir -p /app/engines \
         /app/data/voice_refs /app/data/songs /app/data/svc-results \
         /app/data/input /app/data/separation /app/data/voice_profiles \
         /app/data/projects \
-        /app/dist/enginepacks
+        /app/dist/enginepacks \
+        /app/logs
+
+# 12#P1-7：非 root 运行（构建期仍以 root 装 apt/pip）。
+# 只把**运行时写入点**交给 app：data（草稿/任务/产物/音色库）、engines（引擎安装落盘与
+# engine.json）、logs（日志与滚动）、dist（enginepack 产物）。/app 本体保持 root 只读，
+# 配合 PYTHONDONTWRITEBYTECODE=1 不会产生 .pyc 写入。
+# --create-home 提供可写 HOME（matplotlib/librosa/HF 缓存等默认落 HOME）。
+# CMD 的 --workers 1 与写目录不受影响（uid 仅影响权限，不改变进程模型）。
+RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin app \
+    && chown -R app:app /app/data /app/engines /app/logs /app/dist
+
+USER app
 
 EXPOSE 8200
 

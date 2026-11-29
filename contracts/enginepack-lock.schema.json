@@ -1,11 +1,11 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://cxo.local/voiceworkstation/enginepack-lock.schema.json",
-  "$comment": "enginepack-lock.schema.json @version 1.0.0",
+  "$comment": "enginepack-lock.schema.json @version 1.1.0",
   "title": "离线引擎包锁文件契约 v1",
   "description": "enginepack 内 engine.lock.json 的结构：固定 commit/revision、逐文件 SHA256 与 pip 精确版本。安装态据此逐文件校验，哈希不符必须拒绝安装。",
-  "x-version": "1.0.0",
-  "x-changelog": "1.0.0 初版：pack_id/engine_id/version/platform/torch/repo_commit/hf_revision/files/pip/created_at。",
+  "x-version": "1.1.0",
+  "x-changelog": "1.1.0（2026-11-29，校验收紧）：files[].path 限定为 payload/<相对路径>，或唯一允许的根级元数据 pack.meta.json；并以 not.pattern 拒绝任何 .. 段（盘符/绝对路径因不匹配前缀正则被拒）。合法包形状零变更。1.0.0 初版：pack_id/engine_id/version/platform/torch/repo_commit/hf_revision/files/pip/created_at。",
   "type": "object",
   "required": [
     "pack_id",
@@ -67,7 +67,9 @@
           "path": {
             "type": "string",
             "minLength": 1,
-            "description": "包内相对路径"
+            "pattern": "^(payload/.+|pack\\.meta\\.json)$",
+            "not": {"pattern": "(^|/)\\.\\.(/|$)"},
+            "description": "包内相对路径：安装内容必须以 payload/ 开头；仅 pack.meta.json 允许作为唯一的根级元数据条目（打包器会把它写进 files）。盘符、绝对路径与 .. 穿越一律非法——契约层拒绝后，安装器 _safe_engine_rel() 再做一次归一拦截"
           },
           "sha256": {
             "type": "string",

@@ -58,24 +58,27 @@ function firePointer(element: Element, type: string, clientX: number, clientY: n
   )
 }
 
-function melodyAnchors(hit: Element): Array<{ index: number; x: number }> {
+function melodyAnchors(hit: Element): Array<{ index: number; x: number; y: number }> {
   const raw = hit.getAttribute('data-melody-anchors') ?? ''
   return raw
     .split(',')
     .filter(Boolean)
-    .map((pair) => {
-      const [index, x] = pair.split(':')
-      return { index: Number(index), x: Number(x) }
+    .map((triple) => {
+      const [index, x, y] = triple.split(':')
+      return { index: Number(index), x: Number(x), y: Number(y) }
     })
 }
 
-function trackAnchors(hit: Element, trackId: string): number[] {
+function trackAnchors(hit: Element, trackId: string): Array<{ index: number; x: number; y: number }> {
   const raw = hit.getAttribute('data-track-anchors') ?? ''
   return raw
     .split(';')
     .filter(Boolean)
     .filter((item) => item.startsWith(`${trackId},`))
-    .map((item) => Number(item.split(',')[2]))
+    .map((item) => {
+      const [, index, x, y] = item.split(',')
+      return { index: Number(index), x: Number(x), y: Number(y) }
+    })
 }
 
 function noteArea(hit: Element): { left: number; width: number } {
@@ -130,12 +133,23 @@ describe('StaffScore', () => {
     const anchors = melodyAnchors(hit)
     expect(anchors.map((item) => item.index)).toEqual([0, 1, 2, 3])
 
-    firePointer(hit, 'pointerdown', anchors[2].x, LAYOUT.melody.top + 40)
+    firePointer(hit, 'pointerdown', anchors[2].x, anchors[2].y)
     expect(props.onSelectNote).toHaveBeenCalledWith('melody', 2)
 
     // 锚点偏移不应再被视为空白
-    firePointer(hit, 'pointerdown', anchors[0].x + 4, LAYOUT.melody.top + 40)
+    firePointer(hit, 'pointerdown', anchors[0].x + 4, anchors[0].y)
     expect(props.onSelectNote).toHaveBeenCalledWith('melody', 0)
+  })
+
+  it('命中判定带纵向容差：纵向远离符头即视为空白（不再只看 x）', () => {
+    const { props } = renderStaff()
+    const hit = screen.getByTestId('staff-row-hit-0')
+    mockRect(hit)
+    const anchors = melodyAnchors(hit)
+    // 同一 x、纵向偏离符头超过纵向容差（20px）但仍在谱表内 → 不是"选中"，而是按拍位插入
+    firePointer(hit, 'pointerdown', anchors[1].x, anchors[1].y + 30)
+    expect(props.onSelectNote).not.toHaveBeenCalled()
+    expect(props.onAddNote).toHaveBeenCalledTimes(1)
   })
 
   it('点击空白按拍位插入音符，音高由纵向位置决定', () => {
@@ -161,10 +175,9 @@ describe('StaffScore', () => {
     const hit = screen.getByTestId('staff-row-hit-0')
     mockRect(hit)
     const anchors = melodyAnchors(hit)
-    const y = LAYOUT.melody.top + 30
-    firePointer(hit, 'pointerdown', anchors[1].x, y)
-    firePointer(hit, 'pointermove', anchors[3].x, y + 20)
-    firePointer(hit, 'pointerup', anchors[3].x, y + 20)
+    firePointer(hit, 'pointerdown', anchors[1].x, anchors[1].y)
+    firePointer(hit, 'pointermove', anchors[3].x, anchors[1].y + 20)
+    firePointer(hit, 'pointerup', anchors[3].x, anchors[1].y + 20)
     expect(props.onMoveNote).toHaveBeenCalledTimes(1)
     const payload = callsOf<{
       trackId: string
@@ -175,7 +188,50 @@ describe('StaffScore', () => {
     expect(payload.trackId).toBe('melody')
     expect(payload.noteIndex).toBe(1)
     expect(Math.abs(payload.beat - 6)).toBeLessThanOrEqual(0.25)
-    expect(payload.pitch).toBe(pitchForY(y + 20, LAYOUT.melody))
+    // 纵向位移 20px（4 个音级）：按音级差改音高（E4 下移四级 = A3），不再按绝对 y 取自然音
+    expect(payload.pitch).toBe('A3')
+  })
+
+  it('水平拖动只改拍位，不改音高（不丢升降号）', () => {
+    const flatScore: Score = {
+      ...SCORE,
+      melody: [
+        { pitch: 'Bb4', beats: 2, lyric: '' },
+        { pitch: 'D5', beats: 2, lyric: '' },
+        { pitch: 'F5', beats: 2, lyric: '' },
+        { pitch: 'Bb5', beats: 2, lyric: '' },
+      ],
+    }
+    const { props } = renderStaff({ score: flatScore })
+    const hit = screen.getByTestId('staff-row-hit-0')
+    mockRect(hit)
+    const anchors = melodyAnchors(hit)
+    // 起点与落点 y 只差 6px（不足 12px 改音高阈值），横向位移主导
+    firePointer(hit, 'pointerdown', anchors[0].x, anchors[0].y)
+    firePointer(hit, 'pointermove', anchors[2].x, anchors[0].y + 6)
+    firePointer(hit, 'pointerup', anchors[2].x, anchors[0].y + 6)
+    const payload = callsOf<{ noteIndex: number; beat: number; pitch?: string }>(
+      props.onMoveNote,
+    )[0]
+    expect(payload.noteIndex).toBe(0)
+    expect(payload.pitch).toBeUndefined()
+  })
+
+  it('纵向拖动按音级差改音高并保留降号', () => {
+    const flatScore: Score = {
+      ...SCORE,
+      melody: [{ pitch: 'Ab4', beats: 2, lyric: '' }, { pitch: 'C5', beats: 6, lyric: '' }],
+    }
+    const { props } = renderStaff({ score: flatScore })
+    const hit = screen.getByTestId('staff-row-hit-0')
+    mockRect(hit)
+    const anchors = melodyAnchors(hit)
+    firePointer(hit, 'pointerdown', anchors[0].x, anchors[0].y)
+    // 下移 15px（3 个音级）→ Ab4 → Eb4（降号保留，不会被改成自然音）
+    firePointer(hit, 'pointermove', anchors[0].x, anchors[0].y + 15)
+    firePointer(hit, 'pointerup', anchors[0].x, anchors[0].y + 15)
+    const payload = callsOf<{ pitch?: string }>(props.onMoveNote)[0]
+    expect(payload.pitch).toBe('Eb4')
   })
 
   it('打击乐轨：命中锚点选中，空白处按拍位插入并映射鼓键', () => {
@@ -187,7 +243,7 @@ describe('StaffScore', () => {
     const anchors = trackAnchors(hit, 'trk_drum')
     expect(anchors.length).toBeGreaterThan(0)
 
-    firePointer(hit, 'pointerdown', anchors[0], trackY)
+    firePointer(hit, 'pointerdown', anchors[0].x, anchors[0].y)
     expect(props.onSelectNote).toHaveBeenCalledWith('trk_drum', 0)
 
     const area = noteArea(hit)
@@ -220,13 +276,11 @@ describe('StaffScore', () => {
     const { props } = renderStaff({ score: melodicTrackScore })
     const hit = screen.getByTestId('staff-row-hit-0')
     mockRect(hit)
-    const layout = computeRowLayout(buildScoreRows(melodicTrackScore, 8)[0])
-    const band = layout.tracks[0]
     const anchors = trackAnchors(hit, 'trk_piano')
     expect(anchors.length).toBeGreaterThanOrEqual(2)
     // 在第 4 拍和弦右侧 20px 处点击（超出 16px 命中容差 → 走插入），
     // 该点用伴奏自身锚点应仍在第 4 拍附近；用主旋律锚点会偏到 3.25 拍。
-    firePointer(hit, 'pointerdown', anchors[1] + 20, band.top + band.height / 2)
+    firePointer(hit, 'pointerdown', anchors[1].x + 20, anchors[1].y)
     const payload = callsOf<{ trackId: string; beat: number }>(props.onAddNote)[0]
     expect(payload.trackId).toBe('trk_piano')
     expect(Math.abs(payload.beat - 4)).toBeLessThanOrEqual(0.25)
@@ -259,10 +313,10 @@ describe('StaffScore', () => {
     expect(onSeek).toHaveBeenCalledTimes(1)
 
     const anchors = melodyAnchors(hit)
-    firePointer(hit, 'pointerdown', anchors[1].x, y)
+    firePointer(hit, 'pointerdown', anchors[1].x, anchors[1].y)
     expect(props.onSelectNote).toHaveBeenCalledWith('melody', 1)
-    firePointer(hit, 'pointermove', anchors[3].x, y + 30)
-    firePointer(hit, 'pointerup', anchors[3].x, y + 30)
+    firePointer(hit, 'pointermove', anchors[3].x, anchors[1].y + 30)
+    firePointer(hit, 'pointerup', anchors[3].x, anchors[1].y + 30)
     expect(props.onMoveNote).not.toHaveBeenCalled()
   })
 
@@ -287,5 +341,174 @@ describe('StaffScore', () => {
     expect(window.localStorage.getItem('vws.score.view')).toBe('jianpu')
     fireEvent.click(screen.getByTestId('score-view-staff'))
     expect(screen.getByTestId('score-row-0')).toBeInTheDocument()
+  })
+})
+
+/** 两行谱面：16 拍旋律 + beatsPerRow=8 → 第 2 行覆盖第 8–16 拍 */
+const LONG_SCORE: Score = {
+  ...SCORE,
+  melody: Array.from({ length: 8 }, (_, index) => ({
+    pitch: index === 7 ? 'C5' : 'E4',
+    beats: 2,
+    lyric: '',
+  })),
+  chords: [{ chord: 'C', beats: 16 }],
+  accompaniment_tracks: [],
+}
+
+describe('StaffScore 多行谱面与重绘预算', () => {
+  it('第 2 行锚点写全局绝对拍位：中点插入落在第 12 拍（不再被吸到行首）', () => {
+    const row1 = buildScoreRows(LONG_SCORE, 8)[1]
+    const layout1 = computeRowLayout(row1)
+    const { props } = renderStaff({ score: LONG_SCORE })
+    const hit = screen.getByTestId('staff-row-hit-1')
+    mockRect(hit)
+    const area = noteArea(hit)
+    const y = layout1.melody.staveTop + layout1.melody.staveHeight / 2
+
+    firePointer(hit, 'pointerdown', area.left + (area.width * 7) / 8, y)
+    const payload = callsOf<{ beat: number }>(props.onAddNote)[0]
+    // row.start = 8、row.beats = 8 → 行内 7/8 处 = 第 15 拍（旧行为恒为 8 = 行首）
+    expect(Math.abs(payload.beat - 15)).toBeLessThanOrEqual(0.5)
+  })
+
+  it('第 2 行的拖动落点同样是全局拍位', () => {
+    const row1 = buildScoreRows(LONG_SCORE, 8)[1]
+    const layout1 = computeRowLayout(row1)
+    const { props } = renderStaff({ score: LONG_SCORE })
+    const hit = screen.getByTestId('staff-row-hit-1')
+    mockRect(hit)
+    const anchors = melodyAnchors(hit)
+    expect(anchors.map((item) => item.index)).toEqual([4, 5, 6, 7])
+    const y = layout1.melody.staveTop + layout1.melody.staveHeight / 2
+    firePointer(hit, 'pointerdown', anchors[0].x, anchors[0].y)
+    firePointer(hit, 'pointermove', anchors[2].x, y)
+    firePointer(hit, 'pointerup', anchors[2].x, y)
+    const payload = callsOf<{ beat: number; pitch?: string }>(props.onMoveNote)[0]
+    expect(payload.beat).toBeGreaterThanOrEqual(11)
+    expect(payload.beat).toBeLessThanOrEqual(16)
+  })
+
+  it('第 2 行播放指针落在谱表内（不再被外推到右侧之外）', () => {
+    renderStaff({ score: LONG_SCORE, beat: 12 })
+    const hit = screen.getByTestId('staff-row-hit-1')
+    mockRect(hit)
+    const area = noteArea(hit)
+    const playhead = screen.getByTestId('staff-playhead')
+    const left = Number.parseFloat(String(playhead.style.left))
+    expect(left).toBeGreaterThanOrEqual(area.left)
+    expect(left).toBeLessThanOrEqual(area.left + area.width + 1)
+  })
+
+  it('选中音符不重建 VexFlow 行：高亮由独立覆盖层承担', () => {
+    const { props, view } = renderStaff({ score: LONG_SCORE })
+    const drawCount = () =>
+      Number(screen.getByTestId('score-row-0').getAttribute('data-draw-count'))
+    expect(drawCount()).toBe(1)
+
+    view.rerender(
+      <StaffScore
+        {...props}
+        score={LONG_SCORE}
+        selection={{ trackId: 'melody', noteIndex: 2, chordIndex: null }}
+      />,
+    )
+    // 选中态只更新覆盖层，绘制次数不变（旧行为：selection 在 drawRow 依赖里 → 每行重建）
+    expect(drawCount()).toBe(1)
+    expect(Number(screen.getByTestId('score-row-1').getAttribute('data-draw-count'))).toBe(1)
+    expect(screen.getByTestId('staff-selected-0')).toBeInTheDocument()
+  })
+})
+
+describe('StaffScore 附点时值', () => {
+  it('时值下拉含附点项（1.5 / 3 拍）并可选中', () => {
+    const onSetDuration = vi.fn()
+    const dottedScore: Score = {
+      ...SCORE,
+      melody: [
+        { pitch: 'C4', beats: 1.5, lyric: '' },
+        { pitch: 'D4', beats: 6.5, lyric: '' },
+      ],
+      chords: [],
+      accompaniment_tracks: [],
+    }
+    renderStaff({
+      score: dottedScore,
+      selection: { trackId: 'melody', noteIndex: 0, chordIndex: null },
+      onSetDuration,
+    })
+    const select = screen.getByTestId('staff-duration-select') as HTMLSelectElement
+    expect(select).toHaveValue('1.5')
+    const values = Array.from(select.options).map((option) => option.value)
+    expect(values).toContain('1.5')
+    expect(values).toContain('3')
+    fireEvent.change(select, { target: { value: '3' } })
+    expect(onSetDuration).toHaveBeenCalledWith({ trackId: 'melody', noteIndex: 0, beats: 3 })
+  })
+
+  it('当前时值不在候选项内时追加只读 option（下拉不再显示为空）', () => {
+    const oddScore: Score = {
+      ...SCORE,
+      melody: [{ pitch: 'C4', beats: 0.4, lyric: '' }],
+      chords: [],
+      accompaniment_tracks: [],
+    }
+    renderStaff({
+      score: oddScore,
+      selection: { trackId: 'melody', noteIndex: 0, chordIndex: null },
+      onSetDuration: vi.fn(),
+    })
+    const select = screen.getByTestId('staff-duration-select') as HTMLSelectElement
+    expect(select).toHaveValue('0.4')
+  })
+})
+
+describe('StaffScore 键盘路径', () => {
+  it('方向键移动选中、Esc 取消选中、Delete 删除', () => {
+    const onDeleteNote = vi.fn()
+    const onClearSelection = vi.fn()
+    const { props } = renderStaff({
+      selection: { trackId: 'melody', noteIndex: 1, chordIndex: null },
+      onDeleteNote,
+      onClearSelection,
+    })
+    const hit = screen.getByTestId('staff-row-hit-0')
+
+    fireEvent.keyDown(hit, { key: 'ArrowRight' })
+    expect(props.onSelectNote).toHaveBeenCalledWith('melody', 2)
+    fireEvent.keyDown(hit, { key: 'ArrowLeft' })
+    expect(props.onSelectNote).toHaveBeenCalledWith('melody', 0)
+
+    fireEvent.keyDown(hit, { key: 'Delete' })
+    expect(onDeleteNote).toHaveBeenCalledWith('melody', 1)
+
+    fireEvent.keyDown(hit, { key: 'Escape' })
+    expect(onClearSelection).toHaveBeenCalled()
+  })
+
+  it('方向键下移切换谱表轨（melody → 伴奏轨）', () => {
+    const { props } = renderStaff({
+      selection: { trackId: 'melody', noteIndex: 0, chordIndex: null },
+    })
+    fireEvent.keyDown(screen.getByTestId('staff-row-hit-0'), { key: 'ArrowDown' })
+    expect(props.onSelectNote).toHaveBeenCalledWith('trk_drum', 0)
+  })
+
+  it('键盘 Delete 与鼠标路径共用末音符守卫（不再发必然失败的 delete_note）', () => {
+    const onDeleteNote = vi.fn()
+    const singleNoteScore: Score = {
+      ...SCORE,
+      melody: [{ pitch: 'C4', beats: 8, lyric: '' }],
+      chords: [],
+      accompaniment_tracks: [],
+    }
+    renderStaff({
+      score: singleNoteScore,
+      selection: { trackId: 'melody', noteIndex: 0, chordIndex: null },
+      onDeleteNote,
+    })
+    fireEvent.keyDown(screen.getByTestId('staff-row-hit-0'), { key: 'Delete' })
+    expect(onDeleteNote).not.toHaveBeenCalled()
+    expect(screen.getByTestId('staff-key-hint-0')).toHaveTextContent('主旋律至少保留一个音符')
   })
 })

@@ -177,9 +177,21 @@ test('布局：旧版信封一次性重置并提示，新几何立即持久化',
   // 触发一次布局保存（隐藏再恢复检查器）
   await page.getByTestId('toggle-panel-inspector').click()
   await page.getByTestId('toggle-panel-inspector').click()
-  await page.waitForTimeout(1200)
 
   const key = 'vws.workspace.layout.v1'
+  // 条件等待：布局信封落盘且为当前 schemaVersion（替代固定 1200ms 睡眠）
+  const readVersion = () =>
+    page.evaluate((storageKey) => {
+      const raw = localStorage.getItem(storageKey)
+      if (!raw) return null
+      try {
+        return (JSON.parse(raw) as { schemaVersion?: number }).schemaVersion ?? null
+      } catch {
+        return null
+      }
+    }, key)
+  await expect.poll(readVersion, { timeout: 10_000 }).toBe(2)
+
   const envelope = await page.evaluate((storageKey) => {
     const raw = localStorage.getItem(storageKey)
     return raw ? JSON.parse(raw) : null
@@ -195,12 +207,8 @@ test('布局：旧版信封一次性重置并提示，新几何立即持久化',
   await page.reload()
   await expect(page.getByText('布局预设已更新，已恢复默认布局（旧自定义比例不再保留）')).toBeVisible()
   await expect(page.getByTestId('toggle-panel-inspector')).toHaveAttribute('aria-pressed', 'true')
-  await page.waitForTimeout(800)
-  const version = await page.evaluate((storageKey) => {
-    const raw = localStorage.getItem(storageKey)
-    return raw ? (JSON.parse(raw) as { schemaVersion?: number }).schemaVersion : null
-  }, key)
-  expect(version).toBe(2)
+  // 条件等待：迁移后新几何写回（替代固定 800ms 睡眠）
+  await expect.poll(readVersion, { timeout: 10_000 }).toBe(2)
 })
 
 test('面板标签 × 关到最后一个时会兜底恢复并提示', async ({ page }) => {

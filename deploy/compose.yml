@@ -18,10 +18,18 @@ services:
       context: ..
       dockerfile: Dockerfile
     container_name: cx-vws
+    # 容器内以非 root（Dockerfile 的 uid/gid 10001）运行，避免无鉴权服务以 root 身份写宿主目录。
+    # 优先用宿主当前用户映射：`UID=$(id -u) GID=$(id -g) docker compose ... up -d`
+    # （Windows 无 UID，保持默认 10001:10001，并确保 ../data 对 uid 10001 可写）。
+    user: "${UID:-10001}:${GID:-10001}"
     # 引擎与权重不随镜像分发：仓库根 engines/ 只读挂载到 /app/engines。
     # 未放置引擎时服务仍可启动，/api/svc/engines 返回三引擎 ready=false。
+    # 默认只发布到宿主机回环（127.0.0.1），与「服务无鉴权 + README 请勿暴露到不可信网络」口径一致。
+    # 需要 LAN 访问时必须显式改绑，例如
+    #   - "8200:8200"            # = 0.0.0.0:8200，任何来源可达
+    # 或指定网卡地址 "192.168.1.10:8200:8200"，并自行前置鉴权（反向代理 + TLS/访问控制）。
     ports:
-      - "8200:8200"
+      - "127.0.0.1:8200:8200"
     environment:
       # 与容器内默认项目根（/app）一致；显式声明便于命令行覆盖与排查
       PYTHONPATH: /app

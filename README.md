@@ -35,6 +35,15 @@ install-offline.bat
 
 离线包包含 `vendor/wheelhouse`（cp313）、`vendor/npm-cache` 与 `vendor/python-3.13`（可移植 CPython 3.13.9 运行时，已预装后端依赖）。`install-offline.bat` 会优先使用该运行时；缺失时才探测 `py -3.13`、`C:\CX-O\py311` 或全局 python。
 
+**Python 版本口径**（源码安装与离线安装不同，勿混用）：
+
+| 场景 | 要求 | 依据 |
+|------|------|------|
+| 源码安装（联网 `pip install -r requirements.txt`） | **≥ 3.10** | `pyproject.toml` 的 `requires-python = ">=3.10"` |
+| 离线安装（`install-offline.bat` + `vendor/wheelhouse`） | **固定 3.13** | wheelhouse 全部为 cp313 wheel，无其他解释器版本可用 |
+
+因此 `install-offline.bat` 的断言是「主版本 3 且次版本 ≥ 13」：低于 3.13 直接报错退出（可读中文提示 + 当前 `--version` 输出）；高于 3.13（如 3.14）会通过断言但打印「wheelhouse 仅含 cp313」警告——离线安装请始终使用 `vendor/python-3.13`。
+
 ## 启动
 
 | 场景 | 命令 |
@@ -120,7 +129,7 @@ install-offline.bat
 
 ### 服务态（浏览器 + 容器 / 系统服务）
 
-- `deploy/compose.yml`：`8200:8200`；卷 `../data:/app/data`、`../engines:/app/engines:ro`；可选挂载 `../config.json:/app/config.json:ro`；`restart: unless-stopped` + `/health` 健康检查。
+- `deploy/compose.yml`：端口默认绑定回环 `127.0.0.1:8200:8200`（不暴露到所有网卡；LAN 场景需自行改绑并先自备鉴权与防火墙）；卷 `../data:/app/data`、`../engines:/app/engines:ro`；可选挂载 `../config.json:/app/config.json:ro`；`restart: unless-stopped` + `/health` 健康检查。
 
   ```bat
   docker compose -f deploy/compose.yml up -d --build
@@ -238,6 +247,8 @@ MCP 宿主配置示例（Trae / Claude Desktop 风格）：
 .venv\Scripts\python tools\verify_migration.py
 :: 前端
 cd frontend && npm run typecheck && npm run test && npm run e2e && npm run build
+:: 前端真实后端契约冒烟（默认 skip；需后端已在 8200 运行）
+$env:VW_REAL_E2E="1"; $env:VW_BASE_URL="http://127.0.0.1:8200"; cd frontend; npm run e2e:real
 :: 前端 Mock 回归（PowerShell）
 $env:VITE_MOCK="1"; npx vitest run
 :: 桌面壳（Electron 实测 / 更新器）
@@ -248,7 +259,13 @@ docker build -t cx-vws-svc-test .
 docker run --rm -p 8299:8200 cx-vws-svc-test
 ```
 
-- 回归证据落盘：`.trae/documents/test_reports/svc_dist_20261107/summary.json`（交付 venv 3.13 后端 747 passed / 2 skipped、系统 3.14 748 passed / 1 skipped；前端 147 tests、E2E 13 passed、Mock 147；Docker 与桌面 Electron E2E 实测通过；final_*.log 为最终证据）。
+- **回归基线**（取数时间 **2026-11-29 13:5x**，命令见上方代码块；数字随代码变化，不要手抄旧值）：
+  - 后端 `.venv\Scripts\python -m pytest tests/ -q --ignore=tests/e2e` → **960 passed / 2 skipped**（取数于 `current-note.md`「交付门禁当前态」；合流前须重跑确认）
+  - 前端 `cd frontend; npm run typecheck` → **0 错误**；`npx vitest run` → **45 文件 / 339 用例全绿**
+  - E2E `cd frontend; npx playwright test` → **24 passed / 5 skipped**（`e2e/real-contract.spec.ts` 默认 skip，仅 `VW_REAL_E2E=1` 且 `VW_BASE_URL` 指向运行中后端时才请求真实契约；已用运行中的 8200 后端实跑过 5 条断言，全通过）
+  - 完整性清单 `MANIFEST.sha256` → **18859 条**（已按人类裁决纳入 `tests/` 与 `frontend/e2e/`；文件有改动后须重建，`--check` 才恢复一致）
+  - **以上数字以 `current-note.md` 的「交付门禁当前态」为准，改动后需同步。**
+- 历史回归证据落盘：`.trae/documents/test_reports/svc_dist_20261107/summary.json`（该文件记录的是 2026-11-07/08 交付批次现场：交付 venv 3.13 后端 747 passed / 2 skipped、系统 3.14 748 passed / 1 skipped、前端 147 tests、E2E 13 passed；**是历史快照，不代表当前基线**）。
 - **未实跑项（不记 PASS）**：Linux 桌面 GUI、真实 Seed-VC / YingMusic 联网安装与推理、Windows Authenticode 签名、systemd 真实加载与 NSSM 真实安装、卸载 `--clean-data` 分支、真实（非 synthetic）enginepack 构建、干净机启动、开机自启注册表与首启向导自动化、Docker 最终源码重建。详见上述 `summary.json` 的 `not_executed` 段。
 
 ## 目录

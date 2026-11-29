@@ -478,6 +478,96 @@ function recoverInterruptedApply(appDir, options = {}) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 主进程接线辅助（N-10 配置路径 / A 公钥注入 / #50 自愈摘要）
+// 纯函数：不读写全局状态，可由 node 测试直接调用。
+// ---------------------------------------------------------------------------
+
+/** 单行注入的 PEM（`\n` 被折叠成字面量）还原成多行 PEM；base64 不含反斜杠，转换安全。 */
+function normalizePem(text) {
+  const value = String(text).trim();
+  if (value.includes('\\n') && !value.includes('\n')) return value.replace(/\\n/g, '\n');
+  return value;
+}
+
+/**
+ * 解析更新器读写用户配置的路径（N-10）：安装目录（Program Files 下）通常不可写，
+ * 因此优先使用可写的用户配置。
+ *
+ * 优先级：`userConfigPath`（后端用户配置，与 `CXO_VWS_USER_CONFIG` 同源）
+ *        → `<userDataPath>/config.json`（`app.getPath('userData')`）
+ *        → `fallbackPath`（旧行为，来源标记为 `fallback`，调用方须打印 warn）。
+ *
+ * @param {{userConfigPath?: string, userDataPath?: string, fallbackPath?: string}} [options]
+ * @returns {{path: string, source: 'user-config'|'user-data'|'fallback'}}
+ */
+function resolveUpdaterConfigPath(options = {}) {
+  const userConfigPath = typeof options.userConfigPath === 'string'
+    ? options.userConfigPath.trim()
+    : '';
+  if (userConfigPath) return { path: path.resolve(userConfigPath), source: 'user-config' };
+  const userDataPath = typeof options.userDataPath === 'string' ? options.userDataPath.trim() : '';
+  if (userDataPath) return { path: path.join(userDataPath, 'config.json'), source: 'user-data' };
+  const fallbackPath = typeof options.fallbackPath === 'string' ? options.fallbackPath.trim() : '';
+  const fallback = fallbackPath || path.join(process.cwd(), 'config.json');
+  return { path: path.resolve(fallback), source: 'fallback' };
+}
+
+/**
+ * 解析更新签名公钥（A）：注入顺序为
+ * 1. `envValue`（构建时注入的纯 PEM 文本，`CXO_VWS_UPDATER_PUBKEY`）；
+ * 2. `keyFile`（打包态 `resources/update-pubkey.pem`，存在才读；为空/读失败只 warn）；
+ * 3. `configValue`（`config.updater.public_key`）；
+ * 4. 都没有 → 空串（**不注入占位/假公钥**，否则验签永远失败且难以察觉）。
+ *
+ * @param {{envValue?: string, keyFile?: string, configValue?: string,
+ *          warn?: (message: string) => void}} [options]
+ * @returns {{publicKey: string, source: 'env'|'file'|'config'|'none'}}
+ */
+function resolveUpdaterPublicKey(options = {}) {
+  const warn = typeof options.warn === 'function' ? options.warn : () => {};
+  const envValue = typeof options.envValue === 'string' ? options.envValue.trim() : '';
+  if (envValue) return { publicKey: normalizePem(envValue), source: 'env' };
+
+  const keyFile = typeof options.keyFile === 'string' ? options.keyFile.trim() : '';
+  if (keyFile) {
+    try {
+      if (fs.existsSync(keyFile) && fs.statSync(keyFile).isFile()) {
+        const text = normalizePem(fs.readFileSync(keyFile, 'utf8'));
+        if (text) return { publicKey: text, source: 'file' };
+        warn(`更新公钥文件为空，已忽略：${keyFile}`);
+      } else {
+        warn(`更新公钥文件不存在，已忽略：${keyFile}`);
+      }
+    } catch (error) {
+      warn(`读取更新公钥文件失败，已忽略：${keyFile}（${error.message}）`);
+    }
+  }
+
+  const configValue = typeof options.configValue === 'string' ? options.configValue.trim() : '';
+  if (configValue) return { publicKey: normalizePem(configValue), source: 'config' };
+  return { publicKey: '', source: 'none' };
+}
+
+/**
+ * 把 `recoverInterruptedApply` 的返回值压成可放进 `getState().updateRecovery` 的摘要。
+ * 只保留 `{ recovered, action, reason }`，避免把 `dir`/`dirs` 全量塞进状态快照。
+ *
+ * @param {{recovered?: boolean, action?: string, reason?: string}|null} result
+ * @returns {{recovered: boolean, action: 'restored-old'|'cleaned'|'noop'|'error', reason: string|null}}
+ */
+function summarizeRecovery(result) {
+  if (!result || typeof result !== 'object') {
+    return { recovered: false, action: 'error', reason: '自愈未返回结果' };
+  }
+  const allowed = ['restored-old', 'cleaned', 'noop', 'error'];
+  return {
+    recovered: Boolean(result.recovered),
+    action: allowed.includes(result.action) ? result.action : 'error',
+    reason: typeof result.reason === 'string' && result.reason ? result.reason : null,
+  };
+}
+
 class Updater {
   constructor(options = {}) {
     if (!options.appDir) throw new Error('Updater 缺少 appDir');
@@ -1260,4 +1350,7 @@ module.exports = {
   extractTarGz,
   normalizeArchivePath,
   recoverInterruptedApply,
+  resolveUpdaterConfigPath,
+  resolveUpdaterPublicKey,
+  summarizeRecovery,
 };

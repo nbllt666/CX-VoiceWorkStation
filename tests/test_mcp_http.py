@@ -24,6 +24,7 @@ if _PROJECT_DIR not in sys.path:
     sys.path.insert(0, _PROJECT_DIR)
 
 from workstation.config import get_settings  # noqa: E402
+from workstation.events import get_event_bus, reset_event_bus  # noqa: E402
 from workstation.main import create_app  # noqa: E402
 from workstation.mcp import http_router  # noqa: E402
 from workstation.mcp.server import reset_server  # noqa: E402
@@ -72,6 +73,37 @@ async def _initialize(client: AsyncClient, version: str = "2025-06-18") -> tuple
     session_id = resp.headers.get(http_router.SESSION_HEADER)
     assert session_id
     return session_id, resp.json()
+
+
+async def _next_sse_event(lines, deadline: float) -> dict:
+    """读取下一个含 `event:` 的 SSE 块（跳过注释/retry/空块）。"""
+    event: dict = {}
+    while True:
+        remaining = max(0.1, deadline - time.monotonic())
+        line = await asyncio.wait_for(lines.__anext__(), remaining)
+        if line == "":
+            if "event" in event:
+                return event
+            event = {}
+            continue
+        if line.startswith(":"):
+            continue
+        if line.startswith("event:"):
+            event["event"] = line.split(":", 1)[1].strip()
+        elif line.startswith("data:"):
+            event["data"] = json.loads(line.split(":", 1)[1].strip())
+        elif line.startswith("id:"):
+            event["id"] = int(line.split(":", 1)[1].strip())
+
+
+async def _wait_until(predicate, timeout: float = 6.0, interval: float = 0.05) -> bool:
+    """轮询等待条件成立（避免固定 sleep 造成的偶发失败）。"""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        await asyncio.sleep(interval)
+    return predicate()
 
 
 @pytest.mark.asyncio
@@ -244,3 +276,90 @@ async def test_sse_establish_and_close(client, monkeypatch):
             assert (await real_client.delete("/mcp", headers=headers)).status_code == 404
     finally:
         live.stop()
+
+
+@pytest.mark.asyncio
+async def test_sse_delivers_server_events_and_reclaims_writer(client, monkeypatch):
+    """#26：GET /mcp 把服务端事件（EventBus）下发为 notifications/message；断开回收写者。"""
+    import httpx
+
+    from tests.live_server import LiveServer
+
+    reset_event_bus()
+    monkeypatch.setattr(get_settings().events, "heartbeat_seconds", 5)
+    session_id, _ = await _initialize(client)
+    headers = {http_router.SESSION_HEADER: session_id}
+
+    live = LiveServer(create_app())
+    base_url = live.start()
+    try:
+        async with httpx.AsyncClient(base_url=base_url, timeout=10, trust_env=False) as real_client:
+            async with real_client.stream("GET", "/mcp", headers=headers) as resp:
+                assert resp.status_code == 200
+                lines = resp.aiter_lines()
+                first = await asyncio.wait_for(lines.__anext__(), 5)
+                assert "retry" in first or "connected" in first
+
+                get_event_bus().publish("task.updated", {"song_id": "song-mcp", "progress": 0.5})
+                event = await _next_sse_event(lines, time.monotonic() + 6)
+                assert event["event"] == "message"
+                assert event["id"] == 1
+                payload = event["data"]
+                assert payload["method"] == "notifications/message"
+                assert payload["params"]["data"]["event"] == "task.updated"
+                assert payload["params"]["data"]["data"]["song_id"] == "song-mcp"
+
+        session = http_router.get_session(session_id)
+        assert session is not None
+        assert await _wait_until(lambda: session.writers == 0), "断开后 SSE 写者未回收"
+    finally:
+        live.stop()
+        reset_event_bus()
+
+
+@pytest.mark.asyncio
+async def test_sse_last_event_id_resume(client, monkeypatch):
+    """#26：Last-Event-ID 续传补发积压；锚点无法定位时先发 resync 标注从队头开始。"""
+    import httpx
+
+    from tests.live_server import LiveServer
+
+    reset_event_bus()
+    monkeypatch.setattr(get_settings().events, "heartbeat_seconds", 5)
+    session_id, _ = await _initialize(client)
+    headers = {http_router.SESSION_HEADER: session_id}
+    bus = get_event_bus()
+
+    live = LiveServer(create_app())
+    base_url = live.start()
+    try:
+        async with httpx.AsyncClient(base_url=base_url, timeout=10, trust_env=False) as real_client:
+            ids: list[int] = []
+            async with real_client.stream("GET", "/mcp", headers=headers) as resp:
+                lines = resp.aiter_lines()
+                await asyncio.wait_for(lines.__anext__(), 5)
+                bus.publish("draft.updated", {"draft_id": "d1", "version": 2})
+                bus.publish("song.created", {"song_id": "s-mcp-1"})
+                for _ in range(2):
+                    event = await _next_sse_event(lines, time.monotonic() + 6)
+                    ids.append(event["id"])
+            assert ids == [1, 2]
+
+            resumed_headers = {**headers, http_router.LAST_EVENT_ID_HEADER: str(ids[0])}
+            async with real_client.stream("GET", "/mcp", headers=resumed_headers) as resp:
+                lines = resp.aiter_lines()
+                await asyncio.wait_for(lines.__anext__(), 5)
+                resumed = await _next_sse_event(lines, time.monotonic() + 6)
+                assert resumed["id"] == ids[1]
+                assert resumed["data"]["params"]["data"]["event"] == "song.created"
+
+            lost_headers = {**headers, http_router.LAST_EVENT_ID_HEADER: "9999"}
+            async with real_client.stream("GET", "/mcp", headers=lost_headers) as resp:
+                lines = resp.aiter_lines()
+                await asyncio.wait_for(lines.__anext__(), 5)
+                resync = await _next_sse_event(lines, time.monotonic() + 6)
+                assert resync["event"] == "resync"
+                assert "无法锚定" in resync["data"]["reason"]
+    finally:
+        live.stop()
+        reset_event_bus()

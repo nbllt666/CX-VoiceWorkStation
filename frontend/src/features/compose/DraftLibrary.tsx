@@ -44,6 +44,8 @@ export function DraftLibrary({
 }: DraftLibraryProps) {
   const { t, language } = useI18n()
   const fileRef = useRef<HTMLInputElement>(null)
+  /** 待确认删除的草稿 id：删除是不可恢复操作，必须先二次确认 */
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
 
   const formatTime = (value: string) => {
     const date = new Date(value)
@@ -132,26 +134,57 @@ export function DraftLibrary({
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-6 px-1.5 text-[10px]"
-                  disabled={busy}
-                  iconLeft={<FolderOpen className="h-3 w-3" aria-hidden="true" />}
-                  onClick={() => onLoad(draft.draft_id)}
-                >
-                  {t('compose.loadDraft')}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-6 px-1.5 text-[10px] text-danger"
-                  disabled={busy}
-                  aria-label={t('compose.deleteDraft')}
-                  onClick={() => onDelete(draft.draft_id)}
-                >
-                  <Trash2 className="h-3 w-3" aria-hidden="true" />
-                </Button>
+                {pendingDeleteId === draft.draft_id ? (
+                  <>
+                    <span className="text-[10px] text-danger" data-testid="draft-delete-confirm-text">
+                      {t('compose.deleteDraft')}「{draft.title}」？
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-1.5 text-[10px]"
+                      onClick={() => setPendingDeleteId(null)}
+                    >
+                      {t('common.cancel')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="h-6 px-1.5 text-[10px] text-danger"
+                      data-testid="draft-delete-confirm"
+                      onClick={() => {
+                        setPendingDeleteId(null)
+                        onDelete(draft.draft_id)
+                      }}
+                    >
+                      {t('common.confirm')}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-1.5 text-[10px]"
+                      disabled={busy}
+                      iconLeft={<FolderOpen className="h-3 w-3" aria-hidden="true" />}
+                      onClick={() => onLoad(draft.draft_id)}
+                    >
+                      {t('compose.loadDraft')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-1.5 text-[10px] text-danger"
+                      disabled={busy}
+                      aria-label={t('compose.deleteDraft')}
+                      data-testid={`draft-delete-${draft.draft_id}`}
+                      onClick={() => setPendingDeleteId(draft.draft_id)}
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    </Button>
+                  </>
+                )}
               </div>
             </li>
           ))}

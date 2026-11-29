@@ -129,4 +129,74 @@ describe('useComposerCommands', () => {
     expect(result.current.error).toContain('请先新建或载入草稿')
     expect(useToastStore.getState().toasts[0].kind).toBe('warning')
   })
+
+  it('入队时快照 draftId：排队期间切换草稿后旧命令不再发出（#32）', async () => {
+    const execute = vi.spyOn(draftsApi, 'execute')
+    const { result } = renderHook(() => useComposerCommands())
+    let pending: Promise<unknown> = Promise.resolve()
+    act(() => {
+      // 入队（同步快照 d1）后立刻切到 d2，此时队列任务尚未执行
+      pending = result.current.run([
+        { command: 'add_note', args: { track: 'melody', pitch: 'D4', beats: 1 } },
+        { command: 'move_note', args: { track: 'melody', note_id: 0, new_offset: 0 } },
+      ])
+      useComposerStore.setState({ draftId: 'd2', score: SCORE, version: 1 })
+    })
+    await act(async () => {
+      await pending
+    })
+    expect(execute).not.toHaveBeenCalled()
+    expect(useComposerStore.getState().draftId).toBe('d2')
+    expect(result.current.error).toContain('过期响应')
+  })
+
+  it('响应落地前校验归属：跨草稿迟到响应不覆盖当前工作区（#44）', async () => {
+    let resolveCommand!: (value: CommandResult) => void
+    const deferred = new Promise<CommandResult>((resolve) => {
+      resolveCommand = resolve
+    })
+    vi.spyOn(draftsApi, 'execute').mockImplementationOnce(() => deferred)
+    const { result } = renderHook(() => useComposerCommands())
+
+    let pending: Promise<CommandResult | null> = Promise.resolve(null)
+    act(() => {
+      pending = result.current.run([{ command: 'add_note', args: { track: 'melody' } }])
+    })
+    await vi.waitFor(() => {
+      expect(draftsApi.execute).toHaveBeenCalledTimes(1)
+    })
+    // 请求在途时用户切到 d2
+    act(() => {
+      useComposerStore.setState({ draftId: 'd2', score: SCORE, version: 1 })
+    })
+    await act(async () => {
+      resolveCommand({
+        success: true,
+        draft_id: 'd1',
+        version: 99,
+        snapshot: { ...SCORE, title: 'd1 的迟到快照' },
+        changed_paths: ['$'],
+      })
+      await pending
+    })
+
+    expect(useComposerStore.getState().draftId).toBe('d2')
+    expect(useComposerStore.getState().score?.title).toBe('命令测试')
+    expect(useComposerStore.getState().version).toBe(1)
+    expect(result.current.error).toContain('过期响应')
+  })
+
+  it('store 层面丢弃 draft_id 不匹配的响应（#44）', () => {
+    useComposerStore.setState({ draftId: 'd2', score: SCORE, version: 3 })
+    useComposerStore.getState().applyCommandResult({
+      success: true,
+      draft_id: 'd1',
+      version: 42,
+      snapshot: { ...SCORE, title: 'd1 快照' },
+      changed_paths: ['$'],
+    })
+    expect(useComposerStore.getState().draftId).toBe('d2')
+    expect(useComposerStore.getState().score?.title).toBe('命令测试')
+    expect(useComposerStore.getState().version).toBe(3)
+  })
 })

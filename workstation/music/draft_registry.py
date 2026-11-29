@@ -353,8 +353,18 @@ def _format_json_path(err: Any) -> str:
     return "".join(parts) if parts else "$"
 
 
-def _draft_file_path(draft_id: str) -> str:
-    return os.path.join(_drafts_dir_abs(), draft_id, "draft.json")
+def _draft_file_path(draft_id: str) -> Optional[str]:
+    """
+    draft_id → `{drafts_root}/{draft_id}/draft.json`；非法 id 返回 None（调用方须视为"不存在"）。
+
+    读/写/删同口径（N-3）：复用 `_draft_dir_in_root()` 的白名单 + realpath 包含双检，
+    非法 id 时**不产生任何路径**，杜绝 `../` / 盘符 / 大写 hex 等形态越界读写草稿根外文件。
+    合法 id 的行为（含草稿目录尚未创建时）与旧实现逐字一致。
+    """
+    draft_dir = _draft_dir_in_root(draft_id)
+    if draft_dir is None:
+        return None
+    return os.path.join(draft_dir, "draft.json")
 
 
 # ---------------------------------------------------------------------------
@@ -389,15 +399,25 @@ def _draft_dir_in_root(draft_id: str) -> Optional[str]:
 _META_FILENAME = "meta.json"
 
 
-def _draft_meta_path(draft_id: str) -> str:
-    """草稿旁路元数据文件路径（与 draft.json 同目录，随草稿目录一起删除）"""
-    return os.path.join(_drafts_dir_abs(), draft_id, _META_FILENAME)
+def _draft_meta_path(draft_id: str) -> Optional[str]:
+    """
+    草稿旁路元数据文件路径（与 draft.json 同目录，随草稿目录一起删除）。
+
+    与 `_draft_file_path` 同口径：非法 id 返回 None，不产生越界路径（N-3）。
+    """
+    draft_dir = _draft_dir_in_root(draft_id)
+    if draft_dir is None:
+        return None
+    return os.path.join(draft_dir, _META_FILENAME)
 
 
 def _read_placeholder_meta(draft_id: str) -> Optional[bool]:
-    """读取 meta.json 的 placeholder；缺失/损坏/类型不符返回 None（由调用方推断）"""
+    """读取 meta.json 的 placeholder；非法 id/缺失/损坏/类型不符返回 None（由调用方推断）"""
+    meta_path = _draft_meta_path(draft_id)
+    if meta_path is None:
+        return None
     try:
-        with open(_draft_meta_path(draft_id), "r", encoding="utf-8") as fp:
+        with open(meta_path, "r", encoding="utf-8") as fp:
             data = json.load(fp)
     except (OSError, ValueError):
         return None
@@ -407,14 +427,18 @@ def _read_placeholder_meta(draft_id: str) -> Optional[bool]:
 
 def _write_placeholder_meta(draft_id: str, placeholder: bool) -> None:
     """best-effort 落盘 placeholder 标记（原子写；失败仅 debug 日志，不影响命令语义）"""
-    meta_dir = os.path.dirname(_draft_meta_path(draft_id))
+    meta_path = _draft_meta_path(draft_id)
+    if meta_path is None:
+        logger.debug("草稿 meta 写入跳过（非法 draft_id）: %r", draft_id)
+        return
+    meta_dir = os.path.dirname(meta_path)
     try:
         os.makedirs(meta_dir, exist_ok=True)
         fd, tmp_path = tempfile.mkstemp(dir=meta_dir, prefix=".tmp_meta_", suffix=".json")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fp:
                 json.dump({"placeholder": bool(placeholder)}, fp)
-            os.replace(tmp_path, _draft_meta_path(draft_id))
+            os.replace(tmp_path, meta_path)
         except Exception:
             if os.path.exists(tmp_path):
                 try:
@@ -433,7 +457,12 @@ def _write_placeholder_meta(draft_id: str, placeholder: bool) -> None:
 
 def _persist(state: DraftState) -> None:
     """将草稿快照原子写入 {drafts_dir}/{draft_id}/draft.json"""
-    draft_dir = os.path.dirname(_draft_file_path(state["draft_id"]))
+    draft_path = _draft_file_path(state["draft_id"])
+    if draft_path is None:
+        # 仅注册表内（create_draft 生成的 uuid4().hex）草稿会走到落盘；非法 id 直接扩展为失败，
+        # 交由调用方既有的 except 收敛（不 makedirs、不落盘）。
+        raise ValueError(f"非法 draft_id，拒绝落盘: {state['draft_id']!r}")
+    draft_dir = os.path.dirname(draft_path)
     os.makedirs(draft_dir, exist_ok=True)
     data = {
         "draft_id": state["draft_id"],
@@ -445,7 +474,7 @@ def _persist(state: DraftState) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fp:
             json.dump(data, fp, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, _draft_file_path(state["draft_id"]))
+        os.replace(tmp_path, draft_path)
     except Exception:
         if os.path.exists(tmp_path):
             try:
@@ -1365,6 +1394,10 @@ def hydrate_drafts() -> int:
             continue
         if entry in _REGISTRY:
             continue
+        if _draft_dir_in_root(entry) is None:
+            # 非法草稿目录名（非 uuid4().hex）：不读取、不入注册表（N-3 读路径同口径）
+            logger.debug("跳过非草稿目录（draft_id 形状不合法）: %s", draft_dir)
+            continue
         state = load_draft(entry)
         if state is None:
             logger.warning("草稿文件损坏，跳过水合: %s", draft_dir)
@@ -1387,6 +1420,10 @@ def load_draft(draft_id: str) -> Optional[DraftState]:
         载入成功的 DraftState；磁盘无对应文件/内容损坏/键与内容不一致返回 None
     """
     draft_path = _draft_file_path(draft_id)
+    if draft_path is None:
+        # 与 delete_draft 同口径（N-3）：非法 id 表现为"草稿不存在"，不触盘、不抛 500
+        logger.warning("load_draft 拒绝非法 draft_id（未触盘）: %r", draft_id)
+        return None
     if not os.path.isfile(draft_path):
         return None
     try:

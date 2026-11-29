@@ -32,6 +32,8 @@ function exposeBootstrap() {
   contextBridge.exposeInMainWorld('bootstrap', {
     // 状态
     getStatus: () => ipcRenderer.invoke('bootstrap:status'),
+    // 桌面壳自身状态（含 updateRecovery / updater.available），供状态页决定是否显示更新入口
+    getDesktopState: () => ipcRenderer.invoke('bootstrap:desktop-state'),
 
     // 体检 / 安装
     envCheck: () => ipcRenderer.invoke('bootstrap:env-check'),

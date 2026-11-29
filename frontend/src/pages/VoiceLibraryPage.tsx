@@ -359,10 +359,54 @@ function CreateVoiceRefPanel() {
   )
 }
 
-function abFileUrl(value: string | undefined): string | null {
-  if (!value) return null
-  if (/^https?:\/\//.test(value)) return value
-  if (value.startsWith('/')) return value
+/**
+ * 后端 `/api/audio-files` 的受控类别白名单
+ * （与 `workstation/api/protocol_status.py` 的 `_AUDIO_CATEGORIES` 同源）。
+ */
+const AUDIO_FILE_CATEGORIES = [
+  'songs',
+  'svc-results',
+  'duet',
+  'projects',
+  // A/B 试听产物 data/voice_refs/ab/<job>/{A,B}.wav（14#C-1 残余）
+  'voice_refs',
+] as const
+
+function encodeMediaPath(value: string): string {
+  return value
+    .split('/')
+    .filter((segment) => segment && segment !== '.')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/')
+}
+
+/**
+ * 音频路径 → 可播放 URL（不得把 `C:\...` 直接塞进 `<audio src>`）。
+ *
+ * - `http(s)://`：原样（外部源）；
+ * - `/api/`、`/ui/` 开头：原样（后端已给的站内相对路径）；
+ * - 文件系统路径（绝对或相对）：按受控类别根转成站内代理
+ *   `/api/audio-files/<category>/<rel>`，类别取路径中**最后**一次出现的
+ *   `/<category>/`（避免同名目录误判）；
+ * - 其余 `/` 开头：原样（同源相对路径的既有约定）；
+ * - 不在任何受控类别内：返回 `null`（调用方不渲染播放器，仅展示路径）。
+ */
+export function mediaUrlForPath(value: string | undefined | null): string | null {
+  const raw = value?.trim()
+  if (!raw) return null
+  if (/^https?:\/\//i.test(raw)) return raw
+  if (raw.startsWith('/api/') || raw.startsWith('/ui/')) return raw
+
+  const normalized = raw.replace(/\\/g, '/')
+  for (const category of AUDIO_FILE_CATEGORIES) {
+    const marker = `/${category}/`
+    const index = normalized.lastIndexOf(marker)
+    if (index < 0) continue
+    const relative = encodeMediaPath(normalized.slice(index + marker.length))
+    if (!relative) continue
+    return `/api/audio-files/${category}/${relative}`
+  }
+  if (normalized.startsWith('/')) return raw
   return null
 }
 
@@ -524,7 +568,7 @@ function VoiceRefAbPanel({ card, onClose }: VoiceRefAbPanelProps) {
           <p className="text-[11px] font-medium text-fg">{t('voices.abResult')}</p>
           {(['A', 'B'] as const).map((label) => {
             const value = job.files?.[label]
-            const url = abFileUrl(value)
+            const url = mediaUrlForPath(value)
             return (
               <div key={label} className="flex flex-col gap-1">
                 <span className="text-[10px] text-muted">
@@ -539,6 +583,7 @@ function VoiceRefAbPanel({ card, onClose }: VoiceRefAbPanelProps) {
                     preload="none"
                     src={url}
                     aria-label={`${t('voices.abResult')} ${label}`}
+                    data-testid={`ab-audio-${label}`}
                     className="h-8 w-full"
                   />
                 ) : null}

@@ -7,10 +7,12 @@
  *   不能走 `http.post`（它按 JSON 反序列化，必然解析失败）。
  * - MP3 仅在服务端 ffmpeg 可用时暴露（前端条件显示）。
  *
- * 说明：下载走原生 `fetch` 而不是 `api/http`，因为 http 层只处理 JSON 且 Mock 层也只模拟 JSON；
- * 导出是真实文件流，Mock 模式下会直接落到真实网络（失败即为可读错误提示）。
+ * 说明：下载走原生 `fetch` 而不是 `api/http`，因为 http 层只处理 JSON（导出是文件流）。
+ * Mock 模式（`VITE_MOCK=1`）下没有真实后端，改由 `api/mock/handler.ts` 的
+ * `handleMockBinaryRequest` 返回同形的 Blob，再复用同一条落盘链路。
  */
-import { ApiError, apiUrl } from './http'
+import { ApiError, apiUrl, isApiError, isMockEnabled } from './http'
+import { MockHttpError, handleMockBinaryRequest } from './mock/handler'
 import type { ExportFormat } from './types'
 
 /** 各格式下载缺省后缀（与后端 `_SUFFIX` 一致） */
@@ -135,6 +137,19 @@ export async function downloadAttachment(
 ): Promise<string> {
   const method = options.method ?? 'GET'
   const url = apiUrl(options.url)
+
+  // Mock 模式：无真实后端，改由 Mock 二进制分支产出同形 Blob
+  if (isMockEnabled()) {
+    return downloadMockAttachment({
+      method,
+      path: options.url,
+      body: options.body,
+      fallbackFilename: options.fallbackFilename,
+      url,
+      signal: options.signal,
+    })
+  }
+
   const timeoutMs = options.timeoutMs ?? DEFAULT_DOWNLOAD_TIMEOUT_MS
   const controller = new AbortController()
   let timedOut = false
@@ -216,6 +231,62 @@ export async function downloadAttachment(
   return filename
 }
 
+/** Mock 模式下载：与真实链路同形的 blob → `<a download>`，错误统一转 `ApiError` */
+async function downloadMockAttachment(params: {
+  method: string
+  path: string
+  body: unknown
+  fallbackFilename: string
+  url: string
+  signal?: AbortSignal
+}): Promise<string> {
+  const { method, path, body, fallbackFilename, url, signal } = params
+  if (signal?.aborted) {
+    throw new ApiError({ status: 0, code: 'ABORTED', message: '导出已取消', method, url })
+  }
+
+  let file: Awaited<ReturnType<typeof handleMockBinaryRequest>>
+  try {
+    file = await handleMockBinaryRequest(method, path, body)
+  } catch (cause) {
+    if (isApiError(cause)) throw cause
+    if (cause instanceof MockHttpError) {
+      throw new ApiError({
+        status: cause.status,
+        code:
+          cause.status === 400
+            ? 'BAD_REQUEST'
+            : cause.status === 404
+              ? 'NOT_FOUND'
+              : 'HTTP_ERROR',
+        message: cause.message,
+        method,
+        url,
+      })
+    }
+    throw new ApiError({
+      status: 0,
+      code: 'NETWORK',
+      message: cause instanceof Error ? cause.message : 'Mock 导出失败',
+      method,
+      url,
+    })
+  }
+
+  if (!file.blob.size) {
+    throw new ApiError({
+      status: 200,
+      code: 'PARSE_ERROR',
+      message: '导出失败：服务端返回了空文件',
+      method,
+      url,
+    })
+  }
+  const filename = file.filename || fallbackFilename
+  triggerBlobDownload(file.blob, filename)
+  return filename
+}
+
 /** 草稿导出结果：文件已由 `downloadAttachment` 直接落盘 */
 export interface DraftExportOutcome {
   status: 'success'
@@ -231,6 +302,40 @@ export interface DraftExportOutcome {
    * @deprecated 同 `download_url`，恒为 `undefined`。
    */
   audio_url?: undefined
+}
+
+/**
+ * MP3 可用性的入参形状。
+ *
+ * - 早期/Mock DTO：`audio.mp3` 直接给出布尔；
+ * - 真实端点（`workstation/api/protocol_status.py` 的 `/api/settings/status`）**没有** `audio` 段，
+ *   只暴露 `external_paths.ffmpeg_path.{path, exists}`，与后端 `exports.ffmpeg_available()` 同口径；
+ * - 数组形态（`[{name|key, path, reachable|exists}]`）为历史 Mock DTO，一并兼容。
+ */
+export interface Mp3AvailabilitySource {
+  audio?: { mp3?: boolean }
+  external_paths?: unknown
+}
+
+/** 读 `external_paths` 中某个条目的可达性；条目缺失返回 `null`（调用方按不可用处理） */
+function externalPathReachable(raw: unknown, name: string): boolean | null {
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue
+      const entry = item as Record<string, unknown>
+      const key = entry.name ?? entry.key
+      if (key !== name) continue
+      return Boolean(entry.reachable ?? entry.exists)
+    }
+    return null
+  }
+  if (raw && typeof raw === 'object') {
+    const entry = (raw as Record<string, unknown>)[name]
+    if (!entry || typeof entry !== 'object') return null
+    const record = entry as Record<string, unknown>
+    return Boolean(record.exists ?? record.reachable)
+  }
+  return null
 }
 
 export const exportsApi = {
@@ -260,8 +365,15 @@ export const exportsApi = {
     window.open(apiUrl(exportsApi.songUrl(songId, format)), '_blank', 'noopener')
   },
 
-  /** MP3 是否可用由后端 ffmpeg 探测决定；未知时按不可用处理 */
-  mp3Available(status: { audio?: { mp3?: boolean } } | null | undefined): boolean {
-    return Boolean(status?.audio?.mp3)
+  /**
+   * MP3 是否可用由后端 ffmpeg 探测决定；未知时按不可用处理。
+   *
+   * 真实 `/api/settings/status` 不含 `audio.mp3`（早期 DTO 才有），因此优先读
+   * `external_paths.ffmpeg_path.exists`——后端 `ffmpeg_available()` 的唯一判据。
+   */
+  mp3Available(status: Mp3AvailabilitySource | null | undefined): boolean {
+    if (!status) return false
+    if (typeof status.audio?.mp3 === 'boolean') return status.audio.mp3
+    return externalPathReachable(status.external_paths, 'ffmpeg_path') === true
   },
 }

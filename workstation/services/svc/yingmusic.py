@@ -29,8 +29,10 @@ from workstation.services.svc.base import (
     SvcResult,
 )
 from workstation.services.svc.manifest import (
+    ENGINE_DIR_NAMES,
     MANIFEST_FILENAME,
     _missing_runtime_files,
+    engine_root_dir,
     engine_settings,
     resolve_engine_dir,
     resolve_manifest_path,
@@ -44,12 +46,13 @@ _SDK_VERSION = "1.0"
 _INSTALL_HINT = "python tools/install_svc_engine.py --engine yingmusic"
 
 # 模板占位符：{audio}/{reference}/{output}/{transpose}/{engine_params.<key>}
+# 以及引擎级常量 {checkpoint}/{config}/{cuda}/{fp16}（YingMusic CLI 无默认值，必须显式传）。
 _PLACEHOLDER_RE = re.compile(r"\{([^{}]+)\}")
 # audio/reference 必需；output 可选——部分引擎 CLI（如 YingMusic）固定写入 outputs/，
 # 此时由 runtime.output_dir（缺省 <entry 同级>/outputs）事后收集产物。
 _REQUIRED_PLACEHOLDERS: tuple[str, ...] = ("audio", "reference")
 _SUPPORTED_PLACEHOLDERS: frozenset[str] = frozenset(
-    {"audio", "reference", "output", "transpose"}
+    {"audio", "reference", "output", "transpose", "checkpoint", "config", "cuda", "fp16"}
 )
 _ENGINE_PARAM_PREFIX = "engine_params."
 
@@ -60,6 +63,9 @@ _MAX_TIMEOUT_SECONDS = 1800.0
 
 # (engine_id, python, entry, probe, timeout) → (时间戳, 是否通过, 失败原因)
 _precheck_cache: dict[tuple[Any, ...], tuple[float, bool, str]] = {}
+
+# 已提示过的「配置目录 → engine_root 回退」组合，避免每次 probe 重复刷日志
+_dir_fallback_warned: set[tuple[str, str]] = set()
 
 
 def _now() -> float:
@@ -160,6 +166,7 @@ async def _run_subprocess(
     *,
     cwd: Path,
     timeout: float,
+    env: dict[str, str] | None = None,
 ) -> tuple[bytes, bytes]:
     """执行子进程；超时先 terminate 再 kill，非 0 退出抛 RuntimeError。"""
     process = await asyncio.create_subprocess_exec(
@@ -167,6 +174,7 @@ async def _run_subprocess(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         cwd=str(cwd),
+        env=env,
         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0,
     )
     try:
@@ -320,7 +328,29 @@ class YingMusicEngine:
         return engine_settings(self.id, self._settings_or_default())
 
     def _engine_dir(self) -> Path:
-        return resolve_engine_dir(self.id, self._settings_or_default())
+        """解析引擎目录：配置口径优先，缺清单时回退 ``engine_root/<dir_name>``。
+
+        ``svc.engines.yingmusic.dir`` 的契约默认值是项目相对 ``engines/yingmusic-svc``，
+        而安装器 ``write_manifest`` 按 ``svc.engine_root`` 落盘；``engine_root`` 被改到
+        项目外（桌面分发 / AppData）时两者会分叉，导致「清单已安装但读不到」。
+        故首选目录无 ``engine.json`` 时回退引擎根目录，并留 warning 便于排查。
+        """
+        settings = self._settings_or_default()
+        primary = resolve_engine_dir(self.id, settings)
+        if (primary / MANIFEST_FILENAME).is_file():
+            return primary
+        fallback = engine_root_dir(settings) / ENGINE_DIR_NAMES.get(self.id, self.id)
+        if fallback != primary and (fallback / MANIFEST_FILENAME).is_file():
+            pair = (str(primary), str(fallback))
+            if pair not in _dir_fallback_warned:
+                _dir_fallback_warned.add(pair)
+                logger.warning(
+                    "YingMusic-SVC 清单不在配置目录，已回退 engine_root: %s -> %s",
+                    primary,
+                    fallback,
+                )
+            return fallback
+        return primary
 
     def _read_manifest(self) -> tuple[dict[str, Any] | None, list[str]]:
         """读取并校验引擎目录下的 ``engine.json``，返回 ``(数据, 未就绪原因)``。"""
@@ -418,6 +448,14 @@ class YingMusicEngine:
                 reasons.append(
                     "args_template 含未知占位符: "
                     + ", ".join(f"{{{name}}}" for name in unknown)
+                )
+            if "config" in set(_iter_placeholders(template)):
+                config_path = self._config_path()
+                if not config_path.is_file():
+                    reasons.append(f"模型配置缺失: {config_path}")
+            if self._is_cpu_device():
+                reasons.append(
+                    "YingMusic-SVC 仅支持 CUDA（上游 CLI 固定 torch.device('cuda:N')，无 CPU 分支）"
                 )
 
             if not reasons and python_path is not None:
@@ -607,6 +645,71 @@ class YingMusicEngine:
             base = _DEFAULT_TIMEOUT_SECONDS
         return min(max(base, 1.0), _MAX_TIMEOUT_SECONDS)
 
+    def _checkpoint_path(self, data: dict[str, Any]) -> Path:
+        """清单首个权重路径（渲染 ``{checkpoint}``）。"""
+        for item in data.get("weights") or []:
+            if isinstance(item, dict) and str(item.get("path") or "").strip():
+                return resolve_manifest_path(str(item["path"]))
+        raise SvcError(
+            "SVC_ENGINE_NOT_READY",
+            "YingMusic-SVC 清单未声明权重路径（{checkpoint} 无法渲染）",
+            details={"engine": self.id},
+        )
+
+    def _config_path(self) -> Path:
+        """模型 YAML 配置路径（渲染 ``{config}``；上游约定 ``configs/YingMusic-SVC.yml``）。"""
+        return self._engine_dir() / "configs" / "YingMusic-SVC.yml"
+
+    def _cuda_index(self) -> str:
+        """``--cuda`` 取值：从 ``svc.engines.yingmusic.device`` 提取 GPU 序号。"""
+        device = str(self._options().get("device") or "auto").strip().lower()
+        match = re.search(r"(?:cuda[:_]?)?(\d+)", device)
+        return match.group(1) if match else "0"
+
+    def _is_cpu_device(self) -> bool:
+        """配置显式要求 CPU（该引擎无 CPU 分支，probe 必须提前拒绝）。"""
+        return str(self._options().get("device") or "").strip().lower() == "cpu"
+
+    def _fp16_flag(self) -> str:
+        """``--fp16`` 取值：CUDA 引擎固定 true（``device=cpu`` 由 probe 直接判不可用）。"""
+        return "false" if self._is_cpu_device() else "true"
+
+    def _engine_placeholders(
+        self, data: dict[str, Any], template: list[str]
+    ) -> dict[str, Any]:
+        """按模板实际引用的引擎级占位符取值（未引用则不解析，避免多余失败）。"""
+        names = set(_iter_placeholders(template))
+        values: dict[str, Any] = {}
+        if "checkpoint" in names:
+            values["checkpoint"] = str(self._checkpoint_path(data))
+        if "config" in names:
+            values["config"] = str(self._config_path())
+        if "cuda" in names:
+            values["cuda"] = self._cuda_index()
+        if "fp16" in names:
+            values["fp16"] = self._fp16_flag()
+        return values
+
+    def _subprocess_env(self) -> dict[str, str]:
+        """辅助模型齐备时强制离线，避免推理阶段联网校验挂起（同 seedvc 口径）。
+
+        判据为四类辅助模型缓存全部存在；任一缺失则不加离线，让上游按「缺模型」
+        报错而不是被离线伪装成不可解释的本地缓存错误。
+        """
+        env = dict(os.environ)
+        checkpoints = self._engine_dir() / "checkpoints"
+        cached = (
+            checkpoints / "models--lj1995--VoiceConversionWebUI",
+            checkpoints / "models--funasr--campplus",
+            checkpoints / "hf_cache" / "models--nvidia--bigvgan_v2_44khz_128band_512x",
+            checkpoints / "hf_cache" / "models--openai--whisper-small",
+        )
+        if all(path.is_dir() for path in cached):
+            env["HF_HUB_OFFLINE"] = "1"
+            env["TRANSFORMERS_OFFLINE"] = "1"
+            env["HF_HUB_DISABLE_XET"] = "1"
+        return env
+
     async def infer(self, request: SvcRequest) -> SvcResult:
         """执行推理；超时映射 504，其余失败映射 502。"""
         readiness = await self.probe()
@@ -653,6 +756,7 @@ class YingMusicEngine:
             "transpose": request.transpose,
             "engine_params": dict(request.engine_params or {}),
         }
+        context.update(self._engine_placeholders(data, template))
         rendered = _render_template(template, context, engine_id=self.id)
         args = [str(python_path), str(entry), *rendered]
         timeout = self._timeout(request)
@@ -686,7 +790,16 @@ class YingMusicEngine:
                         f"推理完成但未在 {collect_dir} 找到新音频产物",
                         details={"engine": self.id, "collect_dir": str(collect_dir)},
                     )
-                _move_or_convert(collected, output_path)
+                try:
+                    _move_or_convert(collected, output_path)
+                except OSError as exc:
+                    _cleanup(output_path)
+                    logger.error("YingMusic-SVC 产物归一失败: %s", exc)
+                    raise SvcError(
+                        "SVC_INFER_FAILED",
+                        f"推理产物归一失败: {exc}",
+                        details={"engine": self.id, "collected": str(collected)},
+                    ) from exc
 
         if not output_path.is_file():
             _cleanup(output_path)
@@ -713,7 +826,9 @@ class YingMusicEngine:
     ) -> None:
         """启动推理子进程；超时映射 504、其余失败映射 502（含半成品清理）。"""
         try:
-            await _run_subprocess(args, cwd=cwd, timeout=timeout)
+            await _run_subprocess(
+                args, cwd=cwd, timeout=timeout, env=self._subprocess_env()
+            )
         except asyncio.TimeoutError as exc:
             _cleanup(output_path)
             raise SvcError(

@@ -62,21 +62,68 @@ export function drumPitchToPitchName(value: string): string {
   return 'C4'
 }
 
-/** 拍数 → VexFlow 时长（quarter=1）。非标准值取不超过它的最近标准时长 */
+/**
+ * 拍数 → 时值拆解（基础时值 + 附点个数）。
+ *
+ * 候选集为每个基础时值 × 附点 0/1/2（值 = base × 1、base × 1.5、base × 1.75），
+ * 取「不超过拍数」的最大者；因此 1.5 → `q` + 1 点、3 → `h` + 1 点、0.75 → `8` + 1 点。
+ * `duration` 已带 VexFlow 的附点后缀（`qd` / `hd` / `8d`），tick 由 VexFlow 按附点倍率计算。
+ */
+export interface DurationSpec {
+  /** VexFlow 时长串（含 `d` 附点后缀），如 `q`、`qd`、`hd` */
+  duration: string
+  /** 附点个数（0/1/2） */
+  dots: number
+}
+
+const DURATION_BASES: Array<[number, string]> = [
+  [4, 'w'],
+  [2, 'h'],
+  [1, 'q'],
+  [0.5, '8'],
+  [0.25, '16'],
+  [0.125, '32'],
+  [0.0625, '64'],
+]
+
+/** 附点倍率：0 点 = 1，1 点 = 1.5，2 点 = 1.75 */
+const DOT_RATIO = [1, 1.5, 1.75]
+
+export function durationSpec(beats: number): DurationSpec {
+  let best: DurationSpec = { duration: '64', dots: 0 }
+  let bestValue = Number.NEGATIVE_INFINITY
+  DURATION_BASES.forEach(([value, base]) => {
+    for (let dots = 0; dots <= 2; dots += 1) {
+      const target = value * DOT_RATIO[dots]
+      if (target <= beats + 1e-6 && target > bestValue) {
+        bestValue = target
+        best = { duration: `${base}${'d'.repeat(dots)}`, dots }
+      }
+    }
+  })
+  return best
+}
+
+/** 拍数 → VexFlow 时长（quarter=1，含附点）。非标准值取不超过它的最近标准/附点时长 */
 export function durationFromBeats(beats: number): string {
-  const presets: Array<[number, string]> = [
-    [4, 'w'],
-    [2, 'h'],
-    [1, 'q'],
-    [0.5, '8'],
-    [0.25, '16'],
-    [0.125, '32'],
-    [0.0625, '64'],
-  ]
-  for (const [value, duration] of presets) {
-    if (beats >= value - 1e-6) return duration
-  }
-  return '64'
+  return durationSpec(beats).duration
+}
+
+/**
+ * 按音级（线/间）增量移调，保留原升降号。
+ *
+ * 用于五线谱纵向拖动：以「原音符 y → 指针 y」的音级差换算，避免绝对 y 换算把
+ * `Bb4` 之类的变化音改成自然音（也避免抓取点偏移放大音高误差）。
+ */
+export function transposeDiatonic(pitch: string, steps: number): string | null {
+  const parsed = parsePitch(pitch)
+  if (!parsed || !Number.isFinite(steps) || steps === 0) return parsed ? pitch : null
+  const letterIndex = 'CDEFGAB'.indexOf(parsed.letter)
+  if (letterIndex < 0) return null
+  const diatonic = parsed.octave * 7 + letterIndex + Math.round(steps)
+  const octave = Math.floor(diatonic / 7)
+  const letter = 'CDEFGAB'[((diatonic % 7) + 7) % 7]
+  return `${letter}${parsed.accidental}${octave}`
 }
 
 export function beatsToSeconds(beats: number, bpm: number): number {

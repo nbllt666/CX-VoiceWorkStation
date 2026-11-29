@@ -6,6 +6,8 @@ import {
   triggerBlobDownload,
 } from '@/api/exports'
 import { ApiError } from '@/api/http'
+import { handleMockRequest } from '@/api/mock/handler'
+import type { CommandResult } from '@/api/types'
 
 /**
  * 二进制导出下载链路单测（P0-2 回归）。
@@ -56,6 +58,10 @@ let clickSpy: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
   installObjectUrlStubs()
+  createObjectURL.mockClear()
+  revokeObjectURL.mockClear()
+  // 真实网络路径的用例显式关闭 Mock（setup.ts 默认 VITE_MOCK=1）
+  vi.stubEnv('VITE_MOCK', '0')
   fetchMock = vi.fn(async () => fakeResponse())
   vi.stubGlobal('fetch', fetchMock)
   clickSpy = vi
@@ -207,5 +213,125 @@ describe('exportsApi.draft', () => {
     expect(url).toBe('/api/music/drafts/dr_9/export')
     expect(JSON.parse(String(init.body))).toEqual({ format: 'midi' })
     expect(lastAnchor().download).toBe('导出测试歌.mid')
+  })
+})
+
+/**
+ * 14#A-1：MP3 可用性必须按真实 `/api/settings/status` 形状推导。
+ *
+ * 后端 `workstation/api/protocol_status.py` 的 `/api/settings/status` **没有** `audio` 段，
+ * 真实判据是 `external_paths.ffmpeg_path.exists`（与 `exports.ffmpeg_available()` 同口径）。
+ * 旧实现只读 `status.audio.mp3` → 恒 false → MP3 导出按钮永不出现。
+ */
+describe('exportsApi.mp3Available（14#A-1）', () => {
+  it('真实端点形状：external_paths.ffmpeg_path.exists 决定可用', () => {
+    expect(
+      exportsApi.mp3Available({
+        external_paths: { ffmpeg_path: { path: 'tools/ffmpeg/bin/ffmpeg.exe', exists: true } },
+      }),
+    ).toBe(true)
+    expect(
+      exportsApi.mp3Available({
+        external_paths: { ffmpeg_path: { path: 'tools/ffmpeg/bin/ffmpeg.exe', exists: false } },
+      }),
+    ).toBe(false)
+  })
+
+  it('兼容早期/Mock 形状 audio.mp3 与数组形态 external_paths', () => {
+    expect(exportsApi.mp3Available({ audio: { mp3: true } })).toBe(true)
+    expect(exportsApi.mp3Available({ audio: { mp3: false } })).toBe(false)
+    expect(
+      exportsApi.mp3Available({
+        external_paths: [{ name: 'ffmpeg_path', path: 'tools/ffmpeg/bin/ffmpeg.exe', reachable: true }],
+      }),
+    ).toBe(true)
+    expect(
+      exportsApi.mp3Available({
+        external_paths: [{ key: 'ffmpeg_path', path: 'tools/ffmpeg/bin/ffmpeg.exe', exists: false }],
+      }),
+    ).toBe(false)
+  })
+
+  it('字段缺失/未知时按不可用处理，不误报可导出', () => {
+    expect(exportsApi.mp3Available(undefined)).toBe(false)
+    expect(exportsApi.mp3Available(null)).toBe(false)
+    expect(exportsApi.mp3Available({})).toBe(false)
+    expect(
+      exportsApi.mp3Available({ external_paths: { demucs_engine_dir: { exists: true } } }),
+    ).toBe(false)
+  })
+})
+
+/**
+ * Mock 模式（VITE_MOCK=1）的导出链路：没有真实后端，必须由 Mock 的二进制分支
+ * 产出同形 Blob，否则导出在 Mock/E2E 下必然 404（P0-2 残余）。
+ */
+describe('Mock 模式草稿导出（P0-2）', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_MOCK', '1')
+    fetchMock.mockClear()
+  })
+
+  async function seedDraft(title: string): Promise<string> {
+    const created = await handleMockRequest<CommandResult>('POST', '/api/music/drafts', {
+      score: { title, bpm: 120, melody: [{ pitch: 'C4', beats: 4, lyric: '' }], chords: [] },
+    })
+    expect(created.success).toBe(true)
+    return created.draft_id as string
+  }
+
+  /** jsdom 的 Blob 无 arrayBuffer()/text()：用 FileReader 读取 */
+  function readBlob(blob: Blob, as: 'text' | 'buffer'): Promise<string | ArrayBuffer> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result as string | ArrayBuffer)
+      reader.onerror = () => reject(reader.error)
+      if (as === 'text') reader.readAsText(blob)
+      else reader.readAsArrayBuffer(blob)
+    })
+  }
+
+  it('MIDI 导出返回 audio/midi Blob 并落盘（不再走真实网络）', async () => {
+    const draftId = await seedDraft('Mock 导出 MIDI')
+    const result = await exportsApi.draft(draftId, 'midi')
+
+    expect(result.status).toBe('success')
+    expect(result.filename).toBe(`draft-${draftId}.mid`)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    const blob = createObjectURL.mock.calls[0][0] as Blob
+    expect(blob.type).toBe('audio/midi')
+    expect(blob.size).toBeGreaterThan(0)
+    // 最小合法 SMF：以 MThd 魔数开头
+    const bytes = new Uint8Array((await readBlob(blob, 'buffer')) as ArrayBuffer)
+    expect(Array.from(bytes.slice(0, 4))).toEqual([0x4d, 0x54, 0x68, 0x64])
+    expect(lastAnchor().download).toBe(`draft-${draftId}.mid`)
+  })
+
+  it('MusicXML 导出返回 XML 内容与正确 Content-Type', async () => {
+    const draftId = await seedDraft('Mock 导出 XML')
+    const result = await exportsApi.draft(draftId, 'musicxml')
+
+    expect(result.filename).toBe(`draft-${draftId}.musicxml`)
+    const blob = createObjectURL.mock.calls[0][0] as Blob
+    expect(blob.type).toBe('application/vnd.recordare.musicxml+xml')
+    expect(String(await readBlob(blob, 'text'))).toContain('<score-partwise')
+  })
+
+  it('草稿不支持的 wav 导出按后端语义抛 400（含可读文案）', async () => {
+    const draftId = await seedDraft('Mock 导出 WAV')
+    await expect(exportsApi.draft(draftId, 'wav')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 400,
+      message: expect.stringContaining('草稿不含音频'),
+    })
+    expect(clickSpy).not.toHaveBeenCalled()
+  })
+
+  it('不存在的草稿导出抛 404', async () => {
+    await expect(exportsApi.draft('mock-draft-missing', 'midi')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 404,
+    })
   })
 })

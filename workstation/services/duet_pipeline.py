@@ -43,6 +43,7 @@ from workstation.config import get_settings
 from workstation.music.mixer import mix_tracks
 from workstation.services.svc import registry
 from workstation.services.svc.base import SvcRequest
+from workstation.services.svc.manifest import resolve_project_path
 from workstation.services.svc.registry import default_engine_id
 from workstation.services.vocal_analysis import analyze_pitch
 from workstation.services.vocal_separator import VocalSeparator
@@ -126,11 +127,19 @@ def _normalize_params(params: dict) -> dict:
     audio_path = str(params.get("audio_path") or "").strip()
     if not audio_path:
         raise ValueError("audio_path 必填（源音频路径，data/input 上传落盘点）")
-    # 说明：此处只做存在性/可读性兜底；**白名单（仅 data/input）在 API 入口
-    # api/duet.py 执行**（与 /api/cover/analyze 共用 security_utils.resolve_input_audio_path），
-    # service 层不承担 HTTP 边界语义；直接调用本函数的内部/测试代码不受白名单限制。
-    if not Path(audio_path).is_file():
-        raise ValueError(f"音频文件不存在: {audio_path}")
+    # 说明：此处只做存在性/可读性兜底；**白名单（仅 data/input）在入口执行**
+    # （REST：api/duet.py；工具面：tool_registry 的 cover(duet_submit)），两者都走
+    # security_utils.resolve_input_audio_path，service 层不承担 HTTP 边界语义。
+    # #19 残余收口：相对路径一律锚**项目根**解析（resolve_project_path），禁止依赖
+    # 进程 CWD——否则校验点（入口，绝对路径）与消费点（此处 is_file）不同源；
+    # 归一后的绝对路径写回 normalized，供后续阶段与任务详情使用。
+    try:
+        resolved_audio = resolve_project_path(audio_path).resolve()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ValueError(f"audio_path 非法（解析失败）: {audio_path}")
+    if not resolved_audio.is_file():
+        raise ValueError(f"音频文件不存在: {resolved_audio}")
+    audio_path = str(resolved_audio)
 
     model_a = str(params.get("model_a") or "").strip() or None
     model_b = str(params.get("model_b") or "").strip() or None

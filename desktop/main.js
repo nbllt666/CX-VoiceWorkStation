@@ -29,7 +29,14 @@ const { RotatingLogger } = require('./lib/logger');
 const { BackendManager, killProcessTreeSync } = require('./lib/backend');
 const { resolveInterpreter } = require('./lib/python');
 const { EngineInstaller } = require('./lib/installer');
-const { Updater, canonicalJson } = require('./lib/updater');
+const {
+  Updater,
+  canonicalJson,
+  recoverInterruptedApply,
+  resolveUpdaterConfigPath,
+  resolveUpdaterPublicKey,
+  summarizeRecovery,
+} = require('./lib/updater');
 const { UI_LOAD_MAX_RETRIES, planUiLoadRetry } = require('./lib/ui-load-retry');
 const diagnostics = require('./lib/diagnostics');
 
@@ -101,6 +108,19 @@ let userConfigPath = null;
 let dataRootState = null;
 /** 数据根不可写的抑制告警是否已写过（避免自动导航反复打日志）。 */
 let dataRootNavigateWarned = false;
+/** B-3：数据根不可写时的定时重探句柄（仅在不 ok 时注册，恢复后清除）。 */
+let dataRootRetryTimer = null;
+/** B-3：连续重探失败次数（用于抑制日志刷屏）。 */
+let dataRootProbeAttempts = 0;
+/** B-3：数据根重探间隔（毫秒）。 */
+const DATA_ROOT_RETRY_MS = 15000;
+/** #50：更新中断自愈摘要 `{recovered, action, reason}`，经 `getState().updateRecovery` 暴露。 */
+let updateRecovery = null;
+/** A：公钥最终来源（env / file / config / none），进 `getState().updater` 便于排查。 */
+let updaterPublicKeySource = 'none';
+// GN-004 F11：`available` 恒 true（Updater 总会构造），真正可用还需公钥；
+// 无公钥时状态页应提示「未配置更新公钥」而不是每次点都失败。
+let updaterReady = false;
 
 app.setName(APP_NAME);
 app.setAppUserModelId('com.cxo.voiceworkstation');
@@ -190,8 +210,12 @@ function applyPackagedDataPaths() {
  * 数据根可写性探针（P1 #65 第 4 点）：写临时文件再删除。
  * 失败时给出中文可操作提示，并抑制「自动导航到 /ui/」，让状态页/日志页可读该行；
  * 手动「打开工作站界面」仍可用，避免把应用卡死在空白窗口。
+ *
+ * @param {{logFailure?: boolean}} [options] logFailure=false 时失败只返回结果不打日志
+ *   （B-3 定时重探避免每 15s 刷一条同样的 ERROR，由调用方按次数决定）。
  */
-function verifyDataRootWritable() {
+function verifyDataRootWritable(options = {}) {
+  const logFailure = options.logFailure !== false;
   const dir = config.dataRoot;
   const probe = path.join(dir, `.write-probe-${process.pid}-${Date.now()}`);
   try {
@@ -205,17 +229,85 @@ function verifyDataRootWritable() {
     } catch (_error) {
       // 清理失败不影响判定
     }
-    logger.error(
-      `数据根不可写：${dir}（${error.message}）。请任选其一处理后重启：`
-        + '① 以有写权限的账户运行；② 为该目录授予当前用户写权限；'
-        + '③ 设置环境变量 CXO_VWS_DATA_ROOT 指向可写目录。'
-        + '在此之前歌曲/上传/工程数据将无法保存，已停留在启动状态页（可点「打开工作站界面」继续只读浏览）。',
-      'desktop',
-    );
+    if (logFailure) {
+      logger.error(
+        `数据根不可写：${dir}（${error.message}）。请任选其一处理后重启：`
+          + '① 以有写权限的账户运行；② 为该目录授予当前用户写权限；'
+          + '③ 设置环境变量 CXO_VWS_DATA_ROOT 指向可写目录。'
+          + '在此之前歌曲/上传/工程数据将无法保存，已停留在启动状态页（可点「打开工作站界面」继续只读浏览）。',
+        'desktop',
+      );
+    }
     return { ok: false, code: 'DATA_ROOT_UNWRITABLE', path: dir, reason: error.message };
   }
 }
 
+/** B-3：停止数据根定时重探。 */
+function clearDataRootRetry() {
+  if (!dataRootRetryTimer) return;
+  clearInterval(dataRootRetryTimer);
+  dataRootRetryTimer = null;
+}
+
+/**
+ * B-3：仅在不 ok 时注册 15s 定时重探；成功后由 `retryDataRootWritable()` 清除。
+ * `unref()` 保证定时器不会阻止进程退出。
+ */
+function ensureDataRootRetry() {
+  if (dataRootRetryTimer) return;
+  dataRootRetryTimer = setInterval(() => {
+    if (!dataRootState || dataRootState.ok) {
+      clearDataRootRetry();
+      return;
+    }
+    // GN-004 F12：恢复后只广播状态（状态页会启用「打开工作站界面」），
+    // 不再自动导航——避免用户正在读状态页/日志页或填首启向导时被强行切走。
+    if (retryDataRootWritable('定时重探').ok) {
+      logger.info('数据根已恢复可写；请点击状态页「打开工作站界面」继续', 'desktop');
+    }
+  }, DATA_ROOT_RETRY_MS);
+  if (dataRootRetryTimer && typeof dataRootRetryTimer.unref === 'function') {
+    dataRootRetryTimer.unref();
+  }
+}
+
+/**
+ * B-3：重探数据根可写性。启动时的一次性判定会把「瞬时不可写」误判为永久不可用，
+ * 导致 `navigateToUi()` 永久抑制自动导航；这里在用户动作/定时器触发时重新判定。
+ *
+ * 变 ok：清抑制标志、停定时器、广播一次状态并返回 ok（由调用方放行 openUi）。
+ * 仍不 ok：按次数降噪记 ERROR，保持抑制。
+ *
+ * @param {string} source 触发来源（中文，写入日志便于定位）
+ * @returns {{ok: boolean, path: string, code?: string, reason?: string}}
+ */
+function retryDataRootWritable(source) {
+  const next = verifyDataRootWritable({ logFailure: false });
+  dataRootState = next;
+  if (next.ok) {
+    dataRootProbeAttempts = 0;
+    dataRootNavigateWarned = false;
+    clearDataRootRetry();
+    logger.info(
+      `数据根已恢复可写（触发：${source}）：${next.path}；解除「停留在启动状态页」抑制，恢复自动导航`,
+      'desktop',
+    );
+    broadcastStatus({
+      ...(backend ? backend.snapshot() : {}),
+      dataRootState: { ...next },
+    });
+    return next;
+  }
+  dataRootProbeAttempts += 1;
+  if (dataRootProbeAttempts <= 2 || dataRootProbeAttempts % 20 === 0) {
+    logger.error(
+      `数据根仍不可写（触发：${source}，第 ${dataRootProbeAttempts} 次重探）：`
+        + `${next.path}（${next.reason}）；继续停留在启动状态页`,
+      'desktop',
+    );
+  }
+  return next;
+}
 
 function flagPath() {
   return path.join(desktopHome, 'setup-complete.json');
@@ -820,7 +912,7 @@ function registerIpc() {
     return { quitting: true };
   });
 
-  handleTrusted('bootstrap:open-dir', (_event, which) => {
+  handleTrusted('bootstrap:open-dir', async (_event, which) => {
     const targets = {
       data: config.dataRoot,
       engines: config.engineRoot,
@@ -828,11 +920,22 @@ function registerIpc() {
       logs: logger.dir,
     };
     const target = targets[which] || targets.data;
-    if (!target) return { ok: false, reason: '未知目录' };
+    if (!target) return { ok: false, code: 'UNKNOWN_DIR', reason: '未知目录' };
     try {
       fs.mkdirSync(target, { recursive: true });
     } catch (_error) {
-      // 目录可能不可创建
+      // 目录可能不可创建；真正的失败原因交给 shell.openPath 回报
+    }
+    try {
+      // N-11：Electron 的 shell.openPath 失败时返回错误字符串（成功返回空串），不抛异常。
+      const failure = await shell.openPath(target);
+      if (failure) {
+        logger.error(`打开目录失败：${target}（${failure}）`, 'desktop');
+        return { ok: false, code: 'OPEN_DIR_FAILED', reason: failure, path: target };
+      }
+    } catch (error) {
+      logger.error(`打开目录异常：${target}（${error.message}）`, 'desktop');
+      return { ok: false, code: 'OPEN_DIR_FAILED', reason: error.message, path: target };
     }
     return { ok: true, path: target };
   });
@@ -842,7 +945,24 @@ function registerIpc() {
     return { ok: true };
   });
 
-  handleTrusted('bootstrap:open-ui', () => openUi());
+  handleTrusted('bootstrap:open-ui', () => {
+    // B-3：启动期一次性判定的数据根状态可能是瞬时失败（杀毒/同步盘占用、权限刚授予）。
+    // 用户显式点「打开工作站界面」时重探一次：变 ok 即解除抑制并正常导航，仍不可写则把原因交回渲染层。
+    if (dataRootState && !dataRootState.ok) {
+      const probe = retryDataRootWritable('手动打开工作站界面');
+      if (!probe.ok) {
+        return {
+          ok: false,
+          code: probe.code || 'DATA_ROOT_UNWRITABLE',
+          reason: probe.reason,
+          path: probe.path,
+        };
+      }
+    }
+    return openUi();
+  });
+
+  handleTrusted('bootstrap:desktop-state', () => desktopState());
 
   handleTrusted('bootstrap:check-update', async () => {
     if (!updater) return { ok: false, code: 'UPDATER_UNAVAILABLE', reason: '更新器未初始化' };
@@ -903,6 +1023,36 @@ function registerIpc() {
   });
 }
 
+/**
+ * 桌面壳自身状态快照。同时供：
+ * - E2E `globalThis.__CX_DESKTOP__.getState()`；
+ * - 状态页 IPC `bootstrap:desktop-state`（渲染层据此判断是否显示更新按钮）。
+ *
+ * @returns {object}
+ */
+function desktopState() {
+  return {
+    ...(backend ? backend.snapshot() : { state: 'STARTING' }),
+    projectRoot,
+    desktopHome,
+    logFile: logger ? logger.filePath : null,
+    dataRoot: config ? config.dataRoot : null,
+    engineRoot: config ? config.engineRoot : null,
+    userConfigPath,
+    dataRootState: dataRootState ? { ...dataRootState } : null,
+    // #50：更新中断自愈摘要，便于用户/支持人员确认「上次更新是否被打断」。
+    updateRecovery: updateRecovery ? { ...updateRecovery } : null,
+    // A：状态页据此决定是否显示「检查更新 / 下载更新」。
+    updater: {
+      available: Boolean(updater),
+      ready: updaterReady,
+      channel: config && config.updater ? config.updater.channel : null,
+      publicKeySource: updaterPublicKeySource,
+    },
+    timing: { ...startupTiming },
+  };
+}
+
 async function bootstrap() {
   desktopHome = desktopHomeDir();
   fs.mkdirSync(desktopHome, { recursive: true });
@@ -931,6 +1081,8 @@ async function bootstrap() {
     );
   }
   dataRootState = verifyDataRootWritable();
+  // B-3：启动即不可写时注册 15s 定时重探，避免用户必须手动点「打开工作站界面」才能重试。
+  if (!dataRootState.ok) ensureDataRootRetry();
 
   instanceId = loadOrCreateInstanceId();
   backend = new BackendManager({
@@ -948,17 +1100,69 @@ async function bootstrap() {
     logger,
   });
 
+  // #50 / N-10 / A：更新器初始化与自愈。
+  // appDir 与 Updater 必须同源（打包态即 resources 的上级 = 安装目录）。
+  const appDir = path.dirname(process.resourcesPath || projectRoot);
+  // N-10：安装目录（Program Files）通常不可写，更新器读写用户配置一律落可写位置。
+  const updaterConfig = resolveUpdaterConfigPath({
+    userConfigPath,
+    userDataPath: app.getPath('userData'),
+    fallbackPath: path.join(projectRoot, 'config.json'),
+  });
+  if (updaterConfig.source === 'fallback') {
+    logger.error(
+      `警告：更新器未取到可写用户配置路径，回退到旧路径 ${updaterConfig.path}`
+        + '（安装目录可能不可写，更新时的配置迁移会失败）。请检查 %APPDATA% 权限。',
+      'updater',
+    );
+  }
+  // A：公钥注入顺序 env → 打包态 resources/update-pubkey.pem（存在才读）→ config。
+  const updaterKey = resolveUpdaterPublicKey({
+    envValue: process.env.CXO_VWS_UPDATER_PUBKEY,
+    keyFile: app.isPackaged && process.resourcesPath
+      ? path.join(process.resourcesPath, 'update-pubkey.pem')
+      : '',
+    configValue: config.updater.public_key,
+    warn: (message) => logger.error(`警告：${message}`, 'updater'),
+  });
+  updaterPublicKeySource = updaterKey.source;
+  updaterReady = Boolean(updaterKey.publicKey);
+  if (!updaterKey.publicKey) {
+    logger.error(
+      '警告：未配置更新公钥（CXO_VWS_UPDATER_PUBKEY / resources/update-pubkey.pem / config.updater.public_key 均为空），'
+        + '「检查更新」将因验签失败而不可用；不会注入任何占位公钥。',
+      'updater',
+    );
+  }
+
   updater = new Updater({
-    appDir: path.dirname(process.resourcesPath || projectRoot),
+    appDir,
     appVersion: app.getVersion(),
     channel: config.updater.channel,
     feedUrl: config.updater.feed_url,
-    publicKey: config.updater.public_key,
-    configPath: path.join(projectRoot, 'config.json'),
+    publicKey: updaterKey.publicKey,
+    configPath: updaterConfig.path,
     backupRoot: path.join(desktopHome, 'updates', 'backups'),
     preserve: isPortable() ? ['data'] : [],
     logger,
   });
+
+  // #50：崩溃自愈必须在 backend.start() 之前跑一次——上次更新的原子换目录若被断电/强杀打断，
+  // 此处把 mtime 最新的 `*.update-old-*` 恢复回 appDir 或清理 `*.update-new-*` 残留。
+  // 任何异常都在 recoverInterruptedApply 内被吞成 action='error'，不得阻断启动。
+  updateRecovery = summarizeRecovery(recoverInterruptedApply(appDir, { logger }));
+  if (updateRecovery.action === 'restored-old') {
+    logger.info('启动自愈：检测到上次更新中断，已恢复旧安装目录，启动继续', 'updater');
+  } else if (updateRecovery.action === 'cleaned') {
+    logger.info('启动自愈：已清理上次更新残留目录，启动继续', 'updater');
+  } else if (updateRecovery.action === 'error') {
+    logger.error(
+      `启动自愈失败（不阻断启动，继续以当前安装目录运行）：${updateRecovery.reason}`,
+      'updater',
+    );
+  } else {
+    logger.info('启动自愈：无中断更新残留（noop）', 'updater');
+  }
 
   backend.on('state', handleState);
   backend.on('navigable', handleNavigable);
@@ -973,17 +1177,7 @@ async function bootstrap() {
   createTray();
 
   globalThis.__CX_DESKTOP__ = {
-    getState: () => ({
-      ...backend.snapshot(),
-      projectRoot,
-      desktopHome,
-      logFile: logger.filePath,
-      dataRoot: config.dataRoot,
-      engineRoot: config.engineRoot,
-      userConfigPath,
-      dataRootState: dataRootState ? { ...dataRootState } : null,
-      timing: { ...startupTiming },
-    }),
+    getState: () => desktopState(),
     getConfig: () => ({ projectRoot, desktopHome, portRange: config.portRange }),
     stopBackend: () => backend.stop(),
   };

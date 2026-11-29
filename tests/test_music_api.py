@@ -336,6 +336,66 @@ class TestQueryAndDelete:
         assert resp.status_code == 404
 
     @pytest.mark.asyncio
+    async def test_task_list_returns_history_same_shape(self, music_client):
+        """14#A-2：GET /tasks 返回最近任务（倒序/上限/字段与详情同形状），刷新后可补拉历史。"""
+        client, _ = music_client
+
+        assert (await client.get("/api/music/tasks")).json() == {"tasks": []}
+
+        first = (await client.post("/api/music/synthesize", json={"score": _valid_score()})).json()[
+            "song_id"
+        ]
+        await _poll_task(client, first)
+        second = (
+            await client.post(
+                "/api/music/synthesize",
+                json={"score": _valid_score(title="第二首")},
+            )
+        ).json()["song_id"]
+        await _poll_task(client, second)
+
+        resp = await client.get("/api/music/tasks")
+        assert resp.status_code == 200
+        tasks = resp.json()["tasks"]
+        # created_at 为秒级时间戳，同秒任务顺序由存储层稳定排序决定 → 只断言行序单调不增
+        created = [t["created_at"] for t in tasks]
+        assert created == sorted(created, reverse=True)
+        assert {t["song_id"] for t in tasks} == {first, second}
+
+        summary = next(t for t in tasks if t["song_id"] == second)
+        detail = (await client.get(f"/api/music/tasks/{second}")).json()
+        # 列表字段为详情子集：同名字段同值（前端 TaskInfo 直接复用）
+        for key in (
+            "version",
+            "song_id",
+            "title",
+            "status",
+            "stage",
+            "progress",
+            "error",
+            "created_at",
+            "finished_at",
+            "audio_url",
+            "steps",
+        ):
+            assert summary[key] == detail[key], key
+        assert summary["status"] == "completed"
+        assert summary["audio_url"].endswith(f"/songs/{second}/final.wav")
+        # 详情独有的重型字段不进列表
+        assert "score" not in summary and "params" not in summary
+
+        # limit 截断（取倒序首条）
+        limited = (await client.get("/api/music/tasks?limit=1")).json()["tasks"]
+        assert [t["song_id"] for t in limited] == [tasks[0]["song_id"]]
+
+    @pytest.mark.asyncio
+    async def test_task_list_limit_validated(self, music_client):
+        """非法 limit（0 / 超出上限）→ 422，不静默截断。"""
+        client, _ = music_client
+        assert (await client.get("/api/music/tasks?limit=0")).status_code == 422
+        assert (await client.get("/api/music/tasks?limit=1000")).status_code == 422
+
+    @pytest.mark.asyncio
     async def test_songs_list_and_detail(self, music_client):
         """列表返回 metadata 摘要 + audio_url；详情返回完整 metadata"""
         client, _ = music_client

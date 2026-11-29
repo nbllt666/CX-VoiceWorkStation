@@ -1,15 +1,21 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://cxo.local/voiceworkstation/audio-project.schema.json",
-  "$comment": "audio-project.schema.json @version 1.0.0",
+  "$comment": "audio-project.schema.json @version 1.1.0",
   "title": "VoiceWorkStation 音频工程契约 v1",
   "description": "多轨音频剪辑工程：tracks（音频轨/乐谱轨）+ clips（素材片段）+ assets（素材登记）。所有对象禁止未知字段（additionalProperties=false）。",
-  "x-version": "1.0.0",
-  "x-changelog": "1.0.0 初版：project/track/clip/asset 四层对象；timeline 以秒为单位，start/trim_* 非负。",
+  "x-version": "1.1.0",
+  "x-changelog": "1.1.0（2026-11-29，MINOR 只增不改）：新增可选属性 revision（integer ≥1，default 1）作为乐观并发控制令牌——服务端每次成功写入 +1，PUT 应带 If-Match: \"<revision>\"，不匹配返回 412；旧工程文件缺该字段时服务端按 1 补齐。1.0.0 初版：project/track/clip/asset 四层对象；timeline 以秒为单位，start/trim_* 非负。",
   "type": "object",
   "required": ["id", "title", "sample_rate", "created_at", "updated_at", "tracks", "assets"],
   "additionalProperties": false,
   "properties": {
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "乐观并发控制令牌：服务端每次成功写入 +1；读取方据此发 If-Match，412 表示已被其他窗口修改。缺省视为 1（兼容 1.0.0 旧文件）"
+    },
     "id": {
       "type": "string",
       "minLength": 1,

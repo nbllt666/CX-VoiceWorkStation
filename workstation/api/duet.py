@@ -89,13 +89,19 @@ async def create_duet(request: DuetCreateRequest):
     """提交双人合唱任务（202 Accepted，任务异步执行）。"""
     if not separation_ready():
         raise HTTPException(status_code=503, detail=separation_unavailable_detail())
-    # 输入白名单：与 /api/cover/analyze 同源实现（data/input），越界不进入流水线
+    # 输入白名单：与 /api/cover/analyze 同源实现（data/input），越界不进入流水线。
+    # #19 残余收口：resolve 结果必须写回下传参数，否则「校验点」与「消费点」不同源
+    # （原先丢弃返回值，相对路径仍按进程 CWD 在下游二次解析）。
     try:
-        resolve_input_audio_path(request.audio_path, get_settings().audio_upload.input_dir)
+        resolved_audio = resolve_input_audio_path(
+            request.audio_path, get_settings().audio_upload.input_dir
+        )
     except UploadPathError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    params = request.normalized()
+    params["audio_path"] = str(resolved_audio)
     try:
-        task_id = await duet_pipeline.create_duet_task(request.normalized())
+        task_id = await duet_pipeline.create_duet_task(params)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"status": "accepted", "task_id": task_id}

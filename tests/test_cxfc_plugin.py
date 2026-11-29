@@ -39,6 +39,7 @@ if _PROJECT_DIR not in sys.path:
 
 from workstation.config import get_settings  # noqa: E402
 from workstation.main import create_app  # noqa: E402
+import workstation.services.song_pipeline as song_pipeline_service  # noqa: E402
 from workstation.services.song_pipeline import SongPipelineService  # noqa: E402
 import workstation.api.cxfc_plugin as cxfc_plugin  # noqa: E402
 import workstation.services.cxfc_registration as cxfc_registration  # noqa: E402
@@ -86,6 +87,9 @@ async def cxfc_client(tmp_path, monkeypatch):
 
     service = SongPipelineService(settings)
     monkeypatch.setattr(cxfc_plugin, "get_song_pipeline", lambda: service)
+    # 13#5：协议层（protocols/tool_registry）已改为直接从 services.song_pipeline 取单例，
+    # 不再经 api/cxfc_plugin 转发；两处同时打补丁才能保持本 fixture 的隔离语义。
+    monkeypatch.setattr(song_pipeline_service, "get_song_pipeline", lambda: service)
 
     app = create_app()
     transport = ASGITransport(app=app)
@@ -262,11 +266,12 @@ class TestCallValidateScore:
 
     @pytest.mark.asyncio
     async def test_missing_score_argument(self, cxfc_client):
-        """缺 score 参数 → success=false 且错误可读"""
+        """缺 score 参数 → success=false（入口 inputSchema 校验返回 TOOL_ARGS_INVALID）"""
         client, _ = cxfc_client
         body = await _call(client, "music_validate_score", {})
         assert body["success"] is False
-        assert "score" in body["error"]
+        assert body["error"]["code"] == "TOOL_ARGS_INVALID"
+        assert "score" in body["error"]["message"]
 
 
 # ---------------------------------------------------------------------------
@@ -320,7 +325,12 @@ class TestCallEditScore:
 
     @pytest.mark.asyncio
     async def test_unknown_command(self, cxfc_client):
-        """未知命令 → COMMAND_UNKNOWN（draft_id 按契约放 args 内，避免先被 draft_id 缺失拦截）"""
+        """未知命令 → 工具面入口 enum 校验拦截（TOOL_ARGS_INVALID）。
+
+        `command` 枚举来自冻结契约 command-protocol.schema.json，工具 inputSchema 已声明，
+        因此 ``/call`` 侧先由入口最小校验拦截；REST ``/drafts/{id}/commands`` 直连
+        draft_registry 时仍返回契约错误码 COMMAND_UNKNOWN（见 tests/test_draft_registry.py）。
+        """
         client, _ = cxfc_client
         body = await _call(client, "music_edit_score", {
             "command": "sing_loudly",
@@ -328,8 +338,9 @@ class TestCallEditScore:
         })
         assert body["success"] is False
         error = body["error"]
-        assert error["code"] == "COMMAND_UNKNOWN"
-        assert "sing_loudly" in error["message"]
+        assert error["code"] == "TOOL_ARGS_INVALID"
+        assert "command" in error["message"]
+        assert error["details"]["errors"][0]["validator"] == "enum"
 
     @pytest.mark.asyncio
     async def test_full_edit_flow_add_note_and_validate(self, cxfc_client):
@@ -478,7 +489,8 @@ class TestCallQueryAndUnknown:
         client, _ = cxfc_client
         body = await _call(client, "music_get_task", {})
         assert body["success"] is False
-        assert "task_id" in body["error"]
+        assert body["error"]["code"] == "TOOL_ARGS_INVALID"
+        assert "task_id" in body["error"]["message"]
 
     @pytest.mark.asyncio
     async def test_list_songs_empty(self, cxfc_client):

@@ -23,6 +23,7 @@ import copy
 import json
 import os
 from datetime import datetime, timedelta
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -1122,6 +1123,99 @@ class TestDeleteDraftPathTraversal:
         assert dr.delete_draft(did) is True
         assert not os.path.exists(draft_dir)
         assert did not in dr._REGISTRY
+
+
+# ---------------------------------------------------------------------------
+# 回归：N-3 草稿读路径穿越（read/load/meta 与删除路径同口径）
+# ---------------------------------------------------------------------------
+
+
+def _snapshot_tree(root) -> dict:
+    """目录树快照（相对路径 → (大小, mtime_ns)），用于断言"未触盘"。"""
+    items = {}
+    for path in sorted(root.rglob("*")):
+        stat = path.stat()
+        items[str(path.relative_to(root))] = (stat.st_size, stat.st_mtime_ns)
+    return items
+
+
+class TestReadDraftPathTraversal:
+    @pytest.mark.parametrize(
+        "bad_id",
+        [
+            "../x",
+            "..\\x",
+            "C:\\x",
+            "",
+            "A" * 32,  # 大写 hex（uuid4().hex 恒小写）
+            "a" * 31,  # 位数不足
+            "a" * 33,  # 位数超出
+            "__ABS__",  # 绝对路径（盘符真实存在的形态）
+        ],
+    )
+    def test_invalid_ids_never_yield_path_or_read(self, bad_id, tmp_path, monkeypatch):
+        """非法 draft_id：path 构造函数返回 None，读路径表现为"草稿不存在"且不触盘。"""
+        drafts_root = tmp_path / "drafts"
+        drafts_root.mkdir()
+        # 越界目标：drafts 根的兄弟目录（"../x" / "..\\x" 解析到此）
+        secret = tmp_path / "x"
+        secret.mkdir()
+        (secret / "draft.json").write_text(
+            json.dumps({"draft_id": "x", "score": {}, "version": 9,
+                        "updated_at": "2026-01-01T00:00:00+08:00"}),
+            encoding="utf-8",
+        )
+        (secret / "meta.json").write_text(json.dumps({"placeholder": True}), encoding="utf-8")
+        # 绝对路径形态目标
+        abs_secret = tmp_path / "abs_secret"
+        abs_secret.mkdir()
+        (abs_secret / "draft.json").write_text(
+            json.dumps({"draft_id": "abs", "score": {}, "version": 9,
+                        "updated_at": "2026-01-01T00:00:00+08:00"}),
+            encoding="utf-8",
+        )
+        (abs_secret / "meta.json").write_text(json.dumps({"placeholder": True}), encoding="utf-8")
+
+        monkeypatch.setattr(dr, "_drafts_dir_abs", lambda: str(drafts_root))
+        draft_id = str(abs_secret) if bad_id == "__ABS__" else bad_id
+        before = _snapshot_tree(tmp_path)
+
+        # ① 不产生任何越界路径
+        assert dr._draft_file_path(draft_id) is None
+        assert dr._draft_meta_path(draft_id) is None
+        # ② 读面语义 = 草稿不存在（不是 500）
+        assert dr.load_draft(draft_id) is None
+        assert dr._read_placeholder_meta(draft_id) is None
+        dr._write_placeholder_meta(draft_id, True)
+        result = dr.get_draft(draft_id)
+        assert result["success"] is False
+        assert result["error"]["code"] == "DRAFT_NOT_FOUND"
+        # 删除路径（既有 P0-3 口径）同样不越界
+        assert dr.delete_draft(draft_id) is False
+        # ③ 全程未触盘：目录树（含兄弟目录与绝对路径目标）零变化
+        assert _snapshot_tree(tmp_path) == before
+        assert drafts_root.is_dir()
+
+    def test_valid_id_read_path_unchanged(self):
+        """合法 uuid：path 构造 / load_draft / meta 读写行为与收紧前一致"""
+        did = _create(_seed_score())
+        draft_path = dr._draft_file_path(did)
+        meta_path = dr._draft_meta_path(did)
+        assert isinstance(draft_path, str) and os.path.isfile(draft_path)
+        assert isinstance(meta_path, str) and os.path.isfile(meta_path)
+        assert json.loads(
+            Path(meta_path).read_text(encoding="utf-8")
+        ) == {"placeholder": False}
+
+        dr._REGISTRY.clear()
+        state = dr.load_draft(did)
+        assert state is not None
+        assert state["draft_id"] == did
+        assert dr._REGISTRY[did]["version"] == 0
+        assert dr._read_placeholder_meta(did) is False
+        got = dr.get_draft(did)
+        assert got["success"] is True
+        assert got["version"] == 0
 
 
 # ---------------------------------------------------------------------------

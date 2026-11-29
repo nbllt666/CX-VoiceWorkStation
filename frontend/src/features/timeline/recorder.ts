@@ -20,7 +20,12 @@ export interface RecorderDeps {
   mediaDevices?: Pick<MediaDevices, 'getUserMedia'> | null
   recorderCtor?: typeof MediaRecorder | null
   now?: () => number
+  /** 停止录音的兜底超时（毫秒）：onstop/onerror 都不触发时也要结算，避免永久挂起 */
+  stopTimeoutMs?: number
 }
+
+/** `stop()` 默认兜底超时：超过后按「已采集数据可用」结算，不再等待 onstop */
+export const DEFAULT_STOP_TIMEOUT_MS = 8000
 
 const FALLBACK_MESSAGES: Record<RecorderFallbackReason, string> = {
   unsupported: '当前环境不支持录音（MediaRecorder 不可用），请改用手动上传音频文件',
@@ -48,6 +53,7 @@ interface ResolvedRecorderDeps {
   mediaDevices: Pick<MediaDevices, 'getUserMedia'> | null
   recorderCtor: typeof MediaRecorder | null
   now: () => number
+  stopTimeoutMs: number
 }
 
 function resolveDeps(deps: RecorderDeps): ResolvedRecorderDeps {
@@ -64,7 +70,11 @@ function resolveDeps(deps: RecorderDeps): ResolvedRecorderDeps {
         ? navigator.mediaDevices ?? null
         : null
   const now = deps.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()))
-  return { mediaDevices, recorderCtor, now }
+  const stopTimeoutMs =
+    deps.stopTimeoutMs !== undefined && deps.stopTimeoutMs > 0
+      ? deps.stopTimeoutMs
+      : DEFAULT_STOP_TIMEOUT_MS
+  return { mediaDevices, recorderCtor, now, stopTimeoutMs }
 }
 
 export function isRecorderSupported(deps: RecorderDeps = {}): boolean {
@@ -145,31 +155,68 @@ export class RecorderSession {
     this.recorder.start()
   }
 
+  /**
+   * 停止录音并返回可上传文件。
+   *
+   * 结算四路兜底（任一先到即结算，幂等）：`onstop` / `onerror` / 同步 `stop()` 抛错 / 超时。
+   * 即使走到 onerror 或超时，只要已采集到数据就仍返回录音（不丢已录内容）；
+   * 完全为空才降级为 `empty-record`。任何分支都会释放音轨并把会话置为可重试终态。
+   */
   async stop(): Promise<RecordedTake | RecorderFallback> {
     const recorder = this.recorder
     if (!recorder || this.finished) return recorderFallback('empty-record')
     this.finished = true
     const duration = Math.max(0, (this.deps.now() - this.startedAt) / 1000)
 
-    const stopped = new Promise<void>((resolve, reject) => {
-      recorder.onstop = () => resolve()
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const settled = new Promise<unknown>((resolve) => {
+      let done = false
+      const settle = (reason?: unknown) => {
+        if (done) return
+        done = true
+        if (timer) {
+          clearTimeout(timer)
+          timer = null
+        }
+        resolve(reason)
+      }
+      recorder.onstop = () => settle(undefined)
+      recorder.onerror = (event?: Event) => {
+        const failure =
+          (event as ErrorEvent | undefined)?.error ??
+          new Error('录音编码失败（onerror）')
+        settle(failure)
+      }
+      timer = setTimeout(
+        () => settle(new Error(`停止录音超时（>${this.deps.stopTimeoutMs}ms）`)),
+        this.deps.stopTimeoutMs,
+      )
       try {
         recorder.stop()
       } catch (error) {
-        reject(error)
+        settle(error)
       }
     })
 
-    try {
-      await stopped
-    } catch (error) {
-      this.releaseTracks()
-      return recorderFallback('start-failed', error instanceof Error ? error.message : undefined)
+    const failure = await settled
+    if (timer) {
+      clearTimeout(timer)
+      timer = null
     }
-
+    this.recorder = null
     this.releaseTracks()
+
     const blob = new Blob(this.chunks, { type: this.mimeType })
-    if (blob.size === 0) return recorderFallback('empty-record')
+    if (blob.size === 0) {
+      if (failure) {
+        return recorderFallback(
+          'start-failed',
+          failure instanceof Error ? failure.message : undefined,
+        )
+      }
+      return recorderFallback('empty-record')
+    }
+    // 已采集到数据：onerror/超时也返回录音（时长按已知时间估算）
     return buildRecordedTake(blob, this.mimeType, duration)
   }
 

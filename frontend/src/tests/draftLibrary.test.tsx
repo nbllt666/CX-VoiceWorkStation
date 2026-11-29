@@ -46,7 +46,7 @@ describe('DraftLibrary', () => {
     expect(screen.getByText('当前')).toBeInTheDocument()
   })
 
-  it('刷新 / 新建 / 载入 / 删除交互', () => {
+  it('刷新 / 新建 / 载入交互', () => {
     const h = renderLibrary()
     fireEvent.click(screen.getByRole('button', { name: '刷新' }))
     expect(h.onRefresh).toHaveBeenCalled()
@@ -54,8 +54,24 @@ describe('DraftLibrary', () => {
     expect(h.onCreate).toHaveBeenCalled()
     fireEvent.click(screen.getAllByRole('button', { name: '载入' })[1])
     expect(h.onLoad).toHaveBeenCalledWith('d2')
+  })
+
+  it('删除草稿需二次确认，确认后才发删除（#33）', () => {
+    const h = renderLibrary()
     fireEvent.click(screen.getAllByRole('button', { name: '删除草稿' })[0])
+    // 一次点击不再直接删除
+    expect(h.onDelete).not.toHaveBeenCalled()
+    expect(screen.getByTestId('draft-delete-confirm-text')).toHaveTextContent('删除草稿「星夜」？')
+
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(h.onDelete).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('draft-delete-confirm-text')).toBeNull()
+
+    fireEvent.click(screen.getAllByRole('button', { name: '删除草稿' })[0])
+    fireEvent.click(screen.getByTestId('draft-delete-confirm'))
     expect(h.onDelete).toHaveBeenCalledWith('d1')
+    // 确认后收起确认态
+    expect(screen.queryByTestId('draft-delete-confirm-text')).toBeNull()
   })
 
   it('MusicXML 文件选择触发导入', () => {

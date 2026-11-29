@@ -51,13 +51,12 @@ echo [错误] 未找到任何 Python 解释器。请安装 CPython 3.13（见 ve
 goto :fail
 
 :check_python
-"%PYEXE%" -c "import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 13) else 1)" > nul 2>&1
-if errorlevel 1 (
-    echo [错误] 解释器版本不是 3.13，vendor\wheelhouse 内的 cp313 wheel 无法安装。
-    "%PYEXE%" --version
-    goto :fail
-)
-echo [信息] Python 版本校验通过（3.13 系列）
+REM 12#P1-4 口径统一：离线包以 vendor\python-3.13 为基线（wheelhouse 为 cp313），
+REM 断言统一为「主版本 3 且次版本不低于 13」；源码安装的口径是 pyproject.toml 的
+REM 3.10 及以上，两者差异已在 README「离线安装」段落写明，脚本内不再硬绑 3.13 等值判断。
+call :assert_python "%PYEXE%" "所选解释器"
+if errorlevel 1 goto :fail
+echo [信息] Python 版本校验通过（主版本 3，次版本不低于 13）
 
 REM ---------- 2. 安装前介质自检（先验后装：校验不过就绝不写运行时） ----------
 :verify_media
@@ -85,6 +84,13 @@ if exist "%ROOT%vendor\python-3.13\python.exe" (
 
 if exist "%ROOT%.venv\Scripts\python.exe" (
     echo [信息] .venv 已存在，跳过创建
+    REM 12#P1-3：复用分支此前只要文件存在就放行，这里补上与基础解释器同一套版本断言，
+    REM 避免版本不符时到 pip 阶段才以「缺 cp313 wheel」的形式暴露。
+    call :assert_python "%ROOT%.venv\Scripts\python.exe" "既有 .venv"
+    if errorlevel 1 (
+        echo [提示] 若确认需要重建：rmdir /s /q "%ROOT%.venv" 后重跑本脚本。
+        goto :fail
+    )
     set "PYRUN=%ROOT%.venv\Scripts\python.exe"
     goto :install_python
 )
@@ -143,3 +149,23 @@ if /i "%~1"=="--no-pause" exit /b %RC%
 echo.
 pause
 exit /b %RC%
+
+REM ---------- 子过程：解释器版本断言（12#P1-3 / 12#P1-4 共用同一口径） ----------
+REM 入参：%~1 = python.exe 路径；%~2 = 角色描述（用于提示语）。
+REM 通过返回 0，不通过打印可读中文原因与当前版本并返回 1（由调用方 goto :fail）。
+:assert_python
+"%~1" -c "import sys; raise SystemExit(0 if (sys.version_info[0] == 3 and sys.version_info[1] >= 13) else 1)" > nul 2>&1
+if errorlevel 1 goto :assert_python_fail
+REM 3.14+ 能通过上面的断言，但 wheelhouse 只有 cp313；给出可读预警，不伪造通过也不直接中断。
+"%~1" -c "import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 13) else 1)" > nul 2>&1
+if errorlevel 1 (
+    echo [警告] %~2 不是 3.13 系列：vendor\wheelhouse 仅含 cp313 wheel，依赖安装可能失败。
+    echo [提示] 离线安装请使用 vendor\python-3.13；其他 3.x 版本仅适用于联网源码安装。
+)
+exit /b 0
+
+:assert_python_fail
+echo [错误] %~2 的 Python 版本不满足离线安装要求（需主版本 3 且次版本不低于 13）：
+"%~1" --version
+echo [提示] 离线包固定 CPython 3.13（vendor\python-3.13）；源码安装支持 3.10 及以上（见 pyproject.toml / README）。
+exit /b 1

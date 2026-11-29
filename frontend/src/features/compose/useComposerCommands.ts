@@ -42,23 +42,46 @@ export function useComposerCommands(): ComposerCommandApi {
     (calls: CommandCall[]): Promise<CommandResult | null> => {
       pendingRef.current += 1
       setBusy(true)
+      // 入队同步时刻快照目标草稿：队列是模块级串行队列，执行时用户可能已切换草稿，
+      // 旧命令必须继续打到原草稿外的新草稿则一律丢弃（否则会误改/越界）。
+      const targetDraftId = useComposerStore.getState().draftId
 
       const task = async (): Promise<CommandResult | null> => {
-        const draftId = useComposerStore.getState().draftId
-        if (!draftId) {
+        if (!targetDraftId) {
           const message = t('compose.noDraftForEdit')
           setError(message)
           setStoreError(message)
           notify('warning', t('compose.commandFailed'), message)
           return null
         }
+        // 排队期间草稿已切换 → 丢弃并提示（不再打到新草稿）
+        if (useComposerStore.getState().draftId !== targetDraftId) {
+          const message = t('compose.staleIgnored')
+          setError(message)
+          notify('warning', t('compose.staleIgnored'), `${targetDraftId} → ${useComposerStore.getState().draftId ?? ''}`)
+          return null
+        }
         let last: CommandResult | null = null
         for (const call of calls) {
           const expectedVersion = useComposerStore.getState().version
           try {
-            const result = await draftsApi.execute(draftId, call.command, call.args, {
+            const result = await draftsApi.execute(targetDraftId, call.command, call.args, {
               version: expectedVersion,
             })
+            // 响应落地前双重复核：响应归属的草稿与发起时的草稿都必须仍是当前草稿
+            if (
+              (result.draft_id && result.draft_id !== targetDraftId) ||
+              useComposerStore.getState().draftId !== targetDraftId
+            ) {
+              const message = t('compose.staleIgnored')
+              setError(message)
+              notify(
+                'warning',
+                t('compose.staleIgnored'),
+                `${targetDraftId} → ${result.draft_id ?? useComposerStore.getState().draftId ?? ''}`,
+              )
+              return result
+            }
             if (!result.success) {
               applyCommandResult(result)
               if (result.error?.code === 'CONFLICT') setConflict(true)

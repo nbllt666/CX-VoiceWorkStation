@@ -8,9 +8,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 DEFAULT_ENGINE = "sovits_svc"
+
+# 项目根（workstation/services/svc/base.py → 上三级），仅用于配置缺失时的兜底锚点
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+# 输入音频路径非法（越界 / 不存在 / 非法字符）；不登记进 ERROR_STATUS_CODES
+# （该映射表为 spec §9.2 冻结值），由 helper 显式带 status_code=400。
+AUDIO_PATH_INVALID_CODE = "SVC_AUDIO_PATH_INVALID"
 
 ENGINE_IDS: tuple[str, ...] = ("sovits_svc", "seedvc", "yingmusic")
 
@@ -116,6 +124,107 @@ class SvcError(Exception):
     def to_dict(self) -> dict[str, Any]:
         """转为错误响应字典（API 层可直接使用）。"""
         return {"code": self.code, "message": self.message, "details": dict(self.details)}
+
+
+def allowed_audio_root(settings: Any | None = None) -> str:
+    """返回输入音频白名单根（数据根 ``data/``），供 API/工具层注入 ``SvcRequest``。
+
+    为什么取数据根而不是 ``data/input``：SVC 推理的合法输入同时来自
+    ``data/input``（上传落盘点）、``data/music/songs``（歌曲流水线产物）与
+    ``data/voice_refs``（音色卡参考音频），三者同属 ``data/``。与
+    ``services/svc/seedvc.py`` 的 ``_allowed_audio_roots()`` 三根同源，
+    也与 ``song_pipeline`` / ``duet_pipeline`` / ``voice_refs/abtest`` 的既有
+    注入先例一致（单根适配器只能收一个根，故取公共祖先）。
+
+    派生顺序（不跨越模块下划线私有函数）：
+    1. ``settings.audio_upload.input_dir`` 的父目录——上传落盘点的父即数据根，
+       且测试替换 input_dir 时白名单根随之隔离；
+    2. 回退 ``settings.svc.data_root``；
+    3. 再回退项目根下 ``data/``。
+
+    Args:
+        settings: 可选配置对象（缺省读取 ``get_settings()``）。
+
+    Returns:
+        resolve 后的绝对路径字符串。
+    """
+    if settings is None:
+        from workstation.config import get_settings
+
+        settings = get_settings()
+
+    input_dir = str(getattr(getattr(settings, "audio_upload", None), "input_dir", "") or "").strip()
+    if input_dir:
+        return str(Path(input_dir).resolve().parent)
+
+    data_root = str(getattr(getattr(settings, "svc", None), "data_root", "") or "").strip()
+    if data_root:
+        return str(Path(data_root).resolve())
+
+    return str((_PROJECT_ROOT / "data").resolve())
+
+
+def resolve_allowed_audio_path(
+    audio_path: str | None,
+    *,
+    root: str | None = None,
+    field: str = "audio_path",
+    settings: Any | None = None,
+) -> Path:
+    """fail-closed 校验输入音频路径：resolve 后必须落在白名单根内且文件已存在。
+
+    相对路径锚**项目根**解析（复用 ``services/svc/manifest.resolve_project_path``），
+    与 ``seedvc`` / ``yingmusic`` 适配器同口径，不锚定进程 CWD。
+
+    Args:
+        audio_path: 用户/工具提供的音频路径（相对或绝对）。
+        root: 白名单根（缺省 ``allowed_audio_root(settings)``）。
+        field: 报错时回显的字段名（``audio_path`` / ``reference_audio_path``）。
+        settings: 可选配置对象。
+
+    Returns:
+        resolve 后的绝对路径。
+
+    Raises:
+        SvcError: 空路径 / 解析失败 / 越出白名单根 / 白名单内文件不存在
+            （错误码 ``SVC_AUDIO_PATH_INVALID``，HTTP 400）。
+    """
+    from workstation.services.svc.manifest import resolve_project_path
+
+    root_path = Path(root or allowed_audio_root(settings)).resolve()
+    raw = str(audio_path or "").strip()
+    if not raw:
+        raise SvcError(
+            AUDIO_PATH_INVALID_CODE,
+            f"{field} 不能为空",
+            status_code=400,
+            details={"field": field},
+        )
+    try:
+        resolved = resolve_project_path(raw).resolve()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise SvcError(
+            AUDIO_PATH_INVALID_CODE,
+            f"非法 {field}: {raw}（解析失败）",
+            status_code=400,
+            details={"field": field},
+        ) from exc
+    if not resolved.is_relative_to(root_path):
+        # 只回显用户输入与白名单根名，不展开服务端目录结构
+        raise SvcError(
+            AUDIO_PATH_INVALID_CODE,
+            f"{field} 不在白名单目录内（仅允许 {root_path.name}/ 下的音频）: {raw}",
+            status_code=400,
+            details={"field": field, "allowed_root": str(root_path)},
+        )
+    if not resolved.is_file():
+        raise SvcError(
+            AUDIO_PATH_INVALID_CODE,
+            f"{field} 文件不存在（白名单目录内）: {resolved.name}",
+            status_code=400,
+            details={"field": field},
+        )
+    return resolved
 
 
 @runtime_checkable

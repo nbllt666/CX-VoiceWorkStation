@@ -168,3 +168,90 @@ describe('buildRecordedTake', () => {
     expect(take.file.size).toBe(blob.size)
   })
 })
+
+/** stop() 既不回调 onstop 也不回调 onerror（模拟设备被拔出） */
+class SilentStopRecorder extends FakeMediaRecorder {
+  constructor(_stream: unknown, options?: { mimeType?: string }) {
+    super(_stream, options)
+  }
+
+  stop(): void {
+    this.state = 'inactive'
+  }
+}
+
+/** stop() 只上报 onerror，不回调 onstop，但已有数据分片 */
+class ErrorOnlyRecorder extends FakeMediaRecorder {
+  stop(): void {
+    this.state = 'inactive'
+    this.ondataavailable?.({
+      data: new Blob(['voice'], { type: 'audio/webm' }),
+    } as BlobEvent)
+    this.onerror?.()
+  }
+}
+
+describe('#43 停止录音的四路兜底结算', () => {
+  it('onstop 不触发时按超时结算，并保留已采集数据', async () => {
+    const session = new RecorderSession({
+      recorderCtor: SilentStopRecorder as unknown as typeof MediaRecorder,
+      mediaDevices: fakeDevices(),
+      stopTimeoutMs: 20,
+    })
+    await session.start()
+
+    // 手动塞入一片数据，模拟超时前已采集到内容
+    const recorder = (session as unknown as { recorder: { ondataavailable?: (event: BlobEvent) => void } })
+      .recorder
+    recorder.ondataavailable?.({ data: new Blob(['voice'], { type: 'audio/webm' }) } as BlobEvent)
+
+    const take = await session.stop()
+    expect(isRecorderFallback(take)).toBe(false)
+    if (isRecorderFallback(take)) throw new Error('expected take')
+    expect(take.blob.size).toBeGreaterThan(0)
+  })
+
+  it('超时且无数据时降级为可读错误，且不会永久挂起', async () => {
+    const session = new RecorderSession({
+      recorderCtor: SilentStopRecorder as unknown as typeof MediaRecorder,
+      mediaDevices: fakeDevices(),
+      stopTimeoutMs: 20,
+    })
+    await session.start()
+
+    const started = Date.now()
+    const result = await session.stop()
+    expect(Date.now() - started).toBeLessThan(2000)
+    expect(isRecorderFallback(result)).toBe(true)
+    if (!isRecorderFallback(result)) throw new Error('expected fallback')
+    expect(result.reason).toBe('start-failed')
+    expect(result.message).toContain('超时')
+  })
+
+  it('onerror 时不丢已采集数据', async () => {
+    const session = new RecorderSession({
+      recorderCtor: ErrorOnlyRecorder as unknown as typeof MediaRecorder,
+      mediaDevices: fakeDevices(),
+      stopTimeoutMs: 1000,
+    })
+    await session.start()
+
+    const take = await session.stop()
+    expect(isRecorderFallback(take)).toBe(false)
+    if (isRecorderFallback(take)) throw new Error('expected take')
+    expect(take.blob.size).toBeGreaterThan(0)
+  })
+
+  it('结算后会话回到终态：可重试且不重复出片', async () => {
+    const session = new RecorderSession({
+      recorderCtor: SilentStopRecorder as unknown as typeof MediaRecorder,
+      mediaDevices: fakeDevices(),
+      stopTimeoutMs: 20,
+    })
+    await session.start()
+    await session.stop()
+    expect(session.recording).toBe(false)
+    const second = await session.stop()
+    expect(isRecorderFallback(second)).toBe(true)
+  })
+})

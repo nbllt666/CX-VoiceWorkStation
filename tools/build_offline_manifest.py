@@ -18,7 +18,11 @@
 用法：
     .venv\\Scripts\\python.exe tools\\build_offline_manifest.py [--all]
     .venv\\Scripts\\python.exe tools\\build_offline_manifest.py --build-info
-退出码 0 = 生成成功。
+    .venv\\Scripts\\python.exe tools\\build_offline_manifest.py --check
+`--check` 为只读模式：不写任何文件，仅校验三份清单（wheel 锁 / MANIFEST /
+checksums）是否与当前工作树一致，过期或缺失即非 0 退出——用于提交前强制拦截
+「改了源码忘重建清单」。
+退出码 0 = 生成成功 / 校验一致。
 """
 from __future__ import annotations
 
@@ -50,6 +54,9 @@ MANIFEST_TREES = [
     "desktop/renderer",
     "desktop/scripts",
     "frontend/src",
+    "frontend/e2e",
+    "tests",
+    "tools",
     "vendor",
     "frontend/dist",
 ]
@@ -59,8 +66,19 @@ MANIFEST_FILES = [
     "requirements.txt",
     "pyproject.toml",
     "config.default.json",
+    "Dockerfile",
+    ".dockerignore",
     "frontend/package.json",
     "frontend/package-lock.json",
+    # 桌面壳根文件（GN-004 F3：此前只覆盖 lib/renderer/scripts，main.js 被篡改
+    # 不会触发任何门禁，而 P0-47/48/50 的安全边界正落在 main.js / preload.js）
+    "desktop/main.js",
+    "desktop/preload.js",
+    "desktop/package.json",
+    "desktop/package-lock.json",
+    "desktop/electron-builder.yml",
+    "desktop/playwright.config.ts",
+    "desktop/README.md",
     "tools/build_offline_manifest.py",
     "tools/verify_offline.py",
     "tools/check_reproducible_build.py",
@@ -97,7 +115,15 @@ SKIP_DIR_NAMES = {
 # - data/：用户数据区（草稿/曲库/上传），随使用变化，不属交付介质
 # - vendor/engine-cache：引擎克隆探针缓存（约 1.7 GB），属开发期物料（P2-2 另案）
 # - vendor/npm-cache/_logs：npm 运行日志
-SKIP_TREE_PREFIXES = ("data/", "vendor/engine-cache", "vendor/npm-cache/_logs")
+SKIP_TREE_PREFIXES = (
+    "data/",
+    "vendor/engine-cache",
+    "vendor/npm-cache/_logs",
+    # tools/ffmpeg*：开发期下载的 ffmpeg 可执行文件与解包临时目录（可由
+    # tools/setup_separation.py 重建），不属交付介质
+    "tools/ffmpeg",
+    "tools/ffmpeg-tmp",
+)
 SKIP_EXACT = {
     MANIFEST_NAME,
     CHECKSUMS_NAME,
@@ -180,13 +206,19 @@ def collect(trees: list[str], extra_files: list[str]) -> list[tuple[str, Path]]:
     return sorted(items, key=lambda item: item[0])
 
 
+def manifest_text(items: list[tuple[str, Path]]) -> str:
+    """构造 `<sha256>  <relpath>` 清单文本（LF，末尾单换行）。"""
+    lines = [f"{sha256_file(path)}  {rel}" for rel, path in items]
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
 def write_manifest(rel_name: str, items: list[tuple[str, Path]]) -> int:
     """写入 `<sha256>  <relpath>` 清单（LF、UTF-8 无 BOM），返回条目数。"""
-    lines = [f"{sha256_file(path)}  {rel}" for rel, path in items]
+    text = manifest_text(items)
     target = PROJECT_ROOT / rel_name
     with open(target, "w", encoding="utf-8", newline="\n") as fp:
-        fp.write("\n".join(lines) + ("\n" if lines else ""))
-    return len(lines)
+        fp.write(text)
+    return len(text.splitlines())
 
 
 def parse_wheel_filename(filename: str) -> tuple[str, str]:
@@ -216,19 +248,24 @@ def wheelhouse_lock_entries() -> list[tuple[str, str]]:
     return sorted(parse_wheel_filename(path.name) for path in wheel_dir.glob("*.whl"))
 
 
+def wheelhouse_lock_text() -> str:
+    """由 wheel 实体构造版本锁文本 `name==version`（按名字升序，末尾单换行）。"""
+    lines = [f"{name}=={version}" for name, version in wheelhouse_lock_entries()]
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
 def write_wheelhouse_lock() -> int:
     """由 wheel 实体生成版本锁 `name==version`（单一真相源，禁止手写）。
 
     该锁是 `tools/verify_offline.py` 校验「wheel 版本 == 锁」的基准：锁与介质
     由同一次生成写入，此后任何 wheel 被替换/新增/删除都会在校验时 FAIL。
     """
-    entries = wheelhouse_lock_entries()
-    lines = [f"{name}=={version}" for name, version in entries]
+    text = wheelhouse_lock_text()
     target = PROJECT_ROOT / WHEELHOUSE_LOCK_NAME
     target.parent.mkdir(parents=True, exist_ok=True)
     with open(target, "w", encoding="utf-8", newline="\n") as fp:
-        fp.write("\n".join(lines) + ("\n" if lines else ""))
-    return len(lines)
+        fp.write(text)
+    return len(text.splitlines())
 
 
 def dist_files() -> list[tuple[str, Path]]:
@@ -411,6 +448,63 @@ def npm_cache_manifest() -> dict:
     }
 
 
+def _digest_map(text: str) -> dict[str, str]:
+    """把清单文本解析为 {相对路径: sha256}（忽略空行与畸形行）。"""
+    entries: dict[str, str] = {}
+    for line in text.splitlines():
+        digest, sep, rel = line.partition("  ")
+        if sep and digest:
+            entries[rel] = digest
+    return entries
+
+
+def _stale_paths(actual: str, expected: str) -> list[str]:
+    """两份清单文本的差异路径（新增/删除/哈希变化），按路径排序。"""
+    actual_map, expected_map = _digest_map(actual), _digest_map(expected)
+    return sorted(
+        rel
+        for rel in set(actual_map) | set(expected_map)
+        if actual_map.get(rel) != expected_map.get(rel)
+    )
+
+
+def check_targets() -> list[tuple[str, str]]:
+    """三份清单的 (相对路径, 期望文本)，顺序与生成一致（轮锁先于 checksums）。"""
+    return [
+        (WHEELHOUSE_LOCK_NAME, wheelhouse_lock_text()),
+        (MANIFEST_NAME, manifest_text(collect(MANIFEST_TREES, MANIFEST_FILES))),
+        (CHECKSUMS_NAME, manifest_text(collect(CHECKSUMS_TREES, CHECKSUMS_FILES))),
+    ]
+
+
+def check_manifests() -> int:
+    """只读校验三份清单是否与当前工作树一致（不写盘；过期/缺失返回 1）。
+
+    与生成共用同一套遍历与文本构造，保证「校验基准 == 生成结果」；差异按路径
+    列出（最多 5 条示例），便于定位是哪次改动未重建清单。
+    """
+    stamp = now_local().strftime("%Y-%m-%d %H:%M:%S")
+    targets = check_targets()
+    stale: list[str] = []
+    for rel, expected in targets:
+        target = PROJECT_ROOT / rel
+        if not target.is_file():
+            print(f"[{stamp}] [ERROR] {rel} 缺失，请先运行 tools/build_offline_manifest.py")
+            stale.append(rel)
+            continue
+        diff = _stale_paths(target.read_text(encoding="utf-8"), expected)
+        if diff:
+            print(f"[{stamp}] [ERROR] {rel} 已过期（{len(diff)} 条差异；示例: {', '.join(diff[:5])}）")
+            stale.append(rel)
+        else:
+            print(f"[{stamp}] [INFO] {rel} 与工作树一致")
+    if stale:
+        print(f"[{stamp}] [ERROR] 离线清单校验未通过（{len(stale)}/{len(targets)} 份过期）")
+        return 1
+    print(f"[{stamp}] [INFO] 离线清单校验通过（{len(targets)} 份一致）")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="生成离线清单与构建元数据")
     parser.add_argument("--build-info", action="store_true", help="生成 frontend/build-info.json")
@@ -418,7 +512,14 @@ def main() -> int:
         "--npm-cache-manifest", action="store_true", help="生成 vendor/npm-cache-manifest.json"
     )
     parser.add_argument("--all", action="store_true", help="以上全部 + 两份 sha256 清单")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="只读校验三份清单是否与当前工作树一致（不写盘，过期非 0 退出）",
+    )
     args = parser.parse_args()
+    if args.check:
+        return check_manifests()
     do_all = args.all or not (args.build_info or args.npm_cache_manifest)
 
     stamp = now_local().strftime("%Y-%m-%d %H:%M:%S")

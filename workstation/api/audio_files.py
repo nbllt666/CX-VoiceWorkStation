@@ -40,10 +40,13 @@ _PEAK_BLOCK_FRAMES = 1 << 18
 
 
 def _category_dir_for(category: str) -> Optional[Path]:
-    """类别目录解析（唯一真相源：protocol_status 的类别白名单，含 projects）。"""
+    """类别目录解析（文件服务白名单：protocol_status.media_category_dirs()）。
+
+    含播放侧附加类别 `voice_refs`（音色库 A/B 产物），见 protocol_status 注释。
+    """
     from workstation.api import protocol_status
 
-    return protocol_status.audio_category_dirs().get(category)
+    return protocol_status.media_category_dirs().get(category)
 
 
 def _category_dirs() -> dict[str, Path]:
@@ -51,6 +54,7 @@ def _category_dirs() -> dict[str, Path]:
 
     唯一实现位于 ``protocol_status.audio_category_dirs()``；本函数仅为历史调用方
     （``tests/test_song_pipeline.py`` 的目录一致性断言）保留，禁止在此重新拼装映射。
+    文件服务的实际白名单见 ``_category_dir_for()``（额外含 ``voice_refs``）。
     """
     from workstation.api import protocol_status
 
