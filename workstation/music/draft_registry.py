@@ -1733,14 +1733,92 @@ def submit_draft(draft_id: str, **params: Any) -> dict:
     return _ok(state, ["$"], result)
 
 
+def _parse_updated_at(value: Any, now: datetime) -> Optional[datetime]:
+    """解析 updated_at（无时区按本机时区补齐）；非法值返回 None（调用方跳过该条）"""
+    try:
+        updated = datetime.fromisoformat(value)
+    except (ValueError, TypeError):
+        return None
+    if updated.tzinfo is None:  # 旧文件/手改可能无时区，统一到本机时区再比较
+        updated = updated.replace(tzinfo=now.tzinfo)
+    return updated
+
+
+def _iter_disk_draft_ids() -> list[str]:
+    """扫描草稿根目录，返回「合法 id + 有 draft.json」的一级目录名。
+
+    F5：清扫候选集不能只看内存注册表（容量 64 + LRU 淘汰），否则磁盘第 65+
+    个过期草稿永不清理。本函数只做「是否像草稿」的判定，过期与否由调用方读
+    ``updated_at`` 决定；非法目录名 / 缺 draft.json 的目录一律不返回。
+    """
+    root = _drafts_dir_abs()
+    if not os.path.isdir(root):
+        return []
+    try:
+        entries = sorted(os.listdir(root))
+    except OSError as exc:
+        logger.warning("草稿目录扫描失败: %s (%s)", root, exc)
+        return []
+    draft_ids: list[str] = []
+    for entry in entries:
+        draft_dir = os.path.join(root, entry)
+        if not os.path.isdir(draft_dir):
+            continue
+        if _draft_dir_in_root(entry) is None:
+            continue
+        if not os.path.isfile(os.path.join(draft_dir, "draft.json")):
+            continue
+        draft_ids.append(entry)
+    return draft_ids
+
+
+def _delete_disk_draft(draft_id: str, threshold: datetime, now: datetime) -> bool:
+    """删除「不在内存注册表」的过期草稿目录（清扫内部路径）。
+
+    ``delete_draft`` 出于 P0-3 约定拒绝删除注册表未命中的草稿（不为清理孤立
+    目录扩大删除面），故磁盘-only 草稿必须走本路径。安全边界与公开删除入口同
+    口径：``_draft_dir_in_root`` 白名单 + realpath 根包含；并在删除前**重读**
+    ``updated_at`` 做二次校验，避免扫描与删除之间的更新被误删（TOCTOU）。
+    """
+    draft_dir = _draft_dir_in_root(draft_id)
+    if draft_dir is None:
+        return False
+    draft_path = os.path.join(draft_dir, "draft.json")
+    if not os.path.isfile(draft_path):
+        return False
+    summary = _read_draft_summary(draft_path, draft_id)
+    if summary is None:
+        return False
+    updated = _parse_updated_at(summary["updated_at"], now)
+    if updated is None or updated >= threshold:
+        return False
+    shutil.rmtree(draft_dir, ignore_errors=True)
+    if os.path.isdir(draft_dir):  # 删除失败（占用/权限）不计入清扫数
+        logger.warning("过期草稿目录删除失败: %s", draft_dir)
+        return False
+    try:
+        from workstation.events import publish
+
+        publish("draft.deleted", {"draft_id": draft_id})
+    except Exception as exc:  # 事件总线为旁路
+        logger.debug("draft.deleted 事件发布失败: %s", exc)
+    return True
+
+
 @_synchronized
 def sweep_expired_drafts(ttl_days: int) -> int:
     """
-    启动时清扫空闲超 TTL 的草稿（按 updated_at 计算）。返回清扫数量。
+    清扫空闲超 TTL 的草稿（按 updated_at 计算）。返回清扫数量。
     ttl_days=0 不清扫返回 0。
+
+    候选集 = 内存注册表 ∪ 磁盘草稿目录（F5）：注册表是容量 64 的 LRU 缓存，
+    只按内存遍历会让磁盘第 65+ 个过期草稿永不清理、也不产生通知。磁盘候选
+    仅限「合法 id + 有 draft.json + updated_at 过期」，损坏/缺字段跳过不删。
 
     14#B-1：实际删除成功的草稿会写入有界删除通知队列（``take_expired_notices()``
     取走即清），使「后台清理」对前端可见。用户主动 ``delete_draft`` 不写该队列。
+
+    调用方：``main.py`` lifespan 启动清扫 + 周期任务（30 分钟）。
 
     Raises:
         无
@@ -1749,20 +1827,32 @@ def sweep_expired_drafts(ttl_days: int) -> int:
         return 0
     now = datetime.now().astimezone()
     threshold = now - timedelta(days=ttl_days)
-    to_sweep: list[str] = []
+    memory_expired: list[str] = []
     for draft_id, state in list(_REGISTRY.items()):
-        try:
-            updated = datetime.fromisoformat(state["updated_at"])
-            if updated.tzinfo is None:  # 旧文件/手改可能无时区，统一到本机时区再比较
-                updated = updated.replace(tzinfo=now.tzinfo)
-        except (ValueError, TypeError):
+        updated = _parse_updated_at(state.get("updated_at"), now)
+        if updated is not None and updated < threshold:
+            memory_expired.append(draft_id)
+    # 内存条目（无论是否过期）由内存分支口径决定，磁盘扫描只补注册表外的草稿
+    disk_expired: list[str] = []
+    for draft_id in _iter_disk_draft_ids():
+        if draft_id in _REGISTRY:
             continue
-        if updated < threshold:
-            to_sweep.append(draft_id)
-    # 计数口径 = 实际删除成功数（非法 id 不会被 delete_draft 删除，不虚报）
+        summary = _read_draft_summary(
+            os.path.join(_drafts_dir_abs(), draft_id, "draft.json"), draft_id
+        )
+        if summary is None:
+            continue
+        updated = _parse_updated_at(summary["updated_at"], now)
+        if updated is not None and updated < threshold:
+            disk_expired.append(draft_id)
+    # 计数口径 = 实际删除成功数（非法 id 不会被删除，不虚报）
     removed = 0
-    for draft_id in to_sweep:
+    for draft_id in memory_expired:
         if delete_draft(draft_id):
+            _record_expired_notice(draft_id)
+            removed += 1
+    for draft_id in disk_expired:
+        if _delete_disk_draft(draft_id, threshold, now):
             _record_expired_notice(draft_id)
             removed += 1
     return removed

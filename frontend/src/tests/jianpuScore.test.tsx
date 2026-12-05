@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Score } from '@/api/types'
 import { JianpuScore, JIANPU_BEAT_WIDTH, JIANPU_CONTENT_PAD, durationMarks, jianpuToken, keyRootOf } from '@/features/compose/JianpuScore'
@@ -148,6 +148,88 @@ describe('JianpuScore', () => {
     expect(payload.beat).toBe(2.5)
     expect(payload.pitch).toBe('G4')
     expect(payload.beats).toBe(1)
+  })
+
+  it('6/8 按 3 拍分行（分母参与换算，不再取分子 6）', () => {
+    const sixEight: Score = {
+      ...SCORE,
+      time_signature: '6/8',
+      melody: Array.from({ length: 6 }, () => ({ pitch: 'C4', beats: 1, lyric: '' })),
+      chords: [],
+      accompaniment_tracks: [],
+    }
+    render(<JianpuScore {...baseProps(sixEight)} />)
+    // 6 拍 / 每行 3 拍 → 2 行；下标 2 在第 1 行、下标 3 在第 2 行
+    expect(within(screen.getByTestId('jianpu-row-0')).getByTestId('jianpu-note-2')).toBeInTheDocument()
+    expect(within(screen.getByTestId('jianpu-row-0')).queryByTestId('jianpu-note-3')).toBeNull()
+    expect(within(screen.getByTestId('jianpu-row-1')).getByTestId('jianpu-note-3')).toBeInTheDocument()
+  })
+
+  it('6/8 行宽被 360px 下限兜底时，点击仍按 beatWidth 映射（不随行宽均摊）', () => {
+    const sixEight: Score = {
+      ...SCORE,
+      time_signature: '6/8',
+      melody: Array.from({ length: 6 }, () => ({ pitch: 'C4', beats: 1, lyric: '' })),
+      chords: [],
+      accompaniment_tracks: [],
+    }
+    const { props } = renderJianpu({ score: sixEight })
+    // 行实际 inline 宽度 = max(360, 3*64+56) = 360；命中必须与音符绘制同一把尺（64px/拍）
+    const row0 = screen.getByTestId('jianpu-row-0')
+    mockRect(row0, 360)
+    firePointer(
+      within(row0).getByTestId('jianpu-lane-melody'),
+      'pointerdown',
+      JIANPU_CONTENT_PAD + JIANPU_BEAT_WIDTH,
+      40,
+    )
+    const payload = callsOf<{ beat: number }>(props.onAddNote)[0]
+    expect(payload.beat).toBe(1)
+  })
+
+  it('6/8 画复拍子分组线（3+3 的中线），4/4 不画', () => {
+    const sixEight: Score = {
+      ...SCORE,
+      time_signature: '6/8',
+      melody: Array.from({ length: 6 }, () => ({ pitch: 'C4', beats: 1, lyric: '' })),
+      chords: [],
+      accompaniment_tracks: [],
+    }
+    const { view } = renderJianpu({ score: sixEight })
+    // 每小节 3 拍，组边界在 1.5 拍：第 0 行 1.5、第 1 行 4.5
+    expect(screen.getByTestId('jianpu-group-0-1.5')).toBeInTheDocument()
+    expect(screen.getByTestId('jianpu-group-1-4.5')).toBeInTheDocument()
+    view.unmount()
+
+    renderJianpu()
+    expect(screen.queryAllByTestId(/^jianpu-group-/)).toHaveLength(0)
+  })
+
+  it('跨行长音符在简谱上切分为两段并标续入/续出', () => {
+    const crossRow: Score = {
+      ...SCORE,
+      melody: [
+        { pitch: 'C4', beats: 4, lyric: '一' },
+        { pitch: 'D4', beats: 6, lyric: '二' },
+      ],
+      chords: [],
+      accompaniment_tracks: [],
+      time_signature: '4/4',
+    }
+    renderJianpu({ score: crossRow })
+    // 4/4 每行 4 拍：D4（第 4 拍起 6 拍）在第 1 行露 4 拍并续出，第 2 行续入 2 拍
+    const row1 = screen.getByTestId('jianpu-row-1')
+    expect(within(row1).getByTestId('jianpu-note-1')).toHaveAttribute(
+      'data-continues-next',
+      'true',
+    )
+    const row2 = screen.getByTestId('jianpu-row-2')
+    expect(within(row2).getByTestId('jianpu-note-1')).toHaveAttribute(
+      'data-continues-from-prev',
+      'true',
+    )
+    // 续段不重复歌词输入
+    expect(screen.getAllByLabelText('第 1 个音符歌词')).toHaveLength(1)
   })
 
   it('伴奏轨数字行可点选与插入', () => {

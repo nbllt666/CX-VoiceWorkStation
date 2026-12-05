@@ -8,6 +8,10 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import shutil
+import subprocess
+import wave
 from pathlib import Path
 
 import pytest
@@ -15,6 +19,48 @@ import pytest
 import workstation.services.vocal_separator as vs_mod
 from workstation.config import SeparationConfig
 from workstation.services.vocal_separator import SeparationError, VocalSeparator
+
+# 真实 demucs 引擎源码目录（存在且系统 Python 有 torch 时才跑真实子进程用例）
+_REAL_ENGINE_DIR = Path(__file__).resolve().parents[1] / "engines" / "demucs"
+
+
+def _real_demucs_python() -> str | None:
+    """返回可运行 `python -m demucs` 的解释器；环境不具备时返回 None（用例 skip）"""
+    if not (_REAL_ENGINE_DIR / "demucs" / "__main__.py").is_file():
+        return None
+    candidate = shutil.which("python")
+    if not candidate:
+        return None
+    try:
+        probe = subprocess.run(
+            [candidate, "-c", "import torch"],
+            cwd=str(_REAL_ENGINE_DIR),
+            capture_output=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return candidate if probe.returncode == 0 else None
+
+
+def _pid_alive(pid: int) -> bool:
+    """进程是否仍存活（Windows 用 tasklist，POSIX 用 signal 0）"""
+    if os.name == "nt":
+        try:
+            out = subprocess.run(
+                ["tasklist", "/FI", f"PID eq {pid}"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            ).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return True  # 无法判断时按存活处理，让断言暴露
+        return str(pid) in out
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
 
 
 def _make_config(tmp_path: Path, **overrides) -> SeparationConfig:
@@ -41,15 +87,18 @@ def _make_input(tmp_path: Path) -> Path:
 
 
 class _HangProc:
-    """communicate() 挂起的假子进程（用于超时 terminate 链路验证）。"""
+    """communicate() 挂起的假子进程（用于超时 terminate / 取消 terminate 链路验证）。"""
 
     def __init__(self):
         self.pid = 4242
         self.returncode = None
         self.terminated = False
         self.killed = False
+        # communicate() 已进入的显式信号：取消用例不必依赖 sleep 时长
+        self.started = asyncio.Event()
 
     async def communicate(self):
+        self.started.set()
         await asyncio.sleep(60)
         return b"", b""
 
@@ -194,6 +243,114 @@ def test_communicate_timeout_kill_chain():
         asyncio.run(scenario())
     assert proc.terminated is True
     assert proc.killed is True
+
+
+# ---------------------------------------------------------------------------
+# 取消链路（GN-004 批次 3 · F6：DELETE /api/cover/analyze 会 cancel 本协程）
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_demucs_cancel_terminates_process(tmp_path, monkeypatch):
+    """任务被取消 → 显式 terminate 子进程（不留孤儿 demucs），取消语义向上传播。"""
+    cfg = _make_config(tmp_path)
+    (tmp_path / "engines" / "demucs").mkdir(parents=True)
+    sep = VocalSeparator(config=cfg)
+    proc = _HangProc()
+
+    async def fake_create_exec(*args, **kwargs):
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_exec)
+    task = asyncio.create_task(sep.separate_vocal_accompaniment(_make_input(tmp_path)))
+    await asyncio.wait_for(proc.started.wait(), timeout=1.0)  # 已进入 communicate()
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert proc.terminated is True
+    # wait() 立即返回 → 不升级 kill（与超时路径同口径）
+    assert proc.killed is False
+
+
+@pytest.mark.asyncio
+async def test_cancel_survives_process_already_exited(tmp_path, monkeypatch):
+    """取消时进程已自行退出（terminate 抛 ProcessLookupError）不掩盖 CancelledError。"""
+    cfg = _make_config(tmp_path)
+    (tmp_path / "engines" / "demucs").mkdir(parents=True)
+    sep = VocalSeparator(config=cfg)
+
+    class _GoneProc(_HangProc):
+        def terminate(self):
+            raise ProcessLookupError
+
+    proc = _GoneProc()
+
+    async def fake_create_exec(*args, **kwargs):
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_exec)
+    task = asyncio.create_task(sep.separate_vocal_accompaniment(_make_input(tmp_path)))
+    await asyncio.wait_for(proc.started.wait(), timeout=1.0)
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert proc.terminated is False
+    assert proc.killed is False
+
+
+@pytest.mark.asyncio
+async def test_real_subprocess_cancel_terminates(tmp_path, monkeypatch):
+    """真实 demucs 子进程：取消后 terminate 生效，pid 在 10s 内消失。
+
+    环境不具备（无 engines/demucs 源码或系统 python 无 torch）→ skip；本机实测可跑。
+    """
+    python = _real_demucs_python()
+    if python is None:
+        pytest.skip("本机无 demucs 源码/torch，跳过真实子进程取消用例")
+
+    cfg = _make_config(
+        tmp_path,
+        demucs_engine_dir=str(_REAL_ENGINE_DIR),
+        demucs_python_path=python,
+        separation_dir=str(tmp_path / "separation"),
+    )
+    audio = tmp_path / "silence.wav"
+    with wave.open(str(audio), "wb") as fp:
+        fp.setnchannels(1)
+        fp.setsampwidth(2)
+        fp.setframerate(16000)
+        fp.writeframes(b"\x00\x00" * 16000)  # 1s 静音，足以让 demucs 进入模型加载
+
+    captured: dict = {}
+    real_create = asyncio.create_subprocess_exec
+
+    async def spy(*args, **kwargs):
+        process = await real_create(*args, **kwargs)
+        captured["pid"] = process.pid
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    sep = VocalSeparator(config=cfg)
+    task = asyncio.create_task(sep.separate_vocal_accompaniment(audio))
+
+    for _ in range(100):
+        if captured.get("pid"):
+            break
+        await asyncio.sleep(0.1)
+    pid = captured.get("pid")
+    assert pid, "未捕获到真实子进程 pid"
+
+    # 让子进程真正进入 import/权重加载，再取消（此时它不可能已自然退出）
+    await asyncio.sleep(0.5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 10.0
+    while _pid_alive(pid) and loop.time() < deadline:
+        await asyncio.sleep(0.2)
+    assert not _pid_alive(pid), f"取消后真实子进程仍存活: pid={pid}"
 
 
 # ---------------------------------------------------------------------------

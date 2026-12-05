@@ -1,0 +1,24 @@
+{
+  "skill": "s0402-frontend-triple-gate",
+  "timestamp": "2026-12-05 08:12:30+08:00",
+  "status": "PASSED",
+  "state": "已闭合",
+  "evidence_path": ".trae/documents/test_reports/frontend_gate_20261205_080857/",
+  "summary": "批次 5 最终态（含 GN-004 F1/F2 修正）：单测 48 文件 / 364 用例全绿；Playwright 24 passed + 5 skipped（compose-editing 新增和弦 chip 点击断言）；Mock 回归 8 组：7 PASS + 1 opt-in skip。反证 4 组原始日志随目录落盘。",
+  "tests": {
+    "test1_unit_vitest": { "status": "PASS", "files": 48, "cases": 364, "log": "test1_streamlit.log",
+      "note": "本仓无 Streamlit，Test1 语义映射为 vitest（文件名为 s0402 固定契约）。" },
+    "test2_e2e_playwright": { "status": "PASS", "cases": 24, "skipped": 5, "log": "test2_playwright.log" },
+    "test3_mock_regression": { "status": "PASS", "checklist": "test3_mock_checklist.md", "items": 8, "passed": 7,
+      "not_covered": ["第 8 项：真实后端契约冒烟默认 skip（VW_REAL_E2E=1 才跑）"] }
+  },
+  "failed_cases": [],
+  "extra": {
+    "typecheck": { "status": "PASS", "errors": 0 },
+    "build": { "status": "PASS", "log": "build.log" },
+    "manifest_check": { "status": "PASS", "log": "manifest_check.log" },
+    "reverse_proofs": ["reverse_band_at_y.log", "reverse_beats_per_measure.log", "reverse_jianpu_hit_mapping.log", "reverse_chord_chip_zindex.log"]
+  },
+  "next_actions": ["verify_offline 已跑：PASS=9 WARN=1 FAIL=0 SKIP=1", "GN-004 对修正后再审（F1/F2/F3/F5/F6-F10）"],
+  "rerun_entry": "cd frontend; npx vitest run && npx playwright test"
+}

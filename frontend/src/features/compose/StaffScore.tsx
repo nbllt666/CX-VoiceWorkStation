@@ -27,8 +27,8 @@ import { useI18n } from '@/i18n'
 import type { TranslationKey } from '@/i18n'
 import {
   buildScoreRows,
-  DEFAULT_BEATS_PER_ROW,
   drumKeyFromY,
+  staffBeatsPerRow,
 } from './music/scoreLayout'
 import type { ScoreRow } from './music/scoreLayout'
 import {
@@ -42,6 +42,7 @@ import {
 import { isLastMelodyNote } from './music/scoreGuards'
 import {
   adjacentIndex,
+  anchorsForSelection,
   bandAtY,
   beatToX,
   computeRowLayout,
@@ -57,6 +58,7 @@ import {
   yForPitch,
 } from './staffLayout'
 import type { NoteAnchor, RowLayout, StaffGeometry } from './staffLayout'
+import { findSelectedNote, isChordIndexSelected } from './music/selection'
 import { JianpuScore } from './JianpuScore'
 
 const NOTE_LEFT = 44
@@ -198,7 +200,7 @@ export function StaffScore({
   score,
   selection,
   beat = 0,
-  beatsPerRow = DEFAULT_BEATS_PER_ROW,
+  beatsPerRow = staffBeatsPerRow(score.time_signature),
   disabled = false,
   follow = true,
   onSeek,
@@ -273,13 +275,8 @@ export function StaffScore({
     }
   }, [follow, activeRow])
 
-  const selectedNote = selection.noteIndex === null
-    ? undefined
-    : selection.trackId === 'melody'
-      ? score.melody[selection.noteIndex]
-      : score.accompaniment_tracks?.find((track) => track.id === selection.trackId)?.events?.[
-          selection.noteIndex
-        ]
+  // 选中口径唯一来源（05#10）：与简谱/检查器共用同一实现
+  const selectedNote = findSelectedNote(score, selection)
 
   // 时值下拉：当前值不在候选集内（如导入的 0.4 拍）时追加只读 option，避免下拉显示为空
   const currentBeats = selectedNote?.beats
@@ -655,6 +652,16 @@ function ScoreRowViewImpl({
     if (!drag || !drag.moved) return
     const h = handlers.current
     const { x, y } = localPoint(event)
+    // 落点校验：只拦截「落到另一条轨的谱表」。
+    // 同轨的留白/和弦条属同一条手势的延伸（纵向音高按 dy 增量计算，越界由谱表
+    // 重排吸收），若也取消会误伤谱表上/下缘音符的纵向改音高（GN-004 批次 6 F1）。
+    const dropZone = bandAtY(layout, y)
+    const expectedZone =
+      drag.trackId === 'melody'
+        ? 'melody'
+        : row.tracks.findIndex((track) => track.id === drag.trackId)
+    if (typeof dropZone === 'number' && dropZone !== expectedZone) return
+    if (drag.trackId !== 'melody' && dropZone === 'melody') return
     const ticks = drag.trackId === 'melody' ? geometry?.ticks : geometry?.trackTicks[drag.trackId]
     const targetBeat = xToBeatWithTicks(x, ticks, geometry?.area ?? { left: 0, width: 0 }, row)
     // 只有纵向位移超过阈值才改音高：水平拖动只改拍位（否则会静默改写音高并丢升降号）
@@ -749,14 +756,27 @@ function ScoreRowViewImpl({
     : ''
 
   // 选中高亮：独立覆盖层（不参与 VexFlow 绘制，选中不再触发全量重绘）
-  const selectedAnchors: NoteAnchor[] = (() => {
-    if (!geometry || selectedNoteIndex === null) return []
-    const list =
-      selectedTrackId === 'melody'
-        ? geometry.melodyNotes
-        : geometry.trackNotes[selectedTrackId] ?? []
-    return list.filter((note) => note.index === selectedNoteIndex)
-  })()
+  const selectedAnchors = anchorsForSelection(geometry, {
+    trackId: selectedTrackId,
+    noteIndex: selectedNoteIndex,
+  })
+
+  // 跨行长音符的延音线标记：续出段在行尾、续入段在行首各画一个小弧
+  const tieMarks = row.melody.flatMap((note) => {
+    if (!note.continuesFromPrev && !note.continuesNext) return []
+    const anchor = geometry?.melodyNotes.find(
+      (item) => item.index === note.index && Math.abs(item.beat - note.start) < 1e-6,
+    )
+    const y = anchor?.y ?? layout.melody.staveTop + layout.melody.staveHeight / 2
+    const marks: Array<{ key: string; side: 'in' | 'out'; y: number; index: number }> = []
+    if (note.continuesFromPrev) {
+      marks.push({ key: `in-${note.index}`, side: 'in', y, index: note.index })
+    }
+    if (note.continuesNext) {
+      marks.push({ key: `out-${note.index}`, side: 'out', y, index: note.index })
+    }
+    return marks
+  })
 
   return (
     <div
@@ -767,6 +787,7 @@ function ScoreRowViewImpl({
       data-disabled={disabled || undefined}
       data-clefs={[layout.melody.clef, ...layout.tracks.map((band) => band.clef)].join(',')}
       data-row-height={Math.round(height)}
+      data-row-beats={row.beats}
       data-draw-count={drawCount}
     >
       <div className="absolute left-1 top-1 text-[10px] font-mono text-muted/70">
@@ -774,15 +795,34 @@ function ScoreRowViewImpl({
       </div>
       <div ref={vexRef} style={{ width, height }} aria-hidden="true" />
 
+      {tieMarks.map((mark) => (
+        <div
+          key={mark.key}
+          data-testid={`staff-tie-${mark.side}-${row.index}-${mark.index}`}
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute h-3 w-4 border-accent/70',
+            mark.side === 'in'
+              ? 'rounded-bl-full border-b border-l'
+              : 'rounded-tr-full border-r border-t',
+          )}
+          style={{
+            left: mark.side === 'in' ? NOTE_LEFT + 2 : width - NOTE_RIGHT_PAD - 18,
+            top: mark.y - 16,
+          }}
+        />
+      ))}
+
       {row.chords.length > 0 ? (
-        <div className="pointer-events-none absolute inset-x-0 top-1 h-5">
+        <div className="pointer-events-none absolute inset-x-0 top-1 z-20 h-5">
           {row.chords.map((chord) => (
             <button
               key={`${chord.index}-${chord.start}`}
               type="button"
+              aria-pressed={isChordIndexSelected(selectedChordIndex, chord.index)}
               className={cn(
                 'pointer-events-auto absolute -translate-x-1/2 rounded border px-1 py-0.5 font-mono text-[10px]',
-                selectedChordIndex === chord.index
+                isChordIndexSelected(selectedChordIndex, chord.index)
                   ? 'border-accent bg-accent/15 text-accent'
                   : 'border-border bg-surface-2 text-muted hover:text-fg',
               )}
@@ -840,7 +880,9 @@ function ScoreRowViewImpl({
           className="relative z-10 flex flex-wrap items-center gap-1 px-2 pb-1"
           style={{ marginTop: -6, transform: `scale(${Math.min(1, zoom)})`, transformOrigin: 'left top' }}
         >
-          {row.melody.map((note) => (
+          {row.melody
+            .filter((note) => !note.continuesFromPrev)
+            .map((note) => (
             <label key={note.index} className="flex items-center gap-1 text-[10px] text-muted">
               <span className="font-mono text-fg/70">{note.index}</span>
               <input
@@ -947,12 +989,15 @@ function drawRow(
     if (duration.dots > 0) attachDots(vexNote)
     const accidental = accidentalOf(note.pitch)
     if (accidental) vexNote.addModifier(new Accidental(accidental), 0)
-    const chord = row.chords.find((item) => Math.abs(item.start - note.start) < 0.001)
-    if (chord) {
-      const annotation = new Annotation(chord.chord)
-      annotation.setVerticalJustification('top')
-      annotation.setTextLine(1)
-      vexNote.addModifier(annotation, 0)
+    // 跨行续段：和弦标记只属于首段，避免在续段行首重复标注
+    if (!note.continuesFromPrev) {
+      const chord = row.chords.find((item) => Math.abs(item.start - note.start) < 0.001)
+      if (chord) {
+        const annotation = new Annotation(chord.chord)
+        annotation.setVerticalJustification('top')
+        annotation.setTextLine(1)
+        vexNote.addModifier(annotation, 0)
+      }
     }
     if (note.lyric) {
       const lyric = new Annotation(note.lyric)

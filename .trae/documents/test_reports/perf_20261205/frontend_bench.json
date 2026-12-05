@@ -1,0 +1,79 @@
+{
+  "task": "T14 性能预算与优化证据",
+  "requirement": "R22",
+  "generated_at": "2026-12-05T07:52:13.782Z",
+  "runtime": {
+    "node": "v24.14.1",
+    "vitest": true,
+    "environment": "jsdom",
+    "measurement": "performance.now() 中位数（warmup 2 次后采样 9 次）"
+  },
+  "fixtures": {
+    "score_500_8": {
+      "tracks": 8,
+      "note_events": 500,
+      "total_beats": 128
+    },
+    "score_2000_16": {
+      "tracks": 16,
+      "note_events": 2000,
+      "total_beats": 500
+    }
+  },
+  "measurements": [
+    {
+      "name": "layout_500_8_buildScoreRows",
+      "unit": "ms",
+      "samples": 9,
+      "median": 0.916,
+      "min": 0.536,
+      "max": 1.418,
+      "budget": 50,
+      "pass": true,
+      "note": "行数=8，总拍=128"
+    },
+    {
+      "name": "layout_2000_16_buildScoreRows",
+      "unit": "ms",
+      "samples": 9,
+      "median": 3.513,
+      "min": 2.094,
+      "max": 15.491,
+      "budget": 150,
+      "pass": true,
+      "note": "行数=32，总拍=500"
+    },
+    {
+      "name": "melodyStarts_2000",
+      "unit": "ms",
+      "samples": 9,
+      "median": 0.038,
+      "min": 0.034,
+      "max": 0.042,
+      "budget": null,
+      "pass": null,
+      "note": "起拍数=1000"
+    },
+    {
+      "name": "buildMelodyDragCommand_2000",
+      "unit": "ms",
+      "samples": 9,
+      "median": 0.067,
+      "min": 0.062,
+      "max": 0.124,
+      "budget": 10,
+      "pass": true
+    },
+    {
+      "name": "buildAddMelodyNoteCommands_2000",
+      "unit": "ms",
+      "samples": 9,
+      "median": 0.005,
+      "min": 0.005,
+      "max": 0.022,
+      "budget": 10,
+      "pass": true
+    }
+  ],
+  "all_budgeted_pass": true
+}

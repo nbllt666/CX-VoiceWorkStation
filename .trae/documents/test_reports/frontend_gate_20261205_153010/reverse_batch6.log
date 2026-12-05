@@ -1,0 +1,1176 @@
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mC:/CX-VoiceWorkStation/frontend[39m
+
+ [31m❯[39m src/tests/composeMusic.test.ts [2m([22m[2m22 tests[22m[2m | [22m[31m2 failed[39m[2m)[22m[32m 40[2mms[22m[39m
+   [32m✓[39m 音高与时长转换[2m > [22m解析科学音高并转 MIDI（含升降号）[32m 4[2mms[22m[39m
+   [32m✓[39m 音高与时长转换[2m > [22m拍数映射到 VexFlow 时长（附点用 d 后缀，tick 自动按附点倍率）[32m 2[2mms[22m[39m
+   [32m✓[39m 音高与时长转换[2m > [22m按音级增量移调保留升降号（五线谱纵向拖动用）[32m 1[2mms[22m[39m
+   [32m✓[39m 音乐库存镜像[2m > [22mGM 16 组共 128 音色，program 连续[32m 1[2mms[22m[39m
+   [32m✓[39m 音乐库存镜像[2m > [22m节奏型按轨类型过滤，鼓键共 10 个[32m 1[2mms[22m[39m
+   [32m✓[39m 谱面行布局与命中[2m > [22m拍号换算为四分音符拍数（分母参与，6/8 = 3 拍）[32m 1[2mms[22m[39m
+   [32m✓[39m 谱面行布局与命中[2m > [22m行宽按整小节对齐：4/4 保持 16，3/4 与 6/8 取整数个小节[32m 1[2mms[22m[39m
+   [32m✓[39m 谱面行布局与命中[2m > [22m复拍子分组边界：每 3 个八分音符一组（1.5 拍）[32m 1[2mms[22m[39m
+[31m   [31m×[31m 谱面行布局与命中[2m > [22m极小拍号不被下限抬升（1/8 = 0.5 拍、3/16 = 0.75 拍）[39m[32m 11[2mms[22m[39m
+[31m     → expected 1 to be 0.5 // Object.is equality[39m
+[31m   [31m×[31m 谱面行布局与命中[2m > [22m跨行长音符按行切分：末段标续出、下一起始段标续入[39m[32m 9[2mms[22m[39m
+[31m     → expected { index: 1, pitch: 'D4', …(5) } to match object { start: 4, beats: 4, …(2) }
+(3 matching properties omitted from actual)[39m
+   [32m✓[39m 谱面行布局与命中[2m > [22m按 beatsPerRow 分段，音符落在起始行[32m 1[2mms[22m[39m
+   [32m✓[39m 谱面行布局与命中[2m > [22m点击 x 映射为 0.25 拍吸附的拍位[32m 1[2mms[22m[39m
+   [32m✓[39m 谱面行布局与命中[2m > [22m音符命中/插入序号/打击乐 y 映射[32m 1[2mms[22m[39m
+   [32m✓[39m 交互 → 命令映射[2m > [22m旋律中间插入 = add_note + move_note 到目标序号[32m 1[2mms[22m[39m
+   [32m✓[39m 交互 → 命令映射[2m > [22m空白草稿占位首个音符只发 add_note[32m 0[2mms[22m[39m
+   [32m✓[39m 交互 → 命令映射[2m > [22m占位旋律判定：仅「单个 C4 全音符且无歌词」算占位[32m 0[2mms[22m[39m
+   [32m✓[39m 交互 → 命令映射[2m > [22m伴奏轨点击按 offset 插入；拖拽按落点移动并可改音高[32m 1[2mms[22m[39m
+   [32m✓[39m 交互 → 命令映射[2m > [22m轨道/和弦/歌词/混音命令形状符合契约[32m 1[2mms[22m[39m
+   [32m✓[39m 交互 → 命令映射[2m > [22m10 个错误码都有独立文案，未知码回退 UNKNOWN[32m 1[2mms[22m[39m
+   [32m✓[39m 交互 → 命令映射[2m > [22mversion 守卫：落后响应不接受，等值/更高接受[32m 0[2mms[22m[39m
+   [32m✓[39m 本地预览播放计划[2m > [22m旋律与伴奏事件按拍位排序并计算频率[32m 1[2mms[22m[39m
+   [32m✓[39m 本地预览播放计划[2m > [22m同一拍可同时包含旋律与伴奏事件（复音调度前提）[32m 1[2mms[22m[39m
+ [31m❯[39m src/tests/jianpuScore.test.tsx [2m([22m[2m20 tests[22m[2m | [22m[31m2 failed[39m[2m)[22m[33m 329[2mms[22m[39m
+   [32m✓[39m jianpuToken / durationMarks[2m > [22mC 调音高映射为 1–7 级数，并给出高低音点[32m 5[2mms[22m[39m
+   [32m✓[39m jianpuToken / durationMarks[2m > [22m高低音点按调主音基准计算（G 调 C5 不带点）[32m 1[2mms[22m[39m
+   [32m✓[39m jianpuToken / durationMarks[2m > [22m拍数映射为横线/下划线（附点单独给出附点个数）[32m 1[2mms[22m[39m
+   [32m✓[39m jianpuToken / durationMarks[2m > [22m小调调号走关系大调（Am → C、Em → G、Dm → F）[32m 1[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m按小节渲染数字、歌词与和弦标记[32m 131[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m点数字选中音符；点空白按拍位插入（沿用相邻音高）[32m 24[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m6/8 按 3 拍分行（分母参与换算，不再取分子 6）[32m 12[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m6/8 行宽被 360px 下限兜底时，点击仍按 beatWidth 映射（不随行宽均摊）[32m 12[2mms[22m[39m
+[31m   [31m×[31m JianpuScore[2m > [22m6/8 画复拍子分组线（3+3 的中线），4/4 不画[39m[32m 26[2mms[22m[39m
+[31m     → Unable to find an element by: [data-testid="jianpu-group-0-1.5"]
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div>[31m
+    [36m<div[31m
+      [33maria-label[31m=[32m"简谱"[31m
+      [33mclass[31m=[32m"min-h-0 flex-1 overflow-auto rounded-md border border-border bg-surface"[31m
+      [33mdata-testid[31m=[32m"jianpu-scroll"[31m
+    [36m>[31m
+      [36m<div[31m
+        [33maria-label[31m=[32m"简谱"[31m
+        [33mclass[31m=[32m"relative border-b border-border/60 last:border-b-0 focus:outline-none"[31m
+        [33mdata-jianpu-row[31m=[32m"0"[31m
+        [33mdata-testid[31m=[32m"jianpu-row-0"[31m
+        [33mrole[31m=[32m"group"[31m
+        [33mstyle[31m=[32m"width: 360px; min-height: 108px;"[31m
+        [33mtabindex[31m=[32m"0"[31m
+      [36m>[31m
+        [36m<span[31m
+          [33mclass[31m=[32m"absolute left-1 top-0.5 font-mono text-[10px] text-muted/70"[31m
+        [36m>[31m
+          [0m1[0m
+        [36m</span>[31m
+        [36m<div[31m
+          [33maria-hidden[31m=[32m"true"[31m
+          [33mclass[31m=[32m"pointer-events-none absolute bottom-1 top-1 w-px bg-accent/70"[31m
+          [33mdata-testid[31m=[32m"jianpu-playhead"[31m
+          [33mstyle[31m=[32m"left: 28px;"[31m
+        [36m/>[31m
+        [36m<div[31m
+          [33mclass[31m=[32m"absolute inset-x-0"[31m
+          [33mdata-testid[31m=[32m"jianpu-lane-melody"[31m
+          [33mstyle[31m=[32m"top: 22px; height: 76px;"[31m
+        [36m>[31m
+          [36m<div[31m
+            [33mclass[31m=[32m"absolute inset-x-0 top-1 flex items-end gap-0"[31m
+            [33mstyle[31m=[32m"height: 44px;"[31m
+          [36m>[31m
+            [36m<button[31m
+              [33maria-label[31m=[32m"简谱音符 0（C4）"[31m
+              [33maria-pressed[31m=[32m"false"[31m
+              [33mclass[31m=[32m"absolute top-1 flex h-10 cursor-pointer flex-col items-start justify-center rounded pl-1 text-fg hover:bg-surface-2"[31m
+              [33mdata-testid[31m=[32m"jianpu-note-0"[31m
+              [33mstyle[31m=[32m"left: 28px; width: 64px;"[31m
+              [33mtype[31m=[32m"button"[31m
+            [36m>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"h-2.5 text-[9px] leading-none text-accent/80"[31m
+              [36m/>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"flex items-center px-1 font-mono text-[15px] leading-none"[31m
+              [36m>[31m
+                [0m1[0m
+              [36m</span>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"h-2.5 text-[9px] leading-none text-accent/80"[31m
+              [36m/>[31m
+            [36m</button>[31m
+            [36m<button[31m
+              [33maria-label[31m=[32m"简谱音符 1（C4）"[31m
+              [33maria-pressed[31m=[32m"false"[31m
+              [33mclass[31m=[32m"absolute top-1 flex h-10 cursor-pointer flex-col items-start justify-center rounded pl-1 text-fg hover:bg-surface-2"[31m
+              [33mdata-testid[31m=[32m"jianpu-note-1"[31m
+              [33mstyle[31m=[32m"left: 92px; width: 64px;"[31m
+              [33mtype[31m=[32m"button"[31m
+            [36m>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"h-2.5 text-[9px] leading-none text-accent/80"[31m
+              [36m/>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"flex items-center px-1 font-mono text-[15px] leading-none"[31m
+              [36m>[31m
+                [0m1[0m
+              [36m</span>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"h-2.5 text-[9px] leading-none text-accent/80"[31m
+              [36m/>[31m
+            [36m</button>[31m
+            [36m<button[31m
+              [33maria-label[31m=[32m"简谱音符 2（C4）"[31m
+              [33maria-pressed[31m=[32m"false"[31m
+              [33mclass[31m=[32m"absolute top-1 flex h-10 cursor-pointer flex-col items-start justify-center rounded pl-1 text-fg hover:bg-surface-2"[31m
+              [33mdata-testid[31m=[32m"jianpu-note-2"[31m
+              [33mstyle[31m=[32m"left: 156px; width: 64px;"[31m
+              [33mtype[31m=[32m"button"[31m
+            [36m>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"h-2.5 text-[9px] leading-none text-accent/80"[31m
+              [36m/>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"flex items-center px-1 font-mono text-[15px] leading-none"[31m
+              [36m>[31m
+                [0m1[0m
+              [36m</span>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"h-2.5 text-[9px] leading-none text-accent/80"[31m
+              [36m/>[31m
+            [36m</button>[31m
+          [36m</div>[31m
+          [36m<div[31m
+            [33mclass[31m=[32m"absolute inset-x-0 top-12 flex"[31m
+          [36m>[31m
+            [36m<label[31m
+              [33mclass[31m=[32m"absolute top-0"[31m
+              [33mstyle[31m=[32m"left: 32px;"[31m
+            [36m>[31m
+              [36m<input[31m
+                [33maria-label[31m=[32m"第 0 个音符歌词"[31m
+                [33mclass[31m=[32m"h-5 w-8 rounded border border-border bg-surface px-1 text-center text-[10px] text-fg"[31m
+                [33mmaxlength[31m=[32m"8"[31m
+                [33mplaceholder[31m=[32m"词"[31m
+                [33mtype[31m=[32m"text"[31m
+                [33mvalue[31m=[32m""[31m
+              [36m/>[31m
+            [36m</label>[31m
+            [36m<label[31m
+              [33mclass[31m=[32m"absolute top-0"[31m
+              [33mstyle[31m=[32m"left: 96px;"[31m
+            [36m>[31m
+              [36m<input[31m
+                [33maria-label[31m=[32m"第 1 个音符歌词"[31m
+                [33mclass[31m=[32m"h-5 w-8 rounded border border-border bg-surface px-1 text-center text-[10px] text-fg"[31m
+                [33mmaxlength[31m=[32m"8"[31m
+                [33mplaceholder[31m=[32m"词"[31m
+                [33mtype[31m=[32m"text"[31m
+                [33mvalue[31m=[32m""[31m
+              [36m/>[31m
+            [36m</label>[31m
+            [36m<label[31m
+              [33mclass[31m=[32m"absolute top-0"[31m
+              [33mstyle[31m=[32m"left: 160px;"[31m
+            [36m>[31m
+              [36m<input[31m
+                [33maria-label[31m=[32m"第 2 个音符歌词"[31m
+                [33mclass[31m=[32m"h-5 w-8 rounded border border-border bg-surface px-1 text-center text-[10px] text-fg"[31m
+                [33mmaxlength[31m=[32m"8"[31m
+                [33mplaceholder[31m=[32m"词"[31m
+                [33mtype[31m=[32m"text"[31m
+                [33mvalue[31m=[32m""[31m
+              [36m/>[31m
+            [36m</label>[31m
+          [36m</div>[31m
+        [36m</div>[31m
+      [36m</div>[31m
+      [36m<div[31m
+        [33maria-label[31m=[32m"简谱"[31m
+        [33mclass[31m=[32m"relative border-b border-border/60 last:border-b-0 focus:outline-none"[31m
+        [33mdata-jianpu-row[31m=[32m"1"[31m
+        [33mdata-testid[31m=[32m"jianpu-row-1"[31m
+        [33mrole[31m=[32m"group"[31m
+        [33mstyle[31m=[32m"width: 360px; min-height: 108px;"[31m
+        [33mtabindex[31m=[32m"0"[31m
+      [36m>[31m
+        [36m<span[31m
+          [33mclass[31m=[32m"absolute left-1 top-0.5 font-mono text-[10px] text-muted/70"[31m
+        [36m>[31m
+          [0m2[0m
+        [36m</span>[31m
+        [36m<div[31m
+          [33mclass[31m=[32m"absolute inset-x-0"[31m
+          [33mdata-testid[31m=[32m"jianpu-lane-melody"[31m
+          [33mstyle[31m=[32m"top: 22px; height: 76px;"[31m
+        [36m>[31m
+          [36m<div[31m
+            [33mclass[31m=[32m"absolute inset-x-0 top-1 flex items-end gap-0"[31m
+            [33mstyle[31m=[32m"height: 44px;"[31m
+          [36m>[31m
+            [36m<button[31m
+              [33maria-label[31m=[32m"简谱音符 3（C4）"[31m
+              [33maria-pressed[31m=[32m"false"[31m
+              [33mclass[31m=[32m"absolute top-1 flex h-10 cursor-pointer flex-col items-start justify-center rounded pl-1 text-fg hover:bg-surface-2"[31m
+              [33mdata-testid[31m=[32m"jianpu-note-3"[31m
+              [33mstyle[31m=[32m"left: 28px; width: 64px;"[31m
+              [33mtype[31m=[32m"button"[31m
+            [36m>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"h-2.5 text-[9px] leading-none text-accent/80"[31m
+              [36m/>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"flex items-center px-1 font-mono text-[15px] leading-none"[31m
+              [36m>[31m
+                [0m1[0m
+              [36m</span>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"h-2.5 text-[9px] leading-none text-accent/80"[31m
+              [36m/>[31m
+            [36m</button>[31m
+            [36m<button[31m
+              [33maria-label[31m=[32m"简谱音符 4（C4）"[31m
+              [33maria-pressed[31m=[32m"false"[31m
+              [33mclass[31m=[32m"absolute top-1 flex h-10 cursor-pointer flex-col items-start justify-center rounded pl-1 text-fg hover:bg-surface-2"[31m
+              [33mdata-testid[31m=[32m"jianpu-note-4"[31m
+              [33mstyle[31m=[32m"left: 92px; width: 64px;"[31m
+              [33mtype[31m=[32m"button"[31m
+            [36m>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"h-2.5 text-[9px] leading-none text-accent/80"[31m
+              [36m/>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"flex items-center px-1 font-mono text-[15px] leading-none"[31m
+              [36m>[31m
+                [0m1[0m
+              [36m</span>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"h-2.5 text-[9px] leading-none text-accent/80"[31m
+              [36m/>[31m
+            [36m</button>[31m
+            [36m<button[31m
+              [33maria-label[31m=[32m"简谱音符 5（C4）"[31m
+              [33maria-pressed[31m=[32m"false"[31m
+              [33mclass[31m=[32m"absolute top-1 flex h-10 cursor-pointer flex-col items-start justify-center rounded pl-1 text-fg hover:bg-surface-2"[31m
+              [33mdata-testid[31m=[32m"jianpu-note-5"[31m
+              [33mstyle[31m=[32m"left: 156px; width: 64px;"[31m
+              [33mtype[31m=[32m"button"[31m
+            [36m>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"h-2.5 text-[9px] leading-none text-accent/80"[31m
+              [36m/>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"flex items-center px-1 font-mono text-[15px] leading-none"[31m
+              [36m>[31m
+                [0m1[0m
+              [36m</span>[31m
+              [36m<span[31m
+                [33mclass[31m=[32m"h-2.5 text-[9px] leading-none text-accent/80"[31m
+              [36m/>[31m
+            [36m</button>[31m
+          [36m</div>[31m
+          [36m<div[31m
+            [33mclass[31m=[32m"absolute inset-x-0 top-12 flex"[31m
+          [36m>[31m
+            [36m<label[31m
+              [33mclass[31m=[32m"absolute top-0"[31m
+              [33mstyle[31m=[32m"left: 32px;"[31m
+            [36m>[31m
+              [36m<input[31m
+                [33maria-label[31m=[32m"第 3 个音符歌词"[31m
+                [33mclass[31m=[32m"h-5 w-8 rounded border border-border bg-surface px-1 text-center text-[10px] text-fg"[31m
+                [33mmaxlength[31m=[32m"8"[31m
+                [33mplaceholder[31m=[32m"词"[31m
+                [33mtype[31m=[32m"text"[31m
+                [33mvalue[31m=[32m""[31m
+              [36m/>[31m
+            [36m</label>[31m
+            [36m<label[31m
+              [33mclass[31m=[32m"absolute top-0"[31m
+              [33mstyle[31m=[32m"left: 96px;"[31m
+            [36m>[31m
+              [36m<input[31m
+                [33maria-label[31m=[32m"第 4 个音符歌词"[31m
+                [33mclass[31m=[32m"h-5 w-8 rounded border border-border bg-surface px-1 text-center text-[10px] text-fg"[31m
+                [33mmaxlength[31m=[32m"8"[31m
+                [33mplaceholder[31m=[32m"词"[31m
+                [33mtype[31m=[32m"text"[31m
+                [33mvalue[31m=[32m""[31m
+              [36m/>[31m
+            [36m</label>[31m
+            [36m<label[31m
+              [33mclass[31m=[32m"absolute top-0"[31m
+              [33mstyle[31m=[32m"left: 160px;"[31m
+            [36m>[31m
+              [36m<input[31m
+                [33maria-label[31m=[32m"第 5 个音符歌词"[31m
+                [33mclass[31m=[32m"h-5 w-8 rounded border border-border bg-surface px-1 text-center text-[10px] text-fg"[31m
+                [33mmaxlength[31m=[32m"8"[31m
+                [33mplaceholder[31m=[32m"词"[31m
+                [33mtype[31m=[32m"text"[31m
+                [33mvalue[31m=[32m""[31m
+              [36m/>[31m
+            [36m</label>[31m
+          [36m</div>[31m
+        [36m</div>[31m
+      [36m</div>[31m
+      [36m<span[31m
+        [33maria-live[31m=[32m"polite"[31m
+        [33mclass[31m=[32m"sr-only"[31m
+        [33mdata-testid[31m=[32m"jianpu-key-hint"[31m
+        [33mrole[31m=[32m"status"[31m
+      [36m/>[31m
+    [36m</div>[31m
+  [36m</div>[31m
+[36m</body>[31m[39m
+[31m   [31m×[31m JianpuScore[2m > [22m跨行长音符在简谱上切分为两段并标续入/续出[39m[32m 13[2mms[22m[39m
+[31m     → [2mexpect([22m[31melement[31m[2m).toHaveAttribute([22m[32m[32m"data-continues-next"[32m[31m[2m, [22m[32m[32m"true"[32m[31m[2m) // element.getAttribute("data-continues-next") === "true"[22m
+
+Expected the element to have attribute:
+[32m  data-continues-next="true"[31m
+Received:
+[31m  null[31m[39m
+   [32m✓[39m JianpuScore[2m > [22m伴奏轨数字行可点选与插入[32m 14[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m左右拖动改拍位，上下拖动改八度[32m 13[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m上下拖动一个八度会改音高[32m 12[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m第二行起上下拖动改八度时保持原拍位（不叠加行起点）[32m 14[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m歌词内联编辑提交[32m 11[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m播放中只允许选中，不插入[32m 9[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m附点时值渲染附点（1.5 拍显示"1·"）[32m 5[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m小调谱面级数按关系大调显示（key=Am 时 A4 显示 6）[32m 3[2mms[22m[39m
+   [32m✓[39m JianpuScore 键盘路径[2m > [22m方向键移动选中、Delete 删除、Esc 取消选中[32m 15[2mms[22m[39m
+   [32m✓[39m JianpuScore 键盘路径[2m > [22m键盘 Delete 与鼠标路径共用末音符守卫[32m 4[2mms[22m[39m
+ [31m❯[39m src/tests/staffScore.test.tsx [2m([22m[2m26 tests[22m[2m | [22m[31m3 failed[39m[2m)[22m[33m 857[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m渲染行、和弦标记与歌词输入[32m 203[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m和弦留白区点击不插入音符（不落成该行最高音）[32m 39[2mms[22m[39m
+[31m   [31m×[31m StaffScore[2m > [22m拖到和弦留白区取消移动（不提交 move_note）[39m[32m 48[2mms[22m[39m
+[31m     → expected "spy" to not be called at all, but actually been called 1 times[90m
+
+Received: 
+
+[1m  1st spy call:
+
+[22m    Array [
+      Object {
+        "beat": 4,
+        "noteIndex": 0,
+        "pitch": "D6",
+        "trackId": "melody",
+      },
+    ]
+[31m[90m
+
+Number of calls: [1m1[22m
+[31m[39m
+[31m   [31m×[31m StaffScore[2m > [22m默认行宽按整小节对齐（3/4 → 15 拍/行，不再固定 16）[39m[32m 47[2mms[22m[39m
+[31m     → [2mexpect([22m[31melement[31m[2m).toHaveAttribute([22m[32m[32m"data-row-beats"[32m[31m[2m, [22m[32m[32m"15"[32m[31m[2m) // element.getAttribute("data-row-beats") === "15"[22m
+
+Expected the element to have attribute:
+[32m  data-row-beats="15"[31m
+Received:
+[31m  data-row-beats="16"[31m[39m
+[31m   [31m×[31m StaffScore[2m > [22m跨行长音符：行尾续出、下行行首续入（同一音符下标）[39m[32m 41[2mms[22m[39m
+[31m     → Unable to find an element by: [data-testid="staff-tie-out-0-1"]
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div>[31m
+    [36m<div[31m
+      [33maria-label[31m=[32m"谱面"[31m
+      [33mclass[31m=[32m"flex min-h-0 flex-col gap-2"[31m
+    [36m>[31m
+      [36m<div[31m
+        [33mclass[31m=[32m"flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2/50 px-2 py-1.5 text-[11px]"[31m
+      [36m>[31m
+        [36m<span[31m
+          [33maria-label[31m=[32m"谱面视图"[31m
+          [33mclass[31m=[32m"flex items-center gap-0.5 rounded border border-border p-0.5"[31m
+          [33mrole[31m=[32m"group"[31m
+        [36m>[31m
+          [36m<button[31m
+            [33maria-pressed[31m=[32m"true"[31m
+            [33mclass[31m=[32m"rounded px-1.5 py-0.5 text-[10px] transition-colors bg-accent/15 font-medium text-accent"[31m
+            [33mdata-testid[31m=[32m"score-view-staff"[31m
+            [33mtype[31m=[32m"button"[31m
+          [36m>[31m
+            [0m五线谱[0m
+          [36m</button>[31m
+          [36m<button[31m
+            [33maria-pressed[31m=[32m"false"[31m
+            [33mclass[31m=[32m"rounded px-1.5 py-0.5 text-[10px] transition-colors text-muted hover:bg-surface-3 hover:text-fg"[31m
+            [33mdata-testid[31m=[32m"score-view-jianpu"[31m
+            [33mtype[31m=[32m"button"[31m
+          [36m>[31m
+            [0m简谱[0m
+          [36m</button>[31m
+        [36m</span>[31m
+        [36m<span[31m
+          [33mclass[31m=[32m"flex items-center gap-1"[31m
+        [36m>[31m
+          [36m<button[31m
+            [33maria-label[31m=[32m"缩小"[31m
+            [33mclass[31m=[32m"grid h-6 w-6 place-items-center rounded border border-border text-muted hover:text-fg"[31m
+            [33mtype[31m=[32m"button"[31m
+          [36m>[31m
+            [36m<svg[31m
+              [33maria-hidden[31m=[32m"true"[31m
+              [33mclass[31m=[32m"lucide lucide-minus h-3 w-3"[31m
+              [33mfill[31m=[32m"none"[31m
+              [33mheight[31m=[32m"24"[31m
+              [33mstroke[31m=[32m"currentColor"[31m
+              [33mstroke-linecap[31m=[32m"round"[31m
+              [33mstroke-linejoin[31m=[32m"round"[31m
+              [33mstroke-width[31m=[32m"2"[31m
+              [33mviewBox[31m=[32m"0 0 24 24"[31m
+              [33mwidth[31m=[32m"24"[31m
+              [33mxmlns[31m=[32m"http://www.w3.org/2000/svg"[31m
+            [36m>[31m
+              [36m<path[31m
+                [33md[31m=[32m"M5 12h14"[31m
+              [36m/>[31m
+            [36m</svg>[31m
+          [36m</button>[31m
+          [36m<span[31m
+            [33mclass[31m=[32m"w-10 text-center font-mono text-muted"[31m
+            [33mdata-testid[31m=[32m"staff-zoom"[31m
+          [36m>[31m
+            [0m100[0m
+            [0m%[0m
+          [36m</span>[31m
+          [36m<button[31m
+            [33maria-label[31m=[32m"放大"[31m
+            [33mclass[31m=[32m"grid h-6 w-6 place-items-center rounded border border-border text-muted hover:text-fg"[31m
+            [33mtype[31m=[32m"button"[31m
+          [36m>[31m
+            [36m<svg[31m
+              [33maria-hidden[31m=[32m"true"[31m
+              [33mclass[31m=[32m"lucide lucide-plus h-3 w-3"[31m
+              [33mfill[31m=[32m"none"[31m
+              [33mheight[31m=[32m"24"[31m
+              [33mstroke[31m=[32m"currentColor"[31m
+              [33mstroke-linecap[31m=[32m"round"[31m
+              [33mstroke-linejoin[31m=[32m"round"[31m
+              [33mstroke-width[31m=[32m"2"[31m
+              [33mviewBox[31m=[32m"0 0 24 24"[31m
+              [33mwidth[31m=[32m"24"[31m
+              [33mxmlns[31m=[32m"http://www.w3.org/2000/svg"[31m
+            [36m>[31m
+              [36m<path[31m
+                [33md[31m=[32m"M5 12h14"[31m
+              [36m/>[31m
+              [36m<path[31m
+                [33md[31m=[32m"M12 5v14"[31m
+              [36m/>[31m
+            [36m</svg>[31m
+          [36m</button>[31m
+        [36m</span>[31m
+        [36m<label[31m
+          [33mclass[31m=[32m"flex items-center gap-1 text-muted"[31m
+        [36m>[31m
+          [0m插入时值[0m
+          [36m<select[31m
+            [33maria-label[31m=[32m"插入时值"[31m
+            [33mclass[31m=[32m"h-6 rounded border border-border bg-surface px-1 font-mono text-[11px] text-fg"[31m
+          [36m>[31m
+            [36m<option[31m
+              [33mvalue[31m=[32m"4"[31m
+            [36m>[31m
+              [0m全音符[0m
+            [36m</option>[31m
+            [36m<option[31m
+              [33mvalue[31m=[32m"3"[31m
+            [36m>[31m
+              [0m1/2·[0m
+            [36m</option>[31m
+            [36m<option[31m
+              [33mvalue[31m=[32m"2"[31m
+            [36m>[31m
+              [0m1/2[0m
+            [36m</option>[31m
+            [36m<option[31m
+              [33mvalue[31m=[32m"1.5"[31m
+            [36m>[31m
+              [0m1/4·[0m
+            [36m</option>[31m
+            [36m<option[31m
+              [33mvalue[31m=[32m"1"[31m
+            [36m>[31m
+              [0m1/4[0m
+            [36m</option>[31m
+            [36m<option[31m
+              [33mvalue[31m=[32m"0.75"[31m
+            [36m>[31m
+              [0m1/8·[0m
+            [36m</option>[31m
+            [36m<option[31m
+              [33mvalue[31m=[32m"0.5"[31m
+            [36m>[31m
+              [0m1/8[0m
+            [36m</option>[31m
+            [36m<option[31m
+              [33mvalue[31m=[32m"0.25"[31m
+            [36m>[31m
+              [0m1/16[0m
+            [36m</option>[31m
+          [36m</select>[31m
+        [36m</label>[31m
+        [36m<label[31m
+          [33mclass[31m=[32m"flex items-center gap-1 text-muted"[31m
+        [36m>[31m
+          [0m时值[0m
+          [36m<select[31m
+            [33maria-label[31m=[32m"时值"[31m
+            [33mclass[31m=[32m"h-6 rounded border border-border bg-surface px-1 font-mono text-[11px] text-fg disabled:opacity-50"[31m
+            [33mdata-testid[31m=[32m"staff-duration-select"[31m
+            [33mdisabled[31m=[32m""[31m
+          [36m>[31m
+            [36m<option[31m
+              [33mdisabled[31m=[32m""[31m
+              [33mvalue[31m=[32m""[31m
+            [36m>[31m
+              [0m时值[0m
+            [36m</option>[31m
+            [36m<option[31m
+              [33mvalue[31m=[32m"4"[31m
+            [36m>[31m
+              [0m全音符[0m
+            [36m</option>[31m
+            [36m<option[31m
+              [33mvalue[31m=[32m"3"[31m
+            [36m>[31m
+              [0m1/2·[0m
+            [36m</option>[31m
+            [36m<option[31m
+              [33mvalue[31m=[32m"2"[31m
+            [36m>[31m
+              [0m1/2[0m
+            [36m</option>[31m
+            [36m<option[31m
+              [33mvalue[31m=[32m"1.5"[31m
+ ...[39m
+   [32m✓[39m StaffScore[2m > [22m点击音符图形位置即选中该音符（用排版锚点而非线性拍位）[32m 25[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m命中判定带纵向容差：纵向远离符头即视为空白（不再只看 x）[32m 22[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m点击空白按拍位插入音符，音高由纵向位置决定[32m 29[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m拖动音符发出 move_note 映射：拖到第 4 个音符位置即落在第 6 拍[32m 20[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m水平拖动只改拍位，不改音高（不丢升降号）[32m 20[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m纵向拖动按音级差改音高并保留降号[32m 23[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m打击乐轨：命中锚点选中，空白处按拍位插入并映射鼓键[32m 21[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m伴奏轨插入用自身谱表锚点：中点落在第 4 拍（主旋律映射会偏到 3.25）[32m 18[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m行内歌词失焦提交；和弦点击与缩放[32m 57[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m播放中禁用新增/拖动，只允许选择与定位[32m 17[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m选中音符可调整时值（1/16–全音符）[32m 20[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m可切换到简谱视图，并在刷新后保持选择[32m 41[2mms[22m[39m
+   [32m✓[39m StaffScore 多行谱面与重绘预算[2m > [22m第 2 行锚点写全局绝对拍位：中点插入落在第 12 拍（不再被吸到行首）[32m 20[2mms[22m[39m
+   [32m✓[39m StaffScore 多行谱面与重绘预算[2m > [22m第 2 行的拖动落点同样是全局拍位[32m 21[2mms[22m[39m
+   [32m✓[39m StaffScore 多行谱面与重绘预算[2m > [22m第 2 行播放指针落在谱表内（不再被外推到右侧之外）[32m 21[2mms[22m[39m
+   [32m✓[39m StaffScore 多行谱面与重绘预算[2m > [22m选中音符不重建 VexFlow 行：高亮由独立覆盖层承担[32m 25[2mms[22m[39m
+   [32m✓[39m StaffScore 附点时值[2m > [22m时值下拉含附点项（1.5 / 3 拍）并可选中[32m 14[2mms[22m[39m
+   [32m✓[39m StaffScore 附点时值[2m > [22m当前时值不在候选项内时追加只读 option（下拉不再显示为空）[32m 13[2mms[22m[39m
+   [32m✓[39m StaffScore 键盘路径[2m > [22m方向键移动选中、Esc 取消选中、Delete 删除[32m 20[2mms[22m[39m
+   [32m✓[39m StaffScore 键盘路径[2m > [22m方向键下移切换谱表轨（melody → 伴奏轨）[32m 17[2mms[22m[39m
+   [32m✓[39m StaffScore 键盘路径[2m > [22m键盘 Delete 与鼠标路径共用末音符守卫（不再发必然失败的 delete_note）[32m 12[2mms[22m[39m
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 7 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/tests/composeMusic.test.ts > 谱面行布局与命中 > 极小拍号不被下限抬升（1/8 = 0.5 拍、3/16 = 0.75 拍）
+AssertionError: expected 1 to be 0.5 // Object.is equality
+
+- Expected
++ Received
+
+- 0.5
++ 1
+
+ ❯ src/tests/composeMusic.test.ts:174:36
+    172| 
+    173|   it('极小拍号不被下限抬升（1/8 = 0.5 拍、3/16 = 0.75 拍）', () => {
+    174|     expect(beatsPerMeasure('1/8')).toBe(0.5)
+       |                                    ^
+    175|     expect(beatsPerMeasure('3/16')).toBe(0.75)
+    176|     expect(beatsPerMeasure('0/4')).toBe(4)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/7]⎯
+
+ FAIL  src/tests/composeMusic.test.ts > 谱面行布局与命中 > 跨行长音符按行切分：末段标续出、下一起始段标续入
+AssertionError: expected { index: 1, pitch: 'D4', …(5) } to match object { start: 4, beats: 4, …(2) }
+(3 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "beats": 4,
++   "beats": 6,
+    "continuesFromPrev": false,
+-   "continuesNext": true,
++   "continuesNext": false,
+    "start": 4,
+  }
+
+ ❯ src/tests/composeMusic.test.ts:196:18
+    194|     expect(first).toMatchObject({ beats: 4, continuesFromPrev: false, …
+    195|     const tail = rows[0].melody[1]
+    196|     expect(tail).toMatchObject({ start: 4, beats: 4, continuesFromPrev…
+       |                  ^
+    197|     // 第 1 行：D4 续段从行首起 2 拍，E4 从第 10 拍起 6 拍
+    198|     expect(rows[1].melody.map((note) => note.index)).toEqual([1, 2])
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/7]⎯
+
+ FAIL  src/tests/jianpuScore.test.tsx > JianpuScore > 6/8 画复拍子分组线（3+3 的中线），4/4 不画
+TestingLibraryElementError: Unable to find an element by: [data-testid="jianpu-group-0-1.5"]
+
+Ignored nodes: comments, script, style
+<body>
+  <div>
+    <div
+      aria-label="简谱"
+      class="min-h-0 flex-1 overflow-auto rounded-md border border-border bg-surface"
+      data-testid="jianpu-scroll"
+    >
+      <div
+        aria-label="简谱"
+        class="relative border-b border-border/60 last:border-b-0 focus:outline-none"
+        data-jianpu-row="0"
+        data-testid="jianpu-row-0"
+        role="group"
+        style="width: 360px; min-height: 108px;"
+        tabindex="0"
+      >
+        <span
+          class="absolute left-1 top-0.5 font-mono text-[10px] text-muted/70"
+        >
+          1
+        </span>
+        <div
+          aria-hidden="true"
+          class="pointer-events-none absolute bottom-1 top-1 w-px bg-accent/70"
+          data-testid="jianpu-playhead"
+          style="left: 28px;"
+        />
+        <div
+          class="absolute inset-x-0"
+          data-testid="jianpu-lane-melody"
+          style="top: 22px; height: 76px;"
+        >
+          <div
+            class="absolute inset-x-0 top-1 flex items-end gap-0"
+            style="height: 44px;"
+          >
+            <button
+              aria-label="简谱音符 0（C4）"
+              aria-pressed="false"
+              class="absolute top-1 flex h-10 cursor-pointer flex-col items-start justify-center rounded pl-1 text-fg hover:bg-surface-2"
+              data-testid="jianpu-note-0"
+              style="left: 28px; width: 64px;"
+              type="button"
+            >
+              <span
+                class="h-2.5 text-[9px] leading-none text-accent/80"
+              />
+              <span
+                class="flex items-center px-1 font-mono text-[15px] leading-none"
+              >
+                1
+              </span>
+              <span
+                class="h-2.5 text-[9px] leading-none text-accent/80"
+              />
+            </button>
+            <button
+              aria-label="简谱音符 1（C4）"
+              aria-pressed="false"
+              class="absolute top-1 flex h-10 cursor-pointer flex-col items-start justify-center rounded pl-1 text-fg hover:bg-surface-2"
+              data-testid="jianpu-note-1"
+              style="left: 92px; width: 64px;"
+              type="button"
+            >
+              <span
+                class="h-2.5 text-[9px] leading-none text-accent/80"
+              />
+              <span
+                class="flex items-center px-1 font-mono text-[15px] leading-none"
+              >
+                1
+              </span>
+              <span
+                class="h-2.5 text-[9px] leading-none text-accent/80"
+              />
+            </button>
+            <button
+              aria-label="简谱音符 2（C4）"
+              aria-pressed="false"
+              class="absolute top-1 flex h-10 cursor-pointer flex-col items-start justify-center rounded pl-1 text-fg hover:bg-surface-2"
+              data-testid="jianpu-note-2"
+              style="left: 156px; width: 64px;"
+              type="button"
+            >
+              <span
+                class="h-2.5 text-[9px] leading-none text-accent/80"
+              />
+              <span
+                class="flex items-center px-1 font-mono text-[15px] leading-none"
+              >
+                1
+              </span>
+              <span
+                class="h-2.5 text-[9px] leading-none text-accent/80"
+              />
+            </button>
+          </div>
+          <div
+            class="absolute inset-x-0 top-12 flex"
+          >
+            <label
+              class="absolute top-0"
+              style="left: 32px;"
+            >
+              <input
+                aria-label="第 0 个音符歌词"
+                class="h-5 w-8 rounded border border-border bg-surface px-1 text-center text-[10px] text-fg"
+                maxlength="8"
+                placeholder="词"
+                type="text"
+                value=""
+              />
+            </label>
+            <label
+              class="absolute top-0"
+              style="left: 96px;"
+            >
+              <input
+                aria-label="第 1 个音符歌词"
+                class="h-5 w-8 rounded border border-border bg-surface px-1 text-center text-[10px] text-fg"
+                maxlength="8"
+                placeholder="词"
+                type="text"
+                value=""
+              />
+            </label>
+            <label
+              class="absolute top-0"
+              style="left: 160px;"
+            >
+              <input
+                aria-label="第 2 个音符歌词"
+                class="h-5 w-8 rounded border border-border bg-surface px-1 text-center text-[10px] text-fg"
+                maxlength="8"
+                placeholder="词"
+                type="text"
+                value=""
+              />
+            </label>
+          </div>
+        </div>
+      </div>
+      <div
+        aria-label="简谱"
+        class="relative border-b border-border/60 last:border-b-0 focus:outline-none"
+        data-jianpu-row="1"
+        data-testid="jianpu-row-1"
+        role="group"
+        style="width: 360px; min-height: 108px;"
+        tabindex="0"
+      >
+        <span
+          class="absolute left-1 top-0.5 font-mono text-[10px] text-muted/70"
+        >
+          2
+        </span>
+        <div
+          class="absolute inset-x-0"
+          data-testid="jianpu-lane-melody"
+          style="top: 22px; height: 76px;"
+        >
+          <div
+            class="absolute inset-x-0 top-1 flex items-end gap-0"
+            style="height: 44px;"
+          >
+            <button
+              aria-label="简谱音符 3（C4）"
+              aria-pressed="false"
+              class="absolute top-1 flex h-10 cursor-pointer flex-col items-start justify-center rounded pl-1 text-fg hover:bg-surface-2"
+              data-testid="jianpu-note-3"
+              style="left: 28px; width: 64px;"
+              type="button"
+            >
+              <span
+                class="h-2.5 text-[9px] leading-none text-accent/80"
+              />
+              <span
+                class="flex items-center px-1 font-mono text-[15px] leading-none"
+              >
+                1
+              </span>
+              <span
+                class="h-2.5 text-[9px] leading-none text-accent/80"
+              />
+            </button>
+            <button
+              aria-label="简谱音符 4（C4）"
+              aria-pressed="false"
+              class="absolute top-1 flex h-10 cursor-pointer flex-col items-start justify-center rounded pl-1 text-fg hover:bg-surface-2"
+              data-testid="jianpu-note-4"
+              style="left: 92px; width: 64px;"
+              type="button"
+            >
+              <span
+                class="h-2.5 text-[9px] leading-none text-accent/80"
+              />
+              <span
+                class="flex items-center px-1 font-mono text-[15px] leading-none"
+              >
+                1
+              </span>
+              <span
+                class="h-2.5 text-[9px] leading-none text-accent/80"
+              />
+            </button>
+            <button
+              aria-label="简谱音符 5（C4）"
+              aria-pressed="false"
+              class="absolute top-1 flex h-10 cursor-pointer flex-col items-start justify-center rounded pl-1 text-fg hover:bg-surface-2"
+              data-testid="jianpu-note-5"
+              style="left: 156px; width: 64px;"
+              type="button"
+            >
+              <span
+                class="h-2.5 text-[9px] leading-none text-accent/80"
+              />
+              <span
+                class="flex items-center px-1 font-mono text-[15px] leading-none"
+              >
+                1
+              </span>
+              <span
+                class="h-2.5 text-[9px] leading-none text-accent/80"
+              />
+            </button>
+          </div>
+          <div
+            class="absolute inset-x-0 top-12 flex"
+          >
+            <label
+              class="absolute top-0"
+              style="left: 32px;"
+            >
+              <input
+                aria-label="第 3 个音符歌词"
+                class="h-5 w-8 rounded border border-border bg-surface px-1 text-center text-[10px] text-fg"
+                maxlength="8"
+                placeholder="词"
+                type="text"
+                value=""
+              />
+            </label>
+            <label
+              class="absolute top-0"
+              style="left: 96px;"
+            >
+              <input
+                aria-label="第 4 个音符歌词"
+                class="h-5 w-8 rounded border border-border bg-surface px-1 text-center text-[10px] text-fg"
+                maxlength="8"
+                placeholder="词"
+                type="text"
+                value=""
+              />
+            </label>
+            <label
+              class="absolute top-0"
+              style="left: 160px;"
+            >
+              <input
+                aria-label="第 5 个音符歌词"
+                class="h-5 w-8 rounded border border-border bg-surface px-1 text-center text-[10px] text-fg"
+                maxlength="8"
+                placeholder="词"
+                type="text"
+                value=""
+              />
+            </label>
+          </div>
+        </div>
+      </div>
+      <span
+        aria-live="polite"
+        class="sr-only"
+        data-testid="jianpu-key-hint"
+        role="status"
+      />
+    </div>
+  </div>
+</body>
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/tests/jianpuScore.test.tsx:200:19
+    198|     const { view } = renderJianpu({ score: sixEight })
+    199|     // 每小节 3 拍，组边界在 1.5 拍：第 0 行 1.5、第 1 行 4.5
+    200|     expect(screen.getByTestId('jianpu-group-0-1.5')).toBeInTheDocument…
+       |                   ^
+    201|     expect(screen.getByTestId('jianpu-group-1-4.5')).toBeInTheDocument…
+    202|     view.unmount()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/7]⎯
+
+ FAIL  src/tests/jianpuScore.test.tsx > JianpuScore > 跨行长音符在简谱上切分为两段并标续入/续出
+Error: expect(element).toHaveAttribute("data-continues-next", "true") // element.getAttribute("data-continues-next") === "true"
+
+Expected the element to have attribute:
+  data-continues-next="true"
+Received:
+  null
+ ❯ src/tests/jianpuScore.test.tsx:222:55
+    220|     // 4/4 每行 4 拍：D4（第 4 拍起 6 拍）在第 1 行露 4 拍并续出，第 2 行续入 2 拍
+    221|     const row1 = screen.getByTestId('jianpu-row-1')
+    222|     expect(within(row1).getByTestId('jianpu-note-1')).toHaveAttribute(
+       |                                                       ^
+    223|       'data-continues-next',
+    224|       'true',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/7]⎯
+
+ FAIL  src/tests/staffScore.test.tsx > StaffScore > 拖到和弦留白区取消移动（不提交 move_note）
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "beat": 4,
+        "noteIndex": 0,
+        "pitch": "D6",
+        "trackId": "melody",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/tests/staffScore.test.tsx:148:34
+    146|     firePointer(hit, 'pointermove', anchors[2].x, LAYOUT.melody.top + …
+    147|     firePointer(hit, 'pointerup', anchors[2].x, LAYOUT.melody.top + 2)
+    148|     expect(props.onMoveNote).not.toHaveBeenCalled()
+       |                                  ^
+    149|   })
+    150| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/7]⎯
+
+ FAIL  src/tests/staffScore.test.tsx > StaffScore > 默认行宽按整小节对齐（3/4 → 15 拍/行，不再固定 16）
+Error: expect(element).toHaveAttribute("data-row-beats", "15") // element.getAttribute("data-row-beats") === "15"
+
+Expected the element to have attribute:
+  data-row-beats="15"
+Received:
+  data-row-beats="16"
+ ❯ src/tests/staffScore.test.tsx:160:47
+    158|     }
+    159|     renderStaff({ score: threeFour, beatsPerRow: undefined })
+    160|     expect(screen.getByTestId('score-row-0')).toHaveAttribute('data-ro…
+       |                                               ^
+    161|     expect(screen.getByTestId('score-row-1')).toHaveAttribute('data-ro…
+    162|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/7]⎯
+
+ FAIL  src/tests/staffScore.test.tsx > StaffScore > 跨行长音符：行尾续出、下行行首续入（同一音符下标）
+TestingLibraryElementError: Unable to find an element by: [data-testid="staff-tie-out-0-1"]
+
+Ignored nodes: comments, script, style
+<body>
+  <div>
+    <div
+      aria-label="谱面"
+      class="flex min-h-0 flex-col gap-2"
+    >
+      <div
+        class="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2/50 px-2 py-1.5 text-[11px]"
+      >
+        <span
+          aria-label="谱面视图"
+          class="flex items-center gap-0.5 rounded border border-border p-0.5"
+          role="group"
+        >
+          <button
+            aria-pressed="true"
+            class="rounded px-1.5 py-0.5 text-[10px] transition-colors bg-accent/15 font-medium text-accent"
+            data-testid="score-view-staff"
+            type="button"
+          >
+            五线谱
+          </button>
+          <button
+            aria-pressed="false"
+            class="rounded px-1.5 py-0.5 text-[10px] transition-colors text-muted hover:bg-surface-3 hover:text-fg"
+            data-testid="score-view-jianpu"
+            type="button"
+          >
+            简谱
+          </button>
+        </span>
+        <span
+          class="flex items-center gap-1"
+        >
+          <button
+            aria-label="缩小"
+            class="grid h-6 w-6 place-items-center rounded border border-border text-muted hover:text-fg"
+            type="button"
+          >
+            <svg
+              aria-hidden="true"
+              class="lucide lucide-minus h-3 w-3"
+              fill="none"
+              height="24"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+              width="24"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M5 12h14"
+              />
+            </svg>
+          </button>
+          <span
+            class="w-10 text-center font-mono text-muted"
+            data-testid="staff-zoom"
+          >
+            100
+            %
+          </span>
+          <button
+            aria-label="放大"
+            class="grid h-6 w-6 place-items-center rounded border border-border text-muted hover:text-fg"
+            type="button"
+          >
+            <svg
+              aria-hidden="true"
+              class="lucide lucide-plus h-3 w-3"
+              fill="none"
+              height="24"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+              width="24"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M5 12h14"
+              />
+              <path
+                d="M12 5v14"
+              />
+            </svg>
+          </button>
+        </span>
+        <label
+          class="flex items-center gap-1 text-muted"
+        >
+          插入时值
+          <select
+            aria-label="插入时值"
+            class="h-6 rounded border border-border bg-surface px-1 font-mono text-[11px] text-fg"
+          >
+            <option
+              value="4"
+            >
+              全音符
+            </option>
+            <option
+              value="3"
+            >
+              1/2·
+            </option>
+            <option
+              value="2"
+            >
+              1/2
+            </option>
+            <option
+              value="1.5"
+            >
+              1/4·
+            </option>
+            <option
+              value="1"
+            >
+              1/4
+            </option>
+            <option
+              value="0.75"
+            >
+              1/8·
+            </option>
+            <option
+              value="0.5"
+            >
+              1/8
+            </option>
+            <option
+              value="0.25"
+            >
+              1/16
+            </option>
+          </select>
+        </label>
+        <label
+          class="flex items-center gap-1 text-muted"
+        >
+          时值
+          <select
+            aria-label="时值"
+            class="h-6 rounded border border-border bg-surface px-1 font-mono text-[11px] text-fg disabled:opacity-50"
+            data-testid="staff-duration-select"
+            disabled=""
+          >
+            <option
+              disabled=""
+              value=""
+            >
+              时值
+            </option>
+            <option
+              value="4"
+            >
+              全音符
+            </option>
+            <option
+              value="3"
+            >
+              1/2·
+            </option>
+            <option
+              value="2"
+            >
+              1/2
+            </option>
+            <option
+              value="1.5"
+ ...
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/tests/staffScore.test.tsx:176:19
+    174|     }
+    175|     renderStaff({ score: crossRow, beatsPerRow: 8 })
+    176|     expect(screen.getByTestId('staff-tie-out-0-1')).toBeInTheDocument()
+       |                   ^
+    177|     expect(screen.getByTestId('staff-tie-in-1-1')).toBeInTheDocument()
+    178|     // 续段行首锚点仍指向原始下标 1（选中/删除/移动不分裂）
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/7]⎯
+
+
+[2m Test Files [22m [1m[31m3 failed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[31m7 failed[39m[22m[2m | [22m[1m[32m61 passed[39m[22m[90m (68)[39m
+[2m   Start at [22m 15:29:19
+[2m   Duration [22m 5.22s[2m (transform 628ms, setup 930ms, collect 1.19s, tests 1.23s, environment 2.56s, prepare 413ms)[22m
+

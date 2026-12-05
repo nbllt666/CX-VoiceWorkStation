@@ -1282,6 +1282,155 @@ class TestExpiredNotices:
 
 
 # ---------------------------------------------------------------------------
+# F5：清扫候选集必须覆盖「内存注册表之外」的磁盘草稿
+# ---------------------------------------------------------------------------
+
+_DISK_ONLY_ID = "0123456789abcdef0123456789abcdef"
+
+
+class TestDiskSweep:
+    """注册表是容量 64 的 LRU 缓存，清扫不能只看内存（否则第 65+ 个永不清理）。"""
+
+    def _write_disk_draft(self, root: Path, draft_id: str, days_old: float) -> Path:
+        draft_dir = root / draft_id
+        draft_dir.mkdir(parents=True)
+        updated = (
+            datetime.now().astimezone() - timedelta(days=days_old)
+        ).isoformat(timespec="seconds")
+        (draft_dir / "draft.json").write_text(
+            json.dumps(
+                {
+                    "draft_id": draft_id,
+                    "score": _seed_score(),
+                    "version": 1,
+                    "updated_at": updated,
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        return draft_dir
+
+    def test_disk_only_expired_draft_swept(self, tmp_path):
+        """不在内存注册表的过期磁盘草稿被清理，并写入删除通知"""
+        draft_dir = self._write_disk_draft(tmp_path, _DISK_ONLY_ID, days_old=10)
+        assert _DISK_ONLY_ID not in dr._REGISTRY
+
+        assert dr.sweep_expired_drafts(7) == 1
+        assert not draft_dir.exists()
+        assert [n["draft_id"] for n in dr.take_expired_notices()] == [_DISK_ONLY_ID]
+
+    def test_beyond_registry_capacity_swept(self, tmp_path):
+        """超过注册表上限（64）被 LRU 淘汰的草稿，磁盘过期后仍可被清扫"""
+        ids = [_create(_seed_score()) for _ in range(dr._REGISTRY_MAX_ENTRIES + 1)]
+        evicted = ids[0]
+        assert evicted not in dr._REGISTRY, "最老草稿应已被 LRU 淘汰"
+        draft_dir = tmp_path / evicted
+        draft_path = draft_dir / "draft.json"
+        assert draft_path.is_file()
+
+        data = json.loads(draft_path.read_text(encoding="utf-8"))
+        data["updated_at"] = (
+            datetime.now().astimezone() - timedelta(days=10)
+        ).isoformat(timespec="seconds")
+        draft_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+        assert dr.sweep_expired_drafts(7) == 1
+        assert not draft_dir.exists()
+        assert evicted in [n["draft_id"] for n in dr.take_expired_notices()]
+
+    def test_disk_fresh_draft_untouched(self, tmp_path):
+        """磁盘-only 草稿未过期 → 不清扫"""
+        draft_dir = self._write_disk_draft(tmp_path, _DISK_ONLY_ID, days_old=1)
+        assert dr.sweep_expired_drafts(7) == 0
+        assert draft_dir.is_dir()
+        assert dr.take_expired_notices() == []
+
+    def test_disk_dir_without_draft_json_untouched(self, tmp_path):
+        """没有 draft.json 的目录不是草稿，清扫不得删除"""
+        other_id = "fedcba9876543210fedcba9876543210"
+        orphan = tmp_path / other_id
+        orphan.mkdir()
+        (orphan / "notes.txt").write_text("keep", encoding="utf-8")
+
+        assert dr.sweep_expired_drafts(7) == 0
+        assert orphan.is_dir() and (orphan / "notes.txt").is_file()
+
+    def test_invalid_dir_name_untouched(self, tmp_path):
+        """非法目录名（非 uuid4().hex）即使带 draft.json 也不进入清扫候选"""
+        illegal = tmp_path / "not-a-draft"
+        illegal.mkdir()
+        (illegal / "draft.json").write_text(
+            json.dumps(
+                {
+                    "draft_id": "not-a-draft",
+                    "score": _seed_score(),
+                    "version": 1,
+                    "updated_at": (
+                        datetime.now().astimezone() - timedelta(days=30)
+                    ).isoformat(timespec="seconds"),
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+        assert dr.sweep_expired_drafts(7) == 0
+        assert illegal.is_dir()
+        assert dr.take_expired_notices() == []
+
+    def test_corrupted_disk_draft_untouched(self, tmp_path):
+        """draft.json 损坏 → 跳过（不删、不计数），交人工处理"""
+        broken_id = "aaaabbbbccccddddeeeeffff00001111"
+        broken = tmp_path / broken_id
+        broken.mkdir()
+        (broken / "draft.json").write_text("{not json", encoding="utf-8")
+
+        assert dr.sweep_expired_drafts(7) == 0
+        assert (broken / "draft.json").is_file()
+        assert dr.take_expired_notices() == []
+
+    def test_mixed_memory_and_disk_swept_once(self, tmp_path):
+        """内存过期 + 磁盘-only 过期同轮清扫：各删一次、通知无重复（无双删）"""
+        memory_id = _create(_seed_score())
+        dr._REGISTRY[memory_id]["updated_at"] = (
+            datetime.now().astimezone() - timedelta(days=10)
+        ).isoformat(timespec="seconds")
+        disk_dir = self._write_disk_draft(tmp_path, _DISK_ONLY_ID, days_old=10)
+
+        assert dr.sweep_expired_drafts(7) == 2
+        assert memory_id not in dr._REGISTRY
+        assert not (tmp_path / memory_id).exists()
+        assert not disk_dir.exists()
+
+        noticed = [n["draft_id"] for n in dr.take_expired_notices()]
+        assert sorted(noticed) == sorted([memory_id, _DISK_ONLY_ID])
+        assert len(noticed) == len(set(noticed)), "同一草稿不得产生重复通知"
+
+    def test_recheck_skips_draft_updated_during_sweep(self, tmp_path, monkeypatch):
+        """扫描后、删除前草稿被更新（TOCTOU）：删除前重读 updated_at 拒绝删除"""
+        draft_dir = self._write_disk_draft(tmp_path, _DISK_ONLY_ID, days_old=10)
+        original = dr._read_draft_summary
+        calls = {"n": 0}
+
+        def fake_summary(path, draft_id):
+            summary = original(path, draft_id)
+            if summary is None or draft_id != _DISK_ONLY_ID:
+                return summary
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return summary  # 候选扫描：过期
+            fresh = dict(summary)
+            fresh["updated_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+            return fresh  # 删除前重读：已被更新为"刚编辑"
+
+        monkeypatch.setattr(dr, "_read_draft_summary", fake_summary)
+        assert dr.sweep_expired_drafts(7) == 0
+        assert draft_dir.is_dir()
+        assert dr.take_expired_notices() == []
+
+
+# ---------------------------------------------------------------------------
 # 10#6：并发用例（线程池并发发命令到同一草稿）
 # ---------------------------------------------------------------------------
 

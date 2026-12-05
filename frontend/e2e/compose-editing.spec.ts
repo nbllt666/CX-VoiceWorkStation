@@ -71,4 +71,14 @@ test('谱面编辑闭环：选中→时值→歌词→撤销→重做→删除',
   await bpmInput.blur()
   await expect(version).toContainText('v7')
   await expect(page.getByTestId('workspace-dockview')).toContainText('BPM 90')
+
+  // 和弦 chip 在真实浏览器可点击（命中层不再遮挡）：新增和弦 → 点击 → 选中态
+  await page.getByLabel('和弦名').fill('C')
+  await page.getByRole('button', { name: '添加' }).click()
+  const chordChip = page.getByRole('button', { name: '和弦 C（序号 0）' })
+  await expect(chordChip).toBeVisible()
+  await expect(chordChip).toHaveAttribute('aria-pressed', 'false')
+  await chordChip.click()
+  await expect(chordChip).toHaveAttribute('aria-pressed', 'true')
+  await expect(version).toContainText('v8')
 })

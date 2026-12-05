@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest'
 import type { Score } from '@/api/types'
 import {
   beatAtX,
+  beatsPerMeasure,
   buildScoreRows,
+  compoundGroupOffsets,
   drumKeyFromY,
   findNoteIndexAtBeat,
   insertIndexForBeat,
   melodyStarts,
   pitchFromY,
   scoreTotalBeats,
+  staffBeatsPerRow,
   xForBeat,
 } from '@/features/compose/music/scoreLayout'
 import {
@@ -135,6 +138,107 @@ describe('音乐库存镜像', () => {
 })
 
 describe('谱面行布局与命中', () => {
+  it('拍号换算为四分音符拍数（分母参与，6/8 = 3 拍）', () => {
+    expect(beatsPerMeasure('4/4')).toBe(4)
+    expect(beatsPerMeasure('3/4')).toBe(3)
+    expect(beatsPerMeasure('2/4')).toBe(2)
+    expect(beatsPerMeasure('6/8')).toBe(3)
+    expect(beatsPerMeasure('2/2')).toBe(4)
+    expect(beatsPerMeasure('12/8')).toBe(6)
+    // 非法/缺失回退 4/4；异常拍号被夹在 [1, 16]
+    expect(beatsPerMeasure(undefined)).toBe(4)
+    expect(beatsPerMeasure('abc')).toBe(4)
+    expect(beatsPerMeasure('0/4')).toBe(4)
+    expect(beatsPerMeasure('32/1')).toBe(16)
+  })
+
+  it('行宽按整小节对齐：4/4 保持 16，3/4 与 6/8 取整数个小节', () => {
+    expect(staffBeatsPerRow('4/4')).toBe(16)
+    expect(staffBeatsPerRow(undefined)).toBe(16)
+    expect(staffBeatsPerRow('3/4')).toBe(15)
+    expect(staffBeatsPerRow('6/8')).toBe(15)
+    expect(staffBeatsPerRow('2/4')).toBe(16)
+    expect(staffBeatsPerRow('12/8')).toBe(18)
+  })
+
+  it('复拍子分组边界：每 3 个八分音符一组（1.5 拍）', () => {
+    expect(compoundGroupOffsets('6/8')).toEqual([1.5])
+    expect(compoundGroupOffsets('9/8')).toEqual([1.5, 3])
+    expect(compoundGroupOffsets('12/8')).toEqual([1.5, 3, 4.5])
+    expect(compoundGroupOffsets('4/4')).toEqual([])
+    expect(compoundGroupOffsets('3/8')).toEqual([])
+    expect(compoundGroupOffsets('3/4')).toEqual([])
+  })
+
+  it('极小拍号不被下限抬升（1/8 = 0.5 拍、3/16 = 0.75 拍）', () => {
+    expect(beatsPerMeasure('1/8')).toBe(0.5)
+    expect(beatsPerMeasure('3/16')).toBe(0.75)
+    expect(beatsPerMeasure('0/4')).toBe(4)
+  })
+
+  it('跨行长音符按行切分：末段标续出、下一起始段标续入', () => {
+    const crossRow: Score = {
+      ...SCORE,
+      melody: [
+        { pitch: 'C4', beats: 4, lyric: '一' },
+        { pitch: 'D4', beats: 6, lyric: '二' },
+        { pitch: 'E4', beats: 6, lyric: '三' },
+      ],
+      chords: [],
+      accompaniment_tracks: [],
+    }
+    const rows = buildScoreRows(crossRow, 8)
+    // 第 0 行：C4 全在行内；D4 从第 4 拍起只露前 4 拍
+    expect(rows[0].melody.map((note) => note.index)).toEqual([0, 1])
+    const first = rows[0].melody[0]
+    expect(first).toMatchObject({ beats: 4, continuesFromPrev: false, continuesNext: false })
+    const tail = rows[0].melody[1]
+    expect(tail).toMatchObject({ start: 4, beats: 4, continuesFromPrev: false, continuesNext: true })
+    // 第 1 行：D4 续段从行首起 2 拍，E4 从第 10 拍起 6 拍
+    expect(rows[1].melody.map((note) => note.index)).toEqual([1, 2])
+    const head = rows[1].melody[0]
+    expect(head).toMatchObject({ start: 8, beats: 2, continuesFromPrev: true, continuesNext: false, lyric: '' })
+    expect(rows[1].melody[1]).toMatchObject({ start: 10, beats: 6, continuesFromPrev: false })
+    // 整谱音符下标不丢失
+    expect(scoreTotalBeats(crossRow)).toBe(16)
+  })
+
+  it('伴奏轨跨行事件同样按行切分（不溢出、下行有续段）', () => {
+    const crossTrack: Score = {
+      ...SCORE,
+      melody: [],
+      chords: [],
+      accompaniment_tracks: [
+        {
+          id: 'trk_piano',
+          name: '钢琴',
+          program: 0,
+          mode: 'manual',
+          events: [
+            { pitch: 'C3', beats: 4, offset: 0 },
+            { pitch: 'G3', beats: 6, offset: 4 },
+          ],
+        },
+      ],
+    }
+    const rows = buildScoreRows(crossTrack, 8)
+    expect(rows[0].tracks[0].events.map((event) => event.index)).toEqual([0, 1])
+    expect(rows[0].tracks[0].events[1]).toMatchObject({
+      index: 1,
+      offset: 4,
+      beats: 4,
+      continuesFromPrev: false,
+      continuesNext: true,
+    })
+    expect(rows[1].tracks[0].events[0]).toMatchObject({
+      index: 1,
+      offset: 8,
+      beats: 2,
+      continuesFromPrev: true,
+      continuesNext: false,
+    })
+  })
+
   it('按 beatsPerRow 分段，音符落在起始行', () => {
     const rows = buildScoreRows(SCORE, 4)
     expect(rows).toHaveLength(2)

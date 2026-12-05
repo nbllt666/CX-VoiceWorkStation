@@ -1,0 +1,121 @@
+
+Running 1 test using 1 worker
+
+  ✘  1 [chromium] › e2e\compose-editing.spec.ts:14:1 › 谱面编辑闭环：选中→时值→歌词→撤销→重做→删除 (30.2s)
+  ✘  2 [chromium] › e2e\compose-editing.spec.ts:14:1 › 谱面编辑闭环：选中→时值→歌词→撤销→重做→删除 (retry #1) (30.7s)
+  ✘  3 [chromium] › e2e\compose-editing.spec.ts:14:1 › 谱面编辑闭环：选中→时值→歌词→撤销→重做→删除 (retry #2) (30.2s)
+
+
+  1) [chromium] › e2e\compose-editing.spec.ts:14:1 › 谱面编辑闭环：选中→时值→歌词→撤销→重做→删除 ──────────────────────
+
+    Test timeout of 30000ms exceeded.
+
+    Error Context: test-results\compose-editing-谱面编辑闭环：选中→时值→歌词→撤销→重做→删除-chromium\error-context.md
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Test timeout of 30000ms exceeded.
+
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Browser logs:
+
+    <launching> C:\Users\NBLLT666\AppData\Local\ms-playwright\chromium-1234\chrome-win64\chrome.exe --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,BlockOriginHeaderModificationOnRedirect,AvoidCorsURLLoaderRestartOnRedirect,Translate,AutoDeElevate,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --disable-infobars --disable-search-engine-choice-screen --disable-sync --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=C:\Users\NBLLT666\AppData\Local\Temp\playwright_chromiumdev_profile-GZZKPZ --remote-debugging-pipe --no-startup-window
+    <launched> pid=40896
+    [pid=40896][err] [40896:43668:1205/080713.234:ERROR:google_apis\gcm\engine\registration_request.cc:291] Registration response error message: DEPRECATED_ENDPOINT
+    [pid=40896] <gracefully close start>
+    Call log:
+      - waiting for getByRole('button', { name: '和弦 C（序号 0）' })
+        - locator resolved to <button type="button" aria-pressed="false" aria-label="和弦 C（序号 0）" class="pointer-events-auto absolute -translate-x-1/2 rounded border px-1 py-0.5 font-mono text-[10px] border-border bg-surface-2 text-muted hover:text-fg">C</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is visible, enabled and stable
+          - scrolling into view if needed
+          - done scrolling
+          - <div role="group" tabindex="0" aria-label="谱面第 1 行" data-note-left="110" data-note-width="750" data-testid="staff-row-hit-0" data-track-anchors="trk_1,0,125,201;trk_1,1,390,211" class="absolute inset-0 cursor-crosshair focus:outline-none" data-melody-anchors="0:125:70,1:201:60,2:277:45,3:354:60,4:442:70,5:530:80"></div> intercepts pointer events
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is visible, enabled and stable
+          - scrolling into view if needed
+          - done scrolling
+          - <div role="group" tabindex="0" aria-label="谱面第 1 行" data-note-left="110" data-note-width="750" data-testid="staff-row-hit-0" data-track-anchors="trk_1,0,125,201;trk_1,1,390,211" class="absolute inset-0 cursor-crosshair focus:outline-none" data-melody-anchors="0:125:70,1:201:60,2:277:45,3:354:60,4:442:70,5:530:80"></div> intercepts pointer events
+        - retrying click action
+          - waiting 100ms
+        51 × waiting for element to be visible, enabled and stable
+           - element is visible, enabled and stable
+           - scrolling into view if needed
+           - done scrolling
+           - <div role="group" tabindex="0" aria-label="谱面第 1 行" data-note-left="110" data-note-width="750" data-testid="staff-row-hit-0" data-track-anchors="trk_1,0,125,201;trk_1,1,390,211" class="absolute inset-0 cursor-crosshair focus:outline-none" data-melody-anchors="0:125:70,1:201:60,2:277:45,3:354:60,4:442:70,5:530:80"></div> intercepts pointer events
+         - retrying click action
+           - waiting 500ms
+        - waiting for element to be visible, enabled and stable
+
+
+      79 |   await expect(chordChip).toBeVisible()
+      80 |   await expect(chordChip).toHaveAttribute('aria-pressed', 'false')
+    > 81 |   await chordChip.click()
+         |                   ^
+      82 |   await expect(chordChip).toHaveAttribute('aria-pressed', 'true')
+      83 |   await expect(version).toContainText('v8')
+      84 | })
+        at C:\CX-VoiceWorkStation\frontend\e2e\compose-editing.spec.ts:81:19
+
+    Error Context: test-results\compose-editing-谱面编辑闭环：选中→时值→歌词→撤销→重做→删除-chromium-retry1\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\compose-editing-谱面编辑闭环：选中→时值→歌词→撤销→重做→删除-chromium-retry1\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\compose-editing-谱面编辑闭环：选中→时值→歌词→撤销→重做→删除-chromium-retry1\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #2 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Test timeout of 30000ms exceeded.
+
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '和弦 C（序号 0）' })
+        - locator resolved to <button type="button" aria-pressed="false" aria-label="和弦 C（序号 0）" class="pointer-events-auto absolute -translate-x-1/2 rounded border px-1 py-0.5 font-mono text-[10px] border-border bg-surface-2 text-muted hover:text-fg">C</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is visible, enabled and stable
+          - scrolling into view if needed
+          - done scrolling
+          - <div role="group" tabindex="0" aria-label="谱面第 1 行" data-note-left="110" data-note-width="750" data-testid="staff-row-hit-0" data-track-anchors="trk_1,0,125,201;trk_1,1,390,211" class="absolute inset-0 cursor-crosshair focus:outline-none" data-melody-anchors="0:125:70,1:201:60,2:277:45,3:354:60,4:442:70,5:530:80"></div> intercepts pointer events
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is visible, enabled and stable
+          - scrolling into view if needed
+          - done scrolling
+          - <div role="group" tabindex="0" aria-label="谱面第 1 行" data-note-left="110" data-note-width="750" data-testid="staff-row-hit-0" data-track-anchors="trk_1,0,125,201;trk_1,1,390,211" class="absolute inset-0 cursor-crosshair focus:outline-none" data-melody-anchors="0:125:70,1:201:60,2:277:45,3:354:60,4:442:70,5:530:80"></div> intercepts pointer events
+        - retrying click action
+          - waiting 100ms
+        48 × waiting for element to be visible, enabled and stable
+           - element is visible, enabled and stable
+           - scrolling into view if needed
+           - done scrolling
+           - <div role="group" tabindex="0" aria-label="谱面第 1 行" data-note-left="110" data-note-width="750" data-testid="staff-row-hit-0" data-track-anchors="trk_1,0,125,201;trk_1,1,390,211" class="absolute inset-0 cursor-crosshair focus:outline-none" data-melody-anchors="0:125:70,1:201:60,2:277:45,3:354:60,4:442:70,5:530:80"></div> intercepts pointer events
+         - retrying click action
+           - waiting 500ms
+        - waiting for element to be visible, enabled and stable
+        - element is visible, enabled and stable
+        - scrolling into view if needed
+        - done scrolling
+
+
+      79 |   await expect(chordChip).toBeVisible()
+      80 |   await expect(chordChip).toHaveAttribute('aria-pressed', 'false')
+    > 81 |   await chordChip.click()
+         |                   ^
+      82 |   await expect(chordChip).toHaveAttribute('aria-pressed', 'true')
+      83 |   await expect(version).toContainText('v8')
+      84 | })
+        at C:\CX-VoiceWorkStation\frontend\e2e\compose-editing.spec.ts:81:19
+
+    Error Context: test-results\compose-editing-谱面编辑闭环：选中→时值→歌词→撤销→重做→删除-chromium-retry2\error-context.md
+
+  1 failed
+    [chromium] › e2e\compose-editing.spec.ts:14:1 › 谱面编辑闭环：选中→时值→歌词→撤销→重做→删除 ───────────────────────

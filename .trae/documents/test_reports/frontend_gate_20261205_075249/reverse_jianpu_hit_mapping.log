@@ -1,0 +1,51 @@
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mC:/CX-VoiceWorkStation/frontend[39m
+
+ [31m❯[39m src/tests/jianpuScore.test.tsx [2m([22m[2m18 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 343[2mms[22m[39m
+   [32m✓[39m jianpuToken / durationMarks[2m > [22mC 调音高映射为 1–7 级数，并给出高低音点[32m 6[2mms[22m[39m
+   [32m✓[39m jianpuToken / durationMarks[2m > [22m高低音点按调主音基准计算（G 调 C5 不带点）[32m 1[2mms[22m[39m
+   [32m✓[39m jianpuToken / durationMarks[2m > [22m拍数映射为横线/下划线（附点单独给出附点个数）[32m 1[2mms[22m[39m
+   [32m✓[39m jianpuToken / durationMarks[2m > [22m小调调号走关系大调（Am → C、Em → G、Dm → F）[32m 1[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m按小节渲染数字、歌词与和弦标记[32m 155[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m点数字选中音符；点空白按拍位插入（沿用相邻音高）[32m 28[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m6/8 按 3 拍分行（分母参与换算，不再取分子 6）[32m 17[2mms[22m[39m
+[31m   [31m×[31m JianpuScore[2m > [22m6/8 行宽被 360px 下限兜底时，点击仍按 beatWidth 映射（不随行宽均摊）[39m[32m 24[2mms[22m[39m
+[31m     → expected 0.75 to be 1 // Object.is equality[39m
+   [32m✓[39m JianpuScore[2m > [22m伴奏轨数字行可点选与插入[32m 13[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m左右拖动改拍位，上下拖动改八度[32m 18[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m上下拖动一个八度会改音高[32m 12[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m第二行起上下拖动改八度时保持原拍位（不叠加行起点）[32m 14[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m歌词内联编辑提交[32m 11[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m播放中只允许选中，不插入[32m 9[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m附点时值渲染附点（1.5 拍显示"1·"）[32m 5[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m小调谱面级数按关系大调显示（key=Am 时 A4 显示 6）[32m 4[2mms[22m[39m
+   [32m✓[39m JianpuScore 键盘路径[2m > [22m方向键移动选中、Delete 删除、Esc 取消选中[32m 14[2mms[22m[39m
+   [32m✓[39m JianpuScore 键盘路径[2m > [22m键盘 Delete 与鼠标路径共用末音符守卫[32m 6[2mms[22m[39m
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/tests/jianpuScore.test.tsx > JianpuScore > 6/8 行宽被 360px 下限兜底时，点击仍按 beatWidth 映射（不随行宽均摊）
+AssertionError: expected 0.75 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 0.75
+
+ ❯ src/tests/jianpuScore.test.tsx:187:26
+    185|     )
+    186|     const payload = callsOf<{ beat: number }>(props.onAddNote)[0]
+    187|     expect(payload.beat).toBe(1)
+       |                          ^
+    188|   })
+    189| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m17 passed[39m[22m[90m (18)[39m
+[2m   Start at [22m 08:05:20
+[2m   Duration [22m 4.81s[2m (transform 242ms, setup 346ms, collect 333ms, tests 343ms, environment 1.05s, prepare 147ms)[22m
+

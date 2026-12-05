@@ -6,16 +6,17 @@
  * - 可编辑：点数字选中、点空白按拍位插入、左右拖动改拍位、上下拖动改八度
  * - 与五线谱共用同一组回调（onAddNote / onMoveNote / onEditLyric），不新增后端命令
  */
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { Score } from '@/api/types'
 import type { Selection } from '@/stores/composerStore'
 import { cn } from '@/lib/cn'
 import { useI18n } from '@/i18n'
-import { buildScoreRows, drumLabel } from './music/scoreLayout'
+import { buildScoreRows, compoundGroupOffsets, drumLabel, staffBeatsPerRow } from './music/scoreLayout'
 import type { ScoreRow } from './music/scoreLayout'
 import { clamp, durationSpec, midiToPitch, parsePitch } from './music/pitch'
 import { isLastMelodyNote } from './music/scoreGuards'
+import { isChordSelected, isNoteSelected, noteStartBeat } from './music/selection'
 import { adjacentIndex, groupTrackEvents } from './staffLayout'
 import type { AddNoteInput, MoveNoteInput } from './StaffScore'
 
@@ -167,12 +168,15 @@ export function JianpuScore({
   const dragRef = useRef<DragState | null>(null)
   const [dragging, setDragging] = useState(false)
   const [guardHint, setGuardHint] = useState<string | null>(null)
-  const measureBeats = (() => {
-    const [numerator] = (score.time_signature ?? '4/4').split('/')
-    const value = Number(numerator)
-    return Number.isFinite(value) && value >= 2 && value <= 12 ? value : 4
-  })()
-  const rows = buildScoreRows(score, measureBeats)
+  // 简谱默认「一行一小节」，但极小拍号（1/8、1/16）会把行数放大到 4×拍数：
+  // 用 ≥4 拍取整小节兜底（常规拍号结果不变：4/4→4、3/4→3、6/8→3、12/8→6）。
+  const measureBeats = staffBeatsPerRow(score.time_signature, 4)
+  const rows = useMemo(() => buildScoreRows(score, measureBeats), [score, measureBeats])
+  /** 复拍子（6/8、9/8、12/8）的组边界：按 3 个八分音符一组画虚线 */
+  const groupOffsets = useMemo(
+    () => compoundGroupOffsets(score.time_signature),
+    [score.time_signature],
+  )
   const keyRoot = keyRootOf(score.key)
   const beatWidth = JIANPU_BEAT_WIDTH * zoom
   const deleteBlocked = isLastMelodyNote(score, selection.trackId, selection.noteIndex)
@@ -241,11 +245,9 @@ export function JianpuScore({
   const beatFromPointer = (event: ReactPointerEvent<HTMLElement>, row: ScoreRow): number => {
     const rowElement = rowElementOf(event)
     const rect = (rowElement ?? (event.currentTarget as HTMLElement)).getBoundingClientRect()
-    const usable = Math.max(1, rect.width - JIANPU_CONTENT_PAD * 2)
-    const ratio = rect.width > 0
-      ? clamp((event.clientX - rect.left - JIANPU_CONTENT_PAD) / usable, 0, 1)
-      : 0
-    const raw = row.start + ratio * row.beats
+    // 与绘制同一把尺：音符按 beatWidth 定位（xOf），命中不能再按「整行宽度均摊」，
+    // 否则行宽被 360px 下限兜底时（6/8 等短小节）会与可见音符错位（GN-004 F2）
+    const raw = row.start + (event.clientX - rect.left - JIANPU_CONTENT_PAD) / Math.max(1, beatWidth)
     return clamp(Math.round(raw * 4) / 4, row.start, row.end)
   }
 
@@ -300,13 +302,9 @@ export function JianpuScore({
   }
 
   const dragRowStart = (drag: DragState, row: ScoreRow): number => {
-    // 仅上下拖动（改八度）时保持原拍位：主旋律按累计拍位，伴奏按事件 offset
-    if (drag.trackId === 'melody') {
-      // score.melody 的拍位是从 0 起的绝对累计值，不能再叠加行起点
-      return score.melody.slice(0, drag.noteIndex).reduce((sum, note) => sum + note.beats, 0)
-    }
-    const track = score.accompaniment_tracks?.find((item) => item.id === drag.trackId)
-    return track?.events?.[drag.noteIndex]?.offset ?? row.start
+    // 仅上下拖动（改八度）时保持原拍位：melody 走 melodyStarts 累计、伴奏走 event.offset，
+    // 与五线谱 `buildScoreRows` 同一真相源（05#10：不再在此重复累计求和）
+    return noteStartBeat(score, drag.trackId, drag.noteIndex) ?? row.start
   }
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
@@ -377,9 +375,10 @@ export function JianpuScore({
               <button
                 key={`${chord.index}-${chord.start}`}
                 type="button"
+                aria-pressed={isChordSelected(selection, chord.index)}
                 className={cn(
                   'absolute z-10 -translate-x-1/2 rounded border px-1 py-0.5 font-mono text-[10px]',
-                  selection.chordIndex === chord.index
+                  isChordSelected(selection, chord.index)
                     ? 'border-accent bg-accent/15 text-accent'
                     : 'border-border bg-surface-2 text-muted hover:text-fg',
                 )}
@@ -390,6 +389,20 @@ export function JianpuScore({
                 {chord.chord}
               </button>
             ))}
+
+            {/* 复拍子分组线（6/8 = 3+3 等）：纯装饰，不参与命中 */}
+            {groupOffsets
+              .map((offset) => row.start + offset)
+              .filter((groupBeat) => groupBeat > row.start + 1e-9 && groupBeat < row.end - 1e-9)
+              .map((groupBeat) => (
+                <div
+                  key={`group-${groupBeat}`}
+                  data-testid={`jianpu-group-${row.index}-${Math.round(groupBeat * 100) / 100}`}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute bottom-1 top-8 border-l border-dashed border-border/70"
+                  style={{ left: xOf(groupBeat) }}
+                />
+              ))}
 
             {/* 主旋律 */}
             <div
@@ -406,13 +419,14 @@ export function JianpuScore({
                   const token = jianpuToken(note.pitch, keyRoot)
                   const marks = durationMarks(note.beats)
                   const width = Math.max(26, note.beats * beatWidth)
-                  const selected =
-                    selection.trackId === 'melody' && selection.noteIndex === note.index
+                  const selected = isNoteSelected(selection, 'melody', note.index)
                   return (
                     <button
-                      key={note.index}
+                      key={`${note.index}-${note.start}`}
                       type="button"
                       data-testid={`jianpu-note-${note.index}`}
+                      data-continues-from-prev={note.continuesFromPrev || undefined}
+                      data-continues-next={note.continuesNext || undefined}
                       aria-pressed={selected}
                       aria-label={t('compose.jianpuNote', {
                         index: note.index,
@@ -436,6 +450,22 @@ export function JianpuScore({
                         endDrag(event, row)
                       }}
                     >
+                      {note.continuesFromPrev ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-1.5 left-0 text-[10px] leading-none text-accent/70"
+                        >
+                          ⌒
+                        </span>
+                      ) : null}
+                      {note.continuesNext ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-1.5 right-0 text-[10px] leading-none text-accent/70"
+                        >
+                          ⌒
+                        </span>
+                      ) : null}
                       <span className="h-2.5 text-[9px] leading-none text-accent/80">
                         {token && token.dotsAbove > 0 ? '•'.repeat(token.dotsAbove) : ''}
                       </span>
@@ -465,7 +495,9 @@ export function JianpuScore({
               </div>
 
               <div className="absolute inset-x-0 top-12 flex">
-                {row.melody.map((note) => (
+                {row.melody
+                  .filter((note) => !note.continuesFromPrev)
+                  .map((note) => (
                   <label
                     key={note.index}
                     className="absolute top-0"
@@ -516,10 +548,9 @@ export function JianpuScore({
                   </span>
                   {groupTrackEvents(track.events).map((group) => {
                     const width = Math.max(22, group.beats * beatWidth)
-                    const selected =
-                      selection.trackId === track.id &&
-                      selection.noteIndex !== null &&
-                      group.indices.includes(selection.noteIndex)
+                    const selected = group.indices.some((index) =>
+                      isNoteSelected(selection, track.id, index),
+                    )
                     const token = track.isPercussion
                       ? null
                       : jianpuToken(group.pitches[0], keyRoot)

@@ -1,0 +1,20 @@
+{
+  "skill": "s0402-frontend-triple-gate",
+  "timestamp": "2026-12-05 07:27:00+08:00",
+  "status": "PASSED",
+  "state": "已闭合",
+  "evidence_path": ".trae/documents/test_reports/frontend_gate_20261205_070332/",
+  "summary": "F5/F6/05#10 后三重闸（GN-004 修正后复跑）：单测 48 文件 / 358 用例全绿（新增 selectionParity 8 例）；Playwright 24 passed + 5 skipped（与基线一致）；Mock 回归 8 组：7 PASS + 1 条 opt-in skip。后端另有补充证据：991 passed / 2 skipped。",
+  "tests": {
+    "test1_unit_vitest": { "status": "PASS", "files": 48, "cases": 358, "log": "test1_streamlit.log",
+      "note": "本仓无 Streamlit，Test1 语义映射为 vitest（文件名为 s0402 固定契约）；GN-004 修正后已复跑覆盖。" },
+    "test2_e2e_playwright": { "status": "PASS", "cases": 24, "skipped": 5, "log": "test2_playwright.log" },
+    "test3_mock_regression": { "status": "PASS", "checklist": "test3_mock_checklist.md", "items": 8, "passed": 7,
+      "not_covered": ["第 8 项：真实后端契约冒烟默认 skip（VW_REAL_E2E=1 才跑）"],
+      "backend_supplementary": ["tests/test_draft_registry.py::TestDiskSweep（8 例）", "tests/test_vocal_separator.py 取消 2 例"] }
+  },
+  "failed_cases": [],
+  "extra": { "typecheck": { "status": "PASS", "errors": 0 }, "backend_pytest": { "status": "PASS", "passed": 991, "skipped": 2 } },
+  "next_actions": ["重建 dist/MANIFEST 并跑 verify_offline（已完成：指纹 89b52174489b7bfc…，PASS=9 WARN=1 FAIL=0）", "GN-004 复核 F5/F6/05#10 增量（已执行：CAUTION-PASS，F1/F2/F3/F5–F10 已处置或登记）"],
+  "rerun_entry": "cd frontend; npx vitest run && npx playwright test"
+}

@@ -126,6 +126,85 @@ describe('StaffScore', () => {
     expect(screen.getByLabelText('第 0 个音符歌词')).toHaveValue('星')
   })
 
+  it('和弦留白区点击不插入音符（不落成该行最高音）', () => {
+    const { props } = renderStaff()
+    const hit = screen.getByTestId('staff-row-hit-0')
+    mockRect(hit)
+    const area = noteArea(hit)
+    // 和弦 chip 条位于 melody band 顶部留白（谱表上方），不属于谱表可编辑区
+    firePointer(hit, 'pointerdown', area.left + area.width / 2, LAYOUT.melody.top + 2)
+    expect(props.onAddNote).not.toHaveBeenCalled()
+    expect(props.onSelectNote).not.toHaveBeenCalled()
+  })
+
+  it('拖到另一条轨的谱表取消移动（跨轨落点不提交）', () => {
+    const { props } = renderStaff()
+    const hit = screen.getByTestId('staff-row-hit-0')
+    mockRect(hit)
+    const anchors = melodyAnchors(hit)
+    const band = LAYOUT.tracks[0]
+    const y = band.top + band.height / 2
+    firePointer(hit, 'pointerdown', anchors[0].x, anchors[0].y)
+    firePointer(hit, 'pointermove', anchors[2].x, y)
+    firePointer(hit, 'pointerup', anchors[2].x, y)
+    expect(props.onMoveNote).not.toHaveBeenCalled()
+  })
+
+  it('同轨留白落点不取消纵向改音高（谱表上缘音符仍可上移）', () => {
+    const highScore: Score = {
+      ...SCORE,
+      melody: [{ pitch: 'C5', beats: 8, lyric: '' }],
+      chords: [],
+      accompaniment_tracks: [],
+    }
+    const { props } = renderStaff({ score: highScore })
+    const hit = screen.getByTestId('staff-row-hit-0')
+    mockRect(hit)
+    const anchors = melodyAnchors(hit)
+    const targetY = anchors[0].y - 20 // 越过谱表上缘（留白），仍属同轨手势
+    firePointer(hit, 'pointerdown', anchors[0].x, anchors[0].y)
+    firePointer(hit, 'pointermove', anchors[0].x, targetY)
+    firePointer(hit, 'pointerup', anchors[0].x, targetY)
+    expect(props.onMoveNote).toHaveBeenCalledTimes(1)
+    const payload = callsOf<{ pitch?: string }>(props.onMoveNote)[0]
+    expect(payload.pitch).toBeDefined()
+    expect(payload.pitch).not.toBe('C5')
+  })
+
+  it('默认行宽按整小节对齐（3/4 → 15 拍/行，不再固定 16）', () => {
+    const threeFour: Score = {
+      ...SCORE,
+      time_signature: '3/4',
+      melody: Array.from({ length: 20 }, () => ({ pitch: 'C4', beats: 1, lyric: '' })),
+      chords: [],
+      accompaniment_tracks: [],
+    }
+    renderStaff({ score: threeFour, beatsPerRow: undefined })
+    expect(screen.getByTestId('score-row-0')).toHaveAttribute('data-row-beats', '15')
+    expect(screen.getByTestId('score-row-1')).toHaveAttribute('data-row-beats', '5')
+  })
+
+  it('跨行长音符：行尾续出、下行行首续入（同一音符下标）', () => {
+    const crossRow: Score = {
+      ...SCORE,
+      melody: [
+        { pitch: 'C4', beats: 4, lyric: '一' },
+        { pitch: 'D4', beats: 6, lyric: '二' },
+        { pitch: 'E4', beats: 6, lyric: '三' },
+      ],
+      chords: [],
+      accompaniment_tracks: [],
+    }
+    renderStaff({ score: crossRow, beatsPerRow: 8 })
+    expect(screen.getByTestId('staff-tie-out-0-1')).toBeInTheDocument()
+    expect(screen.getByTestId('staff-tie-in-1-1')).toBeInTheDocument()
+    // 续段行首锚点仍指向原始下标 1（选中/删除/移动不分裂）
+    const anchors = melodyAnchors(screen.getByTestId('staff-row-hit-1'))
+    expect(anchors.map((item) => item.index)).toEqual([1, 2])
+    // 续段不重复歌词输入（歌词只属于首段）
+    expect(screen.getAllByLabelText('第 1 个音符歌词')).toHaveLength(1)
+  })
+
   it('点击音符图形位置即选中该音符（用排版锚点而非线性拍位）', () => {
     const { props } = renderStaff()
     const hit = screen.getByTestId('staff-row-hit-0')
@@ -146,8 +225,8 @@ describe('StaffScore', () => {
     const hit = screen.getByTestId('staff-row-hit-0')
     mockRect(hit)
     const anchors = melodyAnchors(hit)
-    // 同一 x、纵向偏离符头超过纵向容差（20px）但仍在谱表内 → 不是"选中"，而是按拍位插入
-    firePointer(hit, 'pointerdown', anchors[1].x, anchors[1].y + 30)
+    // 同一 x、纵向偏离符头超过纵向容差（20px）但仍在谱表±加线内 → 不是"选中"，而是按拍位插入
+    firePointer(hit, 'pointerdown', anchors[1].x, anchors[1].y - 25)
     expect(props.onSelectNote).not.toHaveBeenCalled()
     expect(props.onAddNote).toHaveBeenCalledTimes(1)
   })

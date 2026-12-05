@@ -1,0 +1,25 @@
+{
+  "skill": "s0402-frontend-triple-gate",
+  "timestamp": "2026-12-05 15:56:30+08:00",
+  "status": "PASSED",
+  "state": "已闭合",
+  "evidence_path": ".trae/documents/test_reports/frontend_gate_20261205_155200/",
+  "summary": "批次 6 最终态（含 GN-004 F1/F2 修正）：单测 48 文件 / 375 用例全绿；Playwright 24 passed + 5 skipped；Mock 回归 8 组：7 PASS + 1 opt-in skip；后端 993 passed / 2 skipped。",
+  "tests": {
+    "test1_unit_vitest": { "status": "PASS", "files": 48, "cases": 375, "log": "test1_streamlit.log",
+      "note": "本仓无 Streamlit，Test1 语义映射为 vitest（文件名为 s0402 固定契约）。" },
+    "test2_e2e_playwright": { "status": "PASS", "cases": 24, "skipped": 5, "log": "test2_playwright.log" },
+    "test3_mock_regression": { "status": "PASS", "checklist": "test3_mock_checklist.md", "items": 8, "passed": 7,
+      "not_covered": ["第 8 项：真实后端契约冒烟默认 skip（VW_REAL_E2E=1 才跑）"] }
+  },
+  "failed_cases": [],
+  "extra": {
+    "typecheck": { "status": "PASS", "errors": 0 },
+    "build": { "status": "PASS", "log": "build.log" },
+    "manifest_check": { "status": "PASS", "log": "manifest_check.log" },
+    "backend_pytest": { "status": "PASS", "passed": 993, "skipped": 2 },
+    "reverse_proofs": ["reverse_batch6.log", "reverse_batch6_fixes.log"]
+  },
+  "next_actions": ["verify_offline 已跑：PASS=9 WARN=1 FAIL=0 SKIP=1（review_20261205/verify_offline_final_1554.log）", "GN-004 批次 6 审查已执行（CAUTION-PASS，F1-F10 已处置）"],
+  "rerun_entry": "cd frontend; npx vitest run && npx playwright test"
+}

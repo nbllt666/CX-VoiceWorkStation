@@ -571,3 +571,99 @@
 - 证据/元数据：**F3** test3 清单证据改 `errorBoundary.test.tsx`；**F4/F13** 文档盘符改 `c:`、`issue_id` 去重（模块4-01/02）、补 `ScorePanel.tsx`/`timeline/README.md`、移除未改文件；**F8** Host 文档步骤勾选；**F9** 补 `test2_playwright.first-run.log`（逐字摘录）；**F10** 桌面文档「托盘」表述更正。
 - **F7** 保留 `testserver`/`test` 无条件放行（单标签主机名公网不可解析），已在 `_BUILTIN_ALLOWED_HOSTS` 注释与变更文档登记理由。
 
+
+## P-5 批次 4 交接（2026-12-05 07:10，F5/F6/05#10 已闭合）
+
+1. **做到哪了**：F5（草稿 TTL 清扫候选集 = 内存 ∪ 磁盘，`main.py` 30 分钟周期清扫 + 关闭取消）、F6（分离取消 `terminate` 链 2 条用例 + 反证）、05#10（新增 `music/selection.ts` 作为选中口径唯一来源、`staffLayout.anchorsForSelection`、两视图改调用，8 条 parity 用例）全部落地。
+2. **为什么**：F5 是「注册表是缓存却被当全集」的真实清理缺口（磁盘第 65+ 过期草稿永不清理/不通知）；F6 是已有取消分支零证据；05#10 是审查复核留下的「双视图选中/锚点两套实现」部分修项。
+3. **未闭合项**：周期清扫 30 分钟节奏未长跑观测；真实 demucs 子进程取消未实跑（引擎未安装）；两视图锚点几何仍各自实现（VexFlow vs 等比线性，属渲染引擎差异，已登记不强行统一）；P2/P3 约 290 条与需真实环境项（NSSM、NetworkService ACL、Docker 非 root、双标签并发、A/B 真实播放）保持登记。
+4. **接续入口**：`.trae/documents/20261205_模块3_草稿磁盘扫描清扫.md`、`20261205_模块2_分离取消用例.md`、`20261205_模块4_双谱面选中统一.md`；代码入口 `workstation/music/draft_registry.py`（`_iter_disk_draft_ids` / `_delete_disk_draft`）、`workstation/main.py`（`_draft_sweep_loop`）、`frontend/src/features/compose/music/selection.ts`。
+5. **状态**：F5 / F6 / 05#10 **已闭合**；三重闸 PASSED（证据 `frontend_gate_20261205_070332/`）；GN-004 已执行（CAUTION-PASS，处置见下节）。
+6. **证据**：后端 991 passed / 2 skipped；前端 typecheck 0 错、vitest 48 文件 / 358 用例、Playwright 24 passed + 5 skipped；`--check` 三份一致（MANIFEST 18865 条）；`verify_offline --no-smoke` PASS=9 WARN=1 FAIL=0（`review_20261205/verify_offline_final.log`）；反证三组（关闭磁盘扫描 2 例红、移除取消 terminate 1 例红、简谱判定忽略 trackId 1 例红）。
+7. **裁决追踪**：perf 门禁维持软门禁（45/55fps 告警、15fps 硬下限）沿用上一轮人类裁决，本批无新增机向人请示。
+
+## GN-004 P-5 批次 4 审查处置（2026-12-05 07:30，CAUTION-PASS）
+
+- 结论：**警示放行**，无阻断、无 SOFT_BLOCK（agent ce252d8e-d7af-446a-8161-de9223d09f81）；三项实现与证据「已闭合」，F1–F10 全部处置。
+- **F1（必须修正）**：三份文档 frontmatter `timestamp` 由虚构 10:00:00 改为实际创建时间（06:54:37 / 06:54:45 / 06:55:03），消除「文档时间晚于证据」与「先写后改」时序矛盾。
+- **F2**：三份文档第三章实现步骤全部按实际勾选（并补 lifespan 任务断言步骤）。
+- **F3（代码）**：`main.py` 的 `create_task(_draft_sweep_loop(), name="draft-sweep")` 移出「启动清扫」try 块 → 周期清扫不再依赖启动清扫成功。
+- **F4**：关闭时 `to_thread` 工作线程不可取消的边界已写入模块3 文档未闭合项 2。
+- **F5**：`anchorsForSelection` 改为直接按下标过滤，并在注释声明「轨维度由锚点列表选择保证」（不再用恒真的轨判定假装共享）。
+- **F6**：修正 parity 用例中「旧实现曾把 null 当 0 比较」的失实注释。
+- **F7**：`summary.json` 的 `items/passed/not_covered` 改为与 Test3 清单一一对应，后端用例移入 `backend_supplementary`。
+- **F8**：文档内文件名/函数名统一为实际值（`selectionParity.test.tsx`、`_parse_updated_at`、`test_cancel_survives_process_already_exited`）。
+- **F9**：模块3 文档改准确引用（`tests/test_cxfc_plugin.py` 的 `lifespan_context`，非 `TestClient`），并补「lifespan 内 `draft-sweep` 任务存在 / 退出后不残留」断言，闭合该项。
+- **F10**：补 2 条用例——内存+磁盘混合同轮清扫 `removed == 2` 且通知无重复；扫描后删除前被更新的 TOCTOU 二次校验拒绝删除。
+- 复跑：后端 **991 passed / 2 skipped**；前端 typecheck 0 错、vitest **48/358**、Playwright **24 passed + 5 skipped**；dist 指纹 **89b52174489b7bfc…**、MANIFEST **18865**、`verify_offline` **PASS=9 WARN=1 FAIL=0**；三重闸证据目录四件已按最终态重写。
+
+## 交付门禁当前态（2026-12-05 07:30，P-5 批次 4 后 · 最终态）
+
+- `build_offline_manifest.py --check` → 退出 0（三份一致）；`MANIFEST.sha256` **18865 条**（dist 指纹 `89b52174489b7bfcf3f463d01f68f03f…`）。
+- `verify_offline --no-smoke` → **PASS=9 WARN=1 FAIL=0 SKIP=1**（唯一 WARN：enginepack 离线包未构建）。
+- `pytest tests/ -q --ignore=tests/e2e` → **991 passed, 2 skipped**。
+- `cd frontend; npm run typecheck` → 0 错；`npx vitest run` → **48 文件 / 358 用例**；`npx playwright test` → **24 passed / 5 skipped**（skip = #55 真实契约冒烟 opt-in）。
+
+## P-5 批次 5 交接（2026-12-05 08:14，拍号分母 + 和弦留白区已闭合）
+
+1. **做到哪了**：新增 `beatsPerMeasure()`（`n*4/d`，非法回退 4、夹取 [1,16]）并供简谱分行；`buildScoreRows` 移除 4 拍下限、显式 `beatsPerRow` 原样生效；`bandAtY` 主旋律收敛为「谱表 ± 加线」，和弦 chip 留白与 22px 装饰区不再插入音符；GN-004 审查后追加 F1（和弦 chip `z-20` + 双视图 `aria-pressed`）、F2（简谱命中改用 `beatWidth`）、F9（清理旧 docstring）。
+2. **为什么**：6/8 按分子取 6 拍导致行宽/行数/小节线全错；和弦留白区点击会 clamp 成该行最高音，属用户可感知的静默误写；F1/F2 是本批暴露的真实缺陷（chip 被命中层遮挡、短小节命中与绘制两套横坐标）。
+3. **未闭合项**：跨行长音符仍按起始行归属（无 tie/切分）；五线谱仍固定 `beatsPerRow`（设计取舍）；复合拍号强弱分组（6/8=3+3）未可视化；拖动落点未判定纵向命中带（F3）；极小拍号（1/8、3/16）被下限 1 抬升导致小节线错位（F5）。
+4. **接续入口**：`.trae/documents/20261205_模块4_拍号与和弦留白区.md`；代码 `music/scoreLayout.ts`（`beatsPerMeasure` / `buildScoreRows`）、`staffLayout.ts`（`bandAtY`）、`JianpuScore.tsx`（`beatFromPointer`）、`StaffScore.tsx`（chips `z-20`）。
+5. **状态**：两项 P2 **已闭合**；三重闸 PASSED（`frontend_gate_20261205_080857/`）；GN-004 已执行（CAUTION-PASS，F1–F10 处置见下节）。
+6. **证据**：vitest 48 文件 / 364 用例；Playwright 24 passed + 5 skipped（含 chord chip 点击断言）；typecheck 0 错；dist 指纹 `5245b82c727844f7…`；MANIFEST 18865；`verify_offline --no-smoke` PASS=9 WARN=1 FAIL=0 SKIP=1（`review_20261205/verify_offline_final_0810.log`）；反证 4 组原始日志随闸门目录落盘。
+7. **裁决追踪**：本批无新增机向人请示（均属 05 报告已定性的 P2 缺陷修复）。
+
+## GN-004 P-5 批次 5 审查处置（2026-12-05 08:15，CAUTION-PASS）
+
+- 结论：**警示放行**，无阻断、无 SOFT_BLOCK（agent f6ec6158-6d04-4aaf-96a4-dea19e614d2b）；两项 P2 核心修复成立，F1–F10 全部处置。
+- **F1（警示，已修）**：和弦 chip 被 `absolute inset-0` 命中层遮挡 → chip 容器 `z-20` + 双视图 `aria-pressed`；`e2e/compose-editing.spec.ts` 新增「新增和弦 → 点 chip → aria-pressed=true、v8」；反证 `reverse_chord_chip_zindex.log`（去掉 z-20 → click 被拦截）。
+- **F2（警示，已修）**：简谱 `beatFromPointer` 按整行宽度均摊，与 `xOf` 的 64px/拍两套横坐标；6/8 行宽被 360px 下限兜底时错位。改为按 `beatWidth` 换算；新增 6/8 命中用例；反证 `reverse_jianpu_hit_mapping.log`（旧口径得 0.75，期望 1）。
+- **F3（建议，登记）**：拖动落点未判 `bandAtY`，拖到留白仍提交 `move_note` → 模块4 文档 §5.2 第 4 条。
+- **F4（建议，已修文）**：文档对「底部歌词条」建模不准 → 改为「向下 22px 装饰区」。
+- **F5（建议，登记）**：`clamp(...,1,16)` 下限使 1/8、3/16 被抬到 1 拍 → §5.2 第 5 条。
+- **F6（建议，已修）**：文档 timestamp 改为实际 07:46:53；note 标题时间改为 08:14。
+- **F7（建议，已修）**：所有验收口径补 `SKIP=1`（`--no-smoke`）。
+- **F8（建议，已修）**：反证 4 组与 `build.log`、`manifest_check.log` 随闸门目录落盘。
+- **F9（建议，已修）**：删除 `bandAtY` 上方残留旧 docstring。
+- **F10（警示，已修）**：F1/F2/F3/F5 全部登记为已修或未闭合，不再遗漏。
+- 复跑：vitest **48/364**；Playwright **24 passed + 5 skipped**；typecheck 0 错；dist 指纹 **5245b82c727844f7…**；MANIFEST **18865**；`verify_offline` **PASS=9 WARN=1 FAIL=0 SKIP=1**；闸门证据 `frontend_gate_20261205_080857/`（四件 + 反证 4 份 + build/manifest 日志）。
+
+## 交付门禁当前态（2026-12-05 08:15，P-5 批次 5 后 · 最终态）
+
+- `build_offline_manifest.py --check` → 退出 0（三份一致）；`MANIFEST.sha256` **18865 条**（dist 指纹 `5245b82c727844f743100c662a751f7507a7a5ede5d01f7c6660a422b85e9513`）。
+- `verify_offline --no-smoke` → **PASS=9 WARN=1 FAIL=0 SKIP=1**（唯一 WARN：enginepack 离线包未构建；SKIP=后端冒烟）。
+- `pytest tests/ -q --ignore=tests/e2e` → **991 passed, 2 skipped**（批次 4 后未再改后端）。
+- `cd frontend; npm run typecheck` → 0 错；`npx vitest run` → **48 文件 / 364 用例**；`npx playwright test` → **24 passed / 5 skipped**（skip = #55 真实契约冒烟 opt-in）。
+- 三重闸证据：`frontend_gate_20261205_080857/`（最终态，四件 + 反证 4 份 + build/manifest 日志）；此前 `070332/`（批次 4）、`075249/`（批次 5 首轮，已被最终态取代）。
+
+## P-5 批次 6 交接（2026-12-05 15:40，剩余可本地闭合项已闭合）
+
+1. **做到哪了**：①跨行长音符按行切分（`positionMelody` 交集切段 + `continuesFromPrev/Next`；五线谱行首/行尾延音弧、简谱续段 `⌒` 与 `data-continues-*`、歌词只渲染首段）；②五线谱行宽 `staffBeatsPerRow` 对齐整小节（4/4 仍 16、3/4 与 6/8 为 15、12/8 为 18）；③复拍子分组虚线（6/8 → 1.5 拍一条）；④拖动落点必须仍在原轨命中带，否则取消；⑤`beatsPerMeasure` 下限 0.25（1/8=0.5、3/16=0.75）；⑥周期清扫多轮/取消/异常不终止 2 条用例。
+2. **为什么**：这些是批次 5 交接里唯一可在本机闭环的残留；跨行音符此前会画出谱表且下一行缺失，属谱面错误而非样式问题。
+3. **未闭合项**：延音线是行首/行尾小弧，不是贯穿两行的完整弧（跨 SVG 容器无法用 `StaveTie` 直连）；真实 demucs 取消未实跑（引擎未安装）；30 分钟墙钟节奏未长跑观测（仅循环语义）；复合拍号只画分组虚线（无重音记号/双小节线）。
+4. **接续入口**：`.trae/documents/20261205_模块4_行宽分组与拖动落点.md`；代码 `music/scoreLayout.ts`（`staffBeatsPerRow` / `compoundGroupOffsets` / `positionMelody`）、`StaffScore.tsx`（默认行宽、落点校验、延音弧）、`JianpuScore.tsx`（分组线、续段）、`tests/test_cxfc_plugin.py`。
+5. **状态**：A–E 五项 + 跨行长音符（主旋律与伴奏轨）**已闭合**；三重闸 PASSED（`frontend_gate_20261205_155200/`）；GN-004 已执行（CAUTION-PASS，处置见下节）。
+6. **证据**：vitest 48 文件 / 375 用例；Playwright 24 passed + 5 skipped；后端 993 passed / 2 skipped；typecheck 0 错；dist 指纹 `17fa390cba75221c…`；MANIFEST 18865；`verify_offline` PASS=9 WARN=1 FAIL=0 SKIP=1（`review_20261205/verify_offline_final_1554.log`）；反证 2 组共 13 条断言变红（`reverse_batch6.log` 7 条 + `reverse_batch6_fixes.log` 6 条）。
+7. **裁决追踪**：本批无新增机向人请示（均为上一轮登记的 P2 残留）。
+
+## GN-004 P-5 批次 6 审查处置（2026-12-05 15:58，CAUTION-PASS）
+
+- 结论：**警示放行**，无阻断、无 SOFT_BLOCK（agent e2e4df8b-a4bf-4dc9-b2d8-2038fbd46904）；F1–F10 全部处置。
+- **F1（警示，已修）**：落点校验原「null 一律取消」会误伤谱表上/下缘音符的纵向改音高（C5 上移 3 个音级以上被静默取消）。改为**只拦截跨轨落点**（`dropZone` 为其他轨下标 / 伴奏轨拖到 melody）；同轨留白属同一手势延伸，越界由谱表重排吸收。新增「跨轨取消」「C5 上移 20px 仍提交且改音高」2 例。
+- **F2（警示，已修）**：`positionTrack` 与主旋律同口径按行切段（`continuesFromPrev/Next`、片段 beats），跨行长和弦不再溢出、下行出现续段；新增伴奏轨跨行用例。
+- **F3（已修）**：补纯函数反证（`staffBeatsPerRow` 恒 16 / `compoundGroupOffsets` 恒空），`reverse_batch6_fixes.log` 6 条断言红；文档反证措辞改为「5 处实现 / 两组反证」。
+- **F4（已修）**：§2.2 分组偏移改拍单位（6/8 → [1.5]，与代码一致）。
+- **F5（已修）**：第三章补「跨行切分 / 伴奏轨切段」两步并重编号。
+- **F6（已修）**：`related_files` 移除本批未改的 `staffLayout.ts`。
+- **F7（已修）**：周期用例改轮询等待（`loop.time()` + 2s 上限），避免固定 sleep 在重负载下假红。
+- **F8/F9/F10（登记）**：末行 `row.beats=max(1,…)` 口径、简谱极小拍号行数放大、整行单 tickable 时延音弧与符头可能分离，均写入模块4 文档 §5.2 第 6–8 条。
+- 复跑：vitest **48/375**；Playwright **24 passed + 5 skipped**；typecheck 0 错；后端 **993 passed / 2 skipped**；dist 指纹 **17fa390cba75221c…**；MANIFEST **18865**；`verify_offline` **PASS=9 WARN=1 FAIL=0 SKIP=1**；最终闸门 `frontend_gate_20261205_155200/`（四件 + 2 组反证 + build/manifest 日志）。
+
+## 交付门禁当前态（2026-12-05 15:58，P-5 批次 6 后 · 最终态）
+
+- `build_offline_manifest.py --check` → 退出 0（三份一致）；`MANIFEST.sha256` **18865 条**（dist 指纹 `17fa390cba75221c5cdbd9e9e903a3653f9ee0bc475d33ccc24d36515de500f7`）。
+- `verify_offline --no-smoke` → **PASS=9 WARN=1 FAIL=0 SKIP=1**（WARN：enginepack 未构建；日志 `review_20261205/verify_offline_final_1554.log`）。
+- `pytest tests/ -q --ignore=tests/e2e` → **993 passed, 2 skipped**。
+- `cd frontend; npm run typecheck` → 0 错；`npx vitest run` → **48 文件 / 375 用例**；`npx playwright test` → **24 passed / 5 skipped**。
+- 三重闸证据：`frontend_gate_20261205_155200/`（最终）、`153010/`（GN-004 审查前）、`080857/`（批次 5）、`070332/`（批次 4）。

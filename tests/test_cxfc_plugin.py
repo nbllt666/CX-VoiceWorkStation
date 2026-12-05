@@ -770,6 +770,69 @@ class TestDisabledZeroSideEffects:
 
 class TestLifespanIntegration:
     @pytest.mark.asyncio
+    async def test_draft_sweep_loop_repeats_and_cancels(self, monkeypatch):
+        """周期清扫多轮执行（短间隔替代 30 分钟墙钟观测），取消后不再执行。
+
+        这是「循环语义」证据：真实 30 分钟节奏仍属未长跑观测项（note 已登记）。
+        """
+        from workstation import main as main_mod
+        from workstation.music import draft_registry
+
+        calls: list[int] = []
+
+        def fake_sweep() -> int:
+            calls.append(1)
+            return 0
+
+        monkeypatch.setattr(main_mod, "_DRAFT_SWEEP_INTERVAL_SECONDS", 0.01)
+        monkeypatch.setattr(
+            draft_registry, "sweep_expired_drafts_from_config", fake_sweep
+        )
+
+        task = asyncio.create_task(main_mod._draft_sweep_loop())
+        # 轮询等待至少两轮（固定 sleep 在重负载 CI 上可能只跑到一轮而假红）
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 2.0
+        while len(calls) < 2 and loop.time() < deadline:
+            await asyncio.sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        rounds = len(calls)
+        assert rounds >= 2, f"周期清扫应执行多轮，实际 {rounds} 轮"
+        await asyncio.sleep(0.05)
+        assert len(calls) == rounds, "取消后不应再执行清扫"
+
+    @pytest.mark.asyncio
+    async def test_draft_sweep_loop_survives_round_error(self, monkeypatch):
+        """单轮异常只记 warning，不终止循环（下一轮继续执行）"""
+        from workstation import main as main_mod
+        from workstation.music import draft_registry
+
+        calls: list[int] = []
+
+        def flaky_sweep() -> int:
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("boom")
+            return 0
+
+        monkeypatch.setattr(main_mod, "_DRAFT_SWEEP_INTERVAL_SECONDS", 0.01)
+        monkeypatch.setattr(
+            draft_registry, "sweep_expired_drafts_from_config", flaky_sweep
+        )
+
+        task = asyncio.create_task(main_mod._draft_sweep_loop())
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 2.0
+        while len(calls) < 2 and loop.time() < deadline:
+            await asyncio.sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert len(calls) >= 2, "首轮异常后循环应继续"
+
+    @pytest.mark.asyncio
     async def test_lifespan_disabled_cxfc_clean_start_stop(self, monkeypatch):
         """app lifespan 冒烟：enabled=false 时启动/关闭均无 CXFC 副作用"""
         settings = get_settings()
@@ -780,5 +843,12 @@ class TestLifespanIntegration:
         async with app.router.lifespan_context(app):
             service = cxfc_registration.get_cxfc_registration()
             assert service.running is False  # 禁用时未起后台任务
+            # F5：草稿周期清扫任务在 lifespan 内存在、退出后不残留
+            assert any(
+                task.get_name() == "draft-sweep" for task in asyncio.all_tasks()
+            ), "lifespan 内应存在草稿周期清扫任务"
+        assert not any(
+            task.get_name() == "draft-sweep" for task in asyncio.all_tasks()
+        ), "lifespan 退出后草稿周期清扫任务应被取消"
         # 关闭后单例已复位（stop_registration 清理）
         assert cxfc_registration._service_instance is None  # noqa: SLF001

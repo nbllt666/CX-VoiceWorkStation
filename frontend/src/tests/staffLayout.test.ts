@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildScoreRows } from '@/features/compose/music/scoreLayout'
 import {
   adjacentIndex,
+  bandAtY,
   beatToX,
   clefForPitches,
   computeRowLayout,
@@ -190,6 +191,19 @@ describe('staffLayout', () => {
     expect(adjacentIndex([0, 1, 2], null, -1)).toBe(2)
     expect(adjacentIndex([0, 1, 2], 2, 1)).toBe(2)
     expect(adjacentIndex([], null, 1)).toBeNull()
+  })
+
+  it('纵向命中带排除主旋律顶部装饰留白（和弦条不插入音符）', () => {
+    const row = rowOf(LOW_PIANO)
+    const layout = computeRowLayout(row)
+    // 谱表内（含加线）→ melody
+    expect(bandAtY(layout, layout.melody.staveTop + layout.melody.staveHeight / 2)).toBe('melody')
+    expect(bandAtY(layout, layout.melody.staveTop - layout.melody.ledgerAbove)).toBe('melody')
+    // 和弦标记条（谱表上方留白）→ 空白，不得落成"该行最高音"
+    expect(bandAtY(layout, layout.melody.staveTop - layout.melody.ledgerAbove - 4)).toBeNull()
+    expect(bandAtY(layout, 0)).toBeNull()
+    // 伴奏轨仍按整块 band 命中
+    expect(bandAtY(layout, layout.tracks[0].top + layout.tracks[0].height / 2)).toBe(0)
   })
 
   it('幽灵补白含附点值，保证补白总拍数精确', () => {

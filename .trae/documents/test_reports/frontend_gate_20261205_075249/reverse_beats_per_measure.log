@@ -1,0 +1,109 @@
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mC:/CX-VoiceWorkStation/frontend[39m
+
+ [31m❯[39m src/tests/composeMusic.test.ts [2m([22m[2m18 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[32m 34[2mms[22m[39m
+   [32m✓[39m 音高与时长转换[2m > [22m解析科学音高并转 MIDI（含升降号）[32m 5[2mms[22m[39m
+   [32m✓[39m 音高与时长转换[2m > [22m拍数映射到 VexFlow 时长（附点用 d 后缀，tick 自动按附点倍率）[32m 3[2mms[22m[39m
+   [32m✓[39m 音高与时长转换[2m > [22m按音级增量移调保留升降号（五线谱纵向拖动用）[32m 1[2mms[22m[39m
+   [32m✓[39m 音乐库存镜像[2m > [22mGM 16 组共 128 音色，program 连续[32m 1[2mms[22m[39m
+   [32m✓[39m 音乐库存镜像[2m > [22m节奏型按轨类型过滤，鼓键共 10 个[32m 1[2mms[22m[39m
+[31m   [31m×[31m 谱面行布局与命中[2m > [22m拍号换算为四分音符拍数（分母参与，6/8 = 3 拍）[39m[32m 11[2mms[22m[39m
+[31m     → expected 6 to be 3 // Object.is equality[39m
+   [32m✓[39m 谱面行布局与命中[2m > [22m按 beatsPerRow 分段，音符落在起始行[32m 2[2mms[22m[39m
+   [32m✓[39m 谱面行布局与命中[2m > [22m点击 x 映射为 0.25 拍吸附的拍位[32m 1[2mms[22m[39m
+   [32m✓[39m 谱面行布局与命中[2m > [22m音符命中/插入序号/打击乐 y 映射[32m 1[2mms[22m[39m
+   [32m✓[39m 交互 → 命令映射[2m > [22m旋律中间插入 = add_note + move_note 到目标序号[32m 2[2mms[22m[39m
+   [32m✓[39m 交互 → 命令映射[2m > [22m空白草稿占位首个音符只发 add_note[32m 0[2mms[22m[39m
+   [32m✓[39m 交互 → 命令映射[2m > [22m占位旋律判定：仅「单个 C4 全音符且无歌词」算占位[32m 0[2mms[22m[39m
+   [32m✓[39m 交互 → 命令映射[2m > [22m伴奏轨点击按 offset 插入；拖拽按落点移动并可改音高[32m 1[2mms[22m[39m
+   [32m✓[39m 交互 → 命令映射[2m > [22m轨道/和弦/歌词/混音命令形状符合契约[32m 1[2mms[22m[39m
+   [32m✓[39m 交互 → 命令映射[2m > [22m10 个错误码都有独立文案，未知码回退 UNKNOWN[32m 1[2mms[22m[39m
+   [32m✓[39m 交互 → 命令映射[2m > [22mversion 守卫：落后响应不接受，等值/更高接受[32m 0[2mms[22m[39m
+   [32m✓[39m 本地预览播放计划[2m > [22m旋律与伴奏事件按拍位排序并计算频率[32m 1[2mms[22m[39m
+   [32m✓[39m 本地预览播放计划[2m > [22m同一拍可同时包含旋律与伴奏事件（复音调度前提）[32m 0[2mms[22m[39m
+ [31m❯[39m src/tests/jianpuScore.test.tsx [2m([22m[2m18 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 331[2mms[22m[39m
+   [32m✓[39m jianpuToken / durationMarks[2m > [22mC 调音高映射为 1–7 级数，并给出高低音点[32m 5[2mms[22m[39m
+   [32m✓[39m jianpuToken / durationMarks[2m > [22m高低音点按调主音基准计算（G 调 C5 不带点）[32m 1[2mms[22m[39m
+   [32m✓[39m jianpuToken / durationMarks[2m > [22m拍数映射为横线/下划线（附点单独给出附点个数）[32m 1[2mms[22m[39m
+   [32m✓[39m jianpuToken / durationMarks[2m > [22m小调调号走关系大调（Am → C、Em → G、Dm → F）[32m 1[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m按小节渲染数字、歌词与和弦标记[32m 144[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m点数字选中音符；点空白按拍位插入（沿用相邻音高）[32m 28[2mms[22m[39m
+[31m   [31m×[31m JianpuScore[2m > [22m6/8 按 3 拍分行（分母参与换算，不再取分子 6）[39m[32m 27[2mms[22m[39m
+[31m     → expected <button type="button" …(5)>…(3)</button> to be null[39m
+   [32m✓[39m JianpuScore[2m > [22m6/8 行宽被 360px 下限兜底时，点击仍按 beatWidth 映射（不随行宽均摊）[32m 13[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m伴奏轨数字行可点选与插入[32m 14[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m左右拖动改拍位，上下拖动改八度[32m 16[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m上下拖动一个八度会改音高[32m 14[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m第二行起上下拖动改八度时保持原拍位（不叠加行起点）[32m 16[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m歌词内联编辑提交[32m 12[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m播放中只允许选中，不插入[32m 11[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m附点时值渲染附点（1.5 拍显示"1·"）[32m 5[2mms[22m[39m
+   [32m✓[39m JianpuScore[2m > [22m小调谱面级数按关系大调显示（key=Am 时 A4 显示 6）[32m 4[2mms[22m[39m
+   [32m✓[39m JianpuScore 键盘路径[2m > [22m方向键移动选中、Delete 删除、Esc 取消选中[32m 11[2mms[22m[39m
+   [32m✓[39m JianpuScore 键盘路径[2m > [22m键盘 Delete 与鼠标路径共用末音符守卫[32m 6[2mms[22m[39m
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/tests/composeMusic.test.ts > 谱面行布局与命中 > 拍号换算为四分音符拍数（分母参与，6/8 = 3 拍）
+AssertionError: expected 6 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 6
+
+ ❯ src/tests/composeMusic.test.ts:143:36
+    141|     expect(beatsPerMeasure('3/4')).toBe(3)
+    142|     expect(beatsPerMeasure('2/4')).toBe(2)
+    143|     expect(beatsPerMeasure('6/8')).toBe(3)
+       |                                    ^
+    144|     expect(beatsPerMeasure('2/2')).toBe(4)
+    145|     expect(beatsPerMeasure('12/8')).toBe(6)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/tests/jianpuScore.test.tsx > JianpuScore > 6/8 按 3 拍分行（分母参与换算，不再取分子 6）
+AssertionError: expected <button type="button" …(5)>…(3)</button> to be null
+
+- Expected: 
+null
+
++ Received: 
+<button
+  aria-label="简谱音符 3（C4）"
+  aria-pressed="false"
+  class="absolute top-1 flex h-10 cursor-pointer flex-col items-start justify-center rounded pl-1 text-fg hover:bg-surface-2"
+  data-testid="jianpu-note-3"
+  style="left: 220px; width: 64px;"
+  type="button"
+>
+  <span
+    class="h-2.5 text-[9px] leading-none text-accent/80"
+  />
+  <span
+    class="flex items-center px-1 font-mono text-[15px] leading-none"
+  >
+    1
+  </span>
+  <span
+    class="h-2.5 text-[9px] leading-none text-accent/80"
+  />
+</button>
+
+ ❯ src/tests/jianpuScore.test.tsx:164:87
+    162|     // 6 拍 / 每行 3 拍 → 2 行；下标 2 在第 1 行、下标 3 在第 2 行
+    163|     expect(within(screen.getByTestId('jianpu-row-0')).getByTestId('jia…
+    164|     expect(within(screen.getByTestId('jianpu-row-0')).queryByTestId('j…
+       |                                                                                       ^
+    165|     expect(within(screen.getByTestId('jianpu-row-1')).getByTestId('jia…
+    166|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+[2m Test Files [22m [1m[31m2 failed[39m[22m[90m (2)[39m
+[2m      Tests [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m34 passed[39m[22m[90m (36)[39m
+[2m   Start at [22m 08:06:08
+[2m   Duration [22m 5.28s[2m (transform 360ms, setup 641ms, collect 662ms, tests 365ms, environment 1.92s, prepare 310ms)[22m
+

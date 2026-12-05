@@ -1,0 +1,117 @@
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mC:/CX-VoiceWorkStation/frontend[39m
+
+ [31m❯[39m src/tests/staffLayout.test.ts [2m([22m[2m13 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[32m 28[2mms[22m[39m
+   [32m✓[39m staffLayout[2m > [22m按实际音高选择谱号：低音区用低音谱号，高音区用高音谱号，鼓组用打击乐谱号[32m 4[2mms[22m[39m
+   [32m✓[39m staffLayout[2m > [22m低音区和弦会撑高行高并给出谱表位置，避免被 SVG 视口裁掉[32m 2[2mms[22m[39m
+   [32m✓[39m staffLayout[2m > [22m残响：y ↔ 音高在同一谱表内可逆[32m 1[2mms[22m[39m
+   [32m✓[39m staffLayout[2m > [22m点击落音按五线谱线/间精确换算：高音谱表底线 E4、低音谱表底线 G2[32m 1[2mms[22m[39m
+   [32m✓[39m staffLayout[2m > [22m幽灵音符补白：拆出的拍数之和等于缺口[32m 1[2mms[22m[39m
+   [32m✓[39m staffLayout[2m > [22m同拍事件合并成和弦，避免低音和弦被拆成错位的单音[32m 2[2mms[22m[39m
+   [32m✓[39m staffLayout[2m > [22m多谱表锚点按拍合并：同拍取中位，缺拍的由插值补齐[32m 1[2mms[22m[39m
+   [32m✓[39m staffLayout[2m > [22m拍位↔x 使用排版锚点做分段插值，点击音符头不会漂到相邻拍[32m 1[2mms[22m[39m
+   [32m✓[39m staffLayout[2m > [22m第 2 行起锚点为全局绝对拍位：x↔beat 只在行区间内夹取[32m 0[2mms[22m[39m
+   [32m✓[39m staffLayout[2m > [22m音符命中带纵向容差：同 x 不同音高按二维距离取最近[32m 1[2mms[22m[39m
+   [32m✓[39m staffLayout[2m > [22m键盘导航：同轨相邻下标，无选中时取首/末[32m 0[2mms[22m[39m
+[31m   [31m×[31m staffLayout[2m > [22m纵向命中带排除主旋律顶部装饰留白（和弦条不插入音符）[39m[32m 12[2mms[22m[39m
+[31m     → expected 'melody' to be null[39m
+   [32m✓[39m staffLayout[2m > [22m幽灵补白含附点值，保证补白总拍数精确[32m 1[2mms[22m[39m
+ [31m❯[39m src/tests/staffScore.test.tsx [2m([22m[2m23 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 886[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m渲染行、和弦标记与歌词输入[32m 215[2mms[22m[39m
+[31m   [31m×[31m StaffScore[2m > [22m和弦留白区点击不插入音符（不落成该行最高音）[39m[32m 62[2mms[22m[39m
+[31m     → expected "spy" to not be called at all, but actually been called 1 times[90m
+
+Received: 
+
+[1m  1st spy call:
+
+[22m    Array [
+      Object {
+        "beat": 3.75,
+        "beats": 1,
+        "pitch": "F5",
+        "trackId": "melody",
+      },
+    ]
+[31m[90m
+
+Number of calls: [1m1[22m
+[31m[39m
+   [32m✓[39m StaffScore[2m > [22m点击音符图形位置即选中该音符（用排版锚点而非线性拍位）[32m 36[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m命中判定带纵向容差：纵向远离符头即视为空白（不再只看 x）[32m 39[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m点击空白按拍位插入音符，音高由纵向位置决定[32m 25[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m拖动音符发出 move_note 映射：拖到第 4 个音符位置即落在第 6 拍[32m 25[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m水平拖动只改拍位，不改音高（不丢升降号）[32m 30[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m纵向拖动按音级差改音高并保留降号[32m 22[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m打击乐轨：命中锚点选中，空白处按拍位插入并映射鼓键[32m 32[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m伴奏轨插入用自身谱表锚点：中点落在第 4 拍（主旋律映射会偏到 3.25）[32m 26[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m行内歌词失焦提交；和弦点击与缩放[32m 67[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m播放中禁用新增/拖动，只允许选择与定位[32m 19[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m选中音符可调整时值（1/16–全音符）[32m 24[2mms[22m[39m
+   [32m✓[39m StaffScore[2m > [22m可切换到简谱视图，并在刷新后保持选择[32m 49[2mms[22m[39m
+   [32m✓[39m StaffScore 多行谱面与重绘预算[2m > [22m第 2 行锚点写全局绝对拍位：中点插入落在第 12 拍（不再被吸到行首）[32m 32[2mms[22m[39m
+   [32m✓[39m StaffScore 多行谱面与重绘预算[2m > [22m第 2 行的拖动落点同样是全局拍位[32m 38[2mms[22m[39m
+   [32m✓[39m StaffScore 多行谱面与重绘预算[2m > [22m第 2 行播放指针落在谱表内（不再被外推到右侧之外）[32m 25[2mms[22m[39m
+   [32m✓[39m StaffScore 多行谱面与重绘预算[2m > [22m选中音符不重建 VexFlow 行：高亮由独立覆盖层承担[32m 26[2mms[22m[39m
+   [32m✓[39m StaffScore 附点时值[2m > [22m时值下拉含附点项（1.5 / 3 拍）并可选中[32m 15[2mms[22m[39m
+   [32m✓[39m StaffScore 附点时值[2m > [22m当前时值不在候选项内时追加只读 option（下拉不再显示为空）[32m 12[2mms[22m[39m
+   [32m✓[39m StaffScore 键盘路径[2m > [22m方向键移动选中、Esc 取消选中、Delete 删除[32m 24[2mms[22m[39m
+   [32m✓[39m StaffScore 键盘路径[2m > [22m方向键下移切换谱表轨（melody → 伴奏轨）[32m 26[2mms[22m[39m
+   [32m✓[39m StaffScore 键盘路径[2m > [22m键盘 Delete 与鼠标路径共用末音符守卫（不再发必然失败的 delete_note）[32m 15[2mms[22m[39m
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/tests/staffLayout.test.ts > staffLayout > 纵向命中带排除主旋律顶部装饰留白（和弦条不插入音符）
+AssertionError: expected 'melody' to be null
+
+- Expected: 
+null
+
++ Received: 
+"melody"
+
+ ❯ src/tests/staffLayout.test.ts:203:85
+    201|     expect(bandAtY(layout, layout.melody.staveTop - layout.melody.ledg…
+    202|     // 和弦标记条（谱表上方留白）→ 空白，不得落成"该行最高音"
+    203|     expect(bandAtY(layout, layout.melody.staveTop - layout.melody.ledg…
+       |                                                                                     ^
+    204|     expect(bandAtY(layout, 0)).toBeNull()
+    205|     // 伴奏轨仍按整块 band 命中
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/tests/staffScore.test.tsx > StaffScore > 和弦留白区点击不插入音符（不落成该行最高音）
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "beat": 3.75,
+        "beats": 1,
+        "pitch": "F5",
+        "trackId": "melody",
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/tests/staffScore.test.tsx:136:33
+    134|     // 和弦 chip 条位于 melody band 顶部留白（谱表上方），不属于谱表可编辑区
+    135|     firePointer(hit, 'pointerdown', area.left + area.width / 2, LAYOUT…
+    136|     expect(props.onAddNote).not.toHaveBeenCalled()
+       |                                 ^
+    137|     expect(props.onSelectNote).not.toHaveBeenCalled()
+    138|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+[2m Test Files [22m [1m[31m2 failed[39m[22m[90m (2)[39m
+[2m      Tests [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m34 passed[39m[22m[90m (36)[39m
+[2m   Start at [22m 08:05:45
+[2m   Duration [22m 6.16s[2m (transform 419ms, setup 693ms, collect 907ms, tests 914ms, environment 2.04s, prepare 312ms)[22m
+

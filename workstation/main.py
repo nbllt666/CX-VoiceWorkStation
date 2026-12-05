@@ -16,6 +16,7 @@ CX-O-VoiceWorkStation 作曲/翻唱CXFC 服务
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import uuid
@@ -83,6 +84,30 @@ def _allowed_host_names(settings) -> set[str]:
     return {name for name in names if name}
 
 
+# F5：草稿 TTL 周期清扫间隔（启动清扫后每 30 分钟一轮）。
+# 该间隔是内部实现常量，不新增配置字段（避免为一个调度周期改动配置契约）。
+_DRAFT_SWEEP_INTERVAL_SECONDS = 1800
+
+
+async def _draft_sweep_loop() -> None:
+    """周期清扫过期草稿（内存 ∪ 磁盘），单轮失败不终止循环。
+
+    清扫是同步 IO + 模块级锁，经 ``asyncio.to_thread`` 执行，避免阻塞事件循环。
+    """
+    from workstation.music import draft_registry
+
+    while True:
+        await asyncio.sleep(_DRAFT_SWEEP_INTERVAL_SECONDS)
+        try:
+            swept = await asyncio.to_thread(draft_registry.sweep_expired_drafts_from_config)
+            if swept:
+                logger.info("草稿 TTL 周期清扫 %d 个", swept)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - 单轮失败不终止周期任务
+            logger.warning(f"草稿 TTL 周期清扫失败（下轮重试）: {e}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Starting CX-O-VoiceWorkStation (作曲/翻唱CXFC)...")
@@ -100,9 +125,19 @@ async def lifespan(app: FastAPI):
         logger.info("Startup: 草稿水合 %d 个，TTL 清扫 %d 个", loaded, swept)
     except Exception as e:
         logger.warning(f"Startup: 草稿水合/清扫失败（不影响 VoiceWorkStation 自身服务）: {e}")
+    # 周期清扫独立于「启动清扫是否成功」：只要事件循环可用就应当周期执行，
+    # 否则启动清扫一次意外失败会让长驻进程永远不再清扫（GN-004 F3）。
+    draft_sweep_task: asyncio.Task = asyncio.create_task(
+        _draft_sweep_loop(), name="draft-sweep"
+    )
     logger.info("CX-O-VoiceWorkStation started successfully")
     yield
     logger.info("Shutting down CX-O-VoiceWorkStation...")
+    draft_sweep_task.cancel()
+    try:
+        await draft_sweep_task
+    except asyncio.CancelledError:
+        pass
     await _shutdown_resources()
     logger.info("CX-O-VoiceWorkStation shutdown complete")
 

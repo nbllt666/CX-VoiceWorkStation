@@ -438,6 +438,24 @@ export function noteAtPoint(
 }
 
 /**
+ * 选中音符的高亮锚点（05#10：选中口径唯一来源 = `music/selection.ts`）。
+ *
+ * 轨维度由「取哪一个锚点列表」保证（melodyNotes / trackNotes[trackId]），
+ * 这里只按下标过滤；同一 x 的多个音高全部返回，由调用方逐一绘制高亮。
+ */
+export function anchorsForSelection(
+  geometry: StaffGeometry | null,
+  selection: { trackId: string; noteIndex: number | null },
+): NoteAnchor[] {
+  if (!geometry || selection.noteIndex === null) return []
+  const list =
+    selection.trackId === 'melody'
+      ? geometry.melodyNotes
+      : geometry.trackNotes[selection.trackId] ?? []
+  return list.filter((note) => note.index === selection.noteIndex)
+}
+
+/**
  * 键盘导航：在同一轨的音符下标序列里取相邻项（无当前选中时取首/末）。
  *
  * `indexes` 必须升序（调用方按轨道事件顺序生成）；返回 `null` 表示该轨没有音符。
@@ -455,9 +473,18 @@ export function adjacentIndex(
   return indexes[next]
 }
 
-/** 该 y 落在哪个谱表（用于区分主旋律/各伴奏轨） */
+/**
+ * 纵向命中带：`'melody'` / 伴奏轨下标 / `null`（空白）。
+ *
+ * 主旋律只在「谱表 ± 加线」范围内命中：上方和弦标记条与向下 22px 留白属纯装饰区，
+ * 点击不得插入音符（P2：旧实现把顶部 26px 留白也算作 melody，clamp 后落成该行最高音）。
+ * 伴奏轨上下留白仅 8px 且无装饰控件，仍按整块 band 判定。
+ */
 export function bandAtY(layout: RowLayout, y: number): 'melody' | number | null {
-  if (y >= layout.melody.top && y < layout.melody.top + layout.melody.height) return 'melody'
+  const melody = layout.melody
+  const melodyTop = melody.staveTop - melody.ledgerAbove
+  const melodyBottom = melody.staveTop + melody.staveHeight + melody.ledgerBelow
+  if (y >= melodyTop && y <= melodyBottom) return 'melody'
   for (let i = 0; i < layout.tracks.length; i += 1) {
     const band = layout.tracks[i]
     if (y >= band.top && y < band.top + band.height) return i
